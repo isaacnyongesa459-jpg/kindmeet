@@ -11,58 +11,194 @@ enum UserStatus {
   ACTIVE
   SUSPENDED
   BANNED
+  DELETED
+}
+
+enum UserRole {
+  MEMBER
+  MODERATOR
+  ADMIN
+}
+
+enum SwipeType {
+  LIKE
+  PASS
+  SUPERLIKE
+}
+
+enum MatchStatus {
+  ACTIVE
+  UNMATCHED
+}
+
+enum ReportStatus {
+  OPEN
+  UNDER_REVIEW
+  RESOLVED
+  DISMISSED
 }
 
 model User {
-  id            String     @id @default(cuid())
-  email         String     @unique
-  passwordHash  String?
-  status        UserStatus @default(ACTIVE)
-  createdAt     DateTime   @default(now())
-  profile       Profile?
-  photos        Photo[]
-  sentLikes     Like[]     @relation("sentLikes")
-  receivedLikes Like[]     @relation("receivedLikes")
-  messages      Message[]
+  id             String             @id @default(cuid())
+  email          String             @unique
+  passwordHash   String
+  status         UserStatus         @default(ACTIVE)
+  role           UserRole           @default(MEMBER)
+  emailVerifiedAt DateTime?
+  lastActiveAt   DateTime?
+  deletedAt      DateTime?
+  createdAt      DateTime           @default(now())
+  updatedAt      DateTime           @updatedAt
+  profile        Profile?
+  preferences    Preference?
+  photos         Photo[]
+  refreshTokens  RefreshToken[]
+  sentSwipes     Swipe[]            @relation("sentSwipes")
+  receivedSwipes Swipe[]            @relation("receivedSwipes")
+  matchesA       Match[]            @relation("matchesA")
+  matchesB       Match[]            @relation("matchesB")
+  sentMessages   Message[]          @relation("sentMessages")
+  memberships    ConversationMember[]
+  blocksMade     Block[]            @relation("blocksMade")
+  blocksReceived Block[]            @relation("blocksReceived")
+  reportsMade    Report[]            @relation("reportsMade")
+  reportsAgainst Report[]            @relation("reportsAgainst")
 }
 
 model Profile {
-  id          String @id @default(cuid())
-  userId      String @unique
-  user        User   @relation(fields: [userId], references: [id], onDelete: Cascade)
-  displayName String
-  age         Int?
-  country     String?
-  city        String?
-  bio         String?
-  intention   String?
+  id            String   @id @default(cuid())
+  userId        String   @unique
+  user          User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+  displayName   String
+  birthDate     DateTime?
+  country      String?
+  city         String?
+  latitude     Decimal? @db.Decimal(9, 6)
+  longitude    Decimal? @db.Decimal(9, 6)
+  bio          String?
+  intention    String?
+  occupation   String?
+  education    String?
+  interests    String[]
+  isDiscoverable Boolean @default(true)
+  createdAt    DateTime @default(now())
+  updatedAt    DateTime @updatedAt
+}
+
+model Preference {
+  id             String  @id @default(cuid())
+  userId         String  @unique
+  user           User    @relation(fields: [userId], references: [id], onDelete: Cascade)
+  minAge         Int     @default(18)
+  maxAge         Int     @default(99)
+  genders        String[]
+  countries      String[]
+  maxDistanceKm Int?
+  updatedAt      DateTime @updatedAt
 }
 
 model Photo {
-  id        String   @id @default(cuid())
-  userId    String
-  user      User     @relation(fields: [userId], references: [id], onDelete: Cascade)
-  url       String
-  isPrimary Boolean  @default(false)
-  createdAt DateTime @default(now())
+  id          String   @id @default(cuid())
+  userId      String
+  user        User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+  storageKey  String
+  publicUrl   String?
+  mimeType    String
+  byteSize    Int
+  isPrimary   Boolean  @default(false)
+  moderationStatus String @default("PENDING")
+  createdAt   DateTime @default(now())
 }
 
-model Like {
-  id        String   @id @default(cuid())
+model RefreshToken {
+  id         String   @id @default(cuid())
+  userId     String
+  user       User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+  tokenHash  String   @unique
+  expiresAt  DateTime
+  revokedAt  DateTime?
+  createdAt  DateTime @default(now())
+  userAgent  String?
+  ipAddress  String?
+}
+
+model Swipe {
+  id        String    @id @default(cuid())
   fromId    String
   toId      String
-  from      User     @relation("sentLikes", fields: [fromId], references: [id], onDelete: Cascade)
-  to        User     @relation("receivedLikes", fields: [toId], references: [id], onDelete: Cascade)
-  createdAt DateTime @default(now())
+  type      SwipeType
+  createdAt DateTime  @default(now())
+  from      User      @relation("sentSwipes", fields: [fromId], references: [id], onDelete: Cascade)
+  to        User      @relation("receivedSwipes", fields: [toId], references: [id], onDelete: Cascade)
 
   @@unique([fromId, toId])
+  @@index([toId, type])
+}
+
+model Match {
+  id        String      @id @default(cuid())
+  userAId   String
+  userBId   String
+  status    MatchStatus @default(ACTIVE)
+  createdAt DateTime    @default(now())
+  userA     User        @relation("matchesA", fields: [userAId], references: [id], onDelete: Cascade)
+  userB     User        @relation("matchesB", fields: [userBId], references: [id], onDelete: Cascade)
+  conversation Conversation?
+
+  @@unique([userAId, userBId])
+}
+
+model Conversation {
+  id        String              @id @default(cuid())
+  matchId   String              @unique
+  match     Match               @relation(fields: [matchId], references: [id], onDelete: Cascade)
+  members   ConversationMember[]
+  messages  Message[]
+  createdAt DateTime            @default(now())
+}
+
+model ConversationMember {
+  conversationId String
+  userId         String
+  conversation   Conversation @relation(fields: [conversationId], references: [id], onDelete: Cascade)
+  user           User         @relation(fields: [userId], references: [id], onDelete: Cascade)
+  lastReadAt     DateTime?
+
+  @@id([conversationId, userId])
 }
 
 model Message {
-  id         String   @id @default(cuid())
-  senderId   String
-  receiverId String
-  body       String
-  createdAt  DateTime @default(now())
-  sender     User     @relation(fields: [senderId], references: [id], onDelete: Cascade)
+  id             String       @id @default(cuid())
+  conversationId String
+  senderId       String
+  body           String
+  createdAt      DateTime     @default(now())
+  readAt         DateTime?
+  conversation   Conversation @relation(fields: [conversationId], references: [id], onDelete: Cascade)
+  sender         User         @relation("sentMessages", fields: [senderId], references: [id], onDelete: Cascade)
+
+  @@index([conversationId, createdAt])
+}
+
+model Block {
+  id        String   @id @default(cuid())
+  blockerId String
+  blockedId String
+  createdAt DateTime @default(now())
+  blocker   User     @relation("blocksMade", fields: [blockerId], references: [id], onDelete: Cascade)
+  blocked   User     @relation("blocksReceived", fields: [blockedId], references: [id], onDelete: Cascade)
+
+  @@unique([blockerId, blockedId])
+}
+
+model Report {
+  id         String       @id @default(cuid())
+  reporterId String
+  targetId   String
+  reason     String
+  details    String?
+  status     ReportStatus @default(OPEN)
+  createdAt  DateTime     @default(now())
+  reporter   User         @relation("reportsMade", fields: [reporterId], references: [id], onDelete: Cascade)
+  target     User         @relation("reportsAgainst", fields: [targetId], references: [id], onDelete: Cascade)
 }

@@ -1,22 +1,50 @@
 # KindMeet
 
-KindMeet is a deployment-first international dating platform. The repository currently contains the Phase 1 GitHub Pages experience: responsive navigation, discovery cards, profile and messaging shells, safety/community pages, and an admin overview. Backend-dependent actions intentionally show setup states until the API is deployed.
+KindMeet is a deployment-first international dating platform. This repository is being implemented in production stages; it must not be treated as launch-ready until external integrations, legal policies, security review, and staging acceptance tests are complete.
+
+## Current implementation stage
+
+The current commit replaces demo auth and demo profile data with a real API-backed foundation:
+
+- PostgreSQL/Prisma schema and initial migration for users, profiles, preferences, photos, refresh sessions, swipes, matches, conversations, messages, blocks, and reports.
+- Password hashing with bcrypt, short-lived access tokens, rotating refresh-token cookies, adult-age validation, role claims, and auth rate limiting.
+- Persisted profile retrieval, update, and deletion endpoints.
+- Server-side discovery eligibility, pass/like/super-like persistence, mutual match creation, conversation creation, blocks, and reports.
+- Authenticated Socket.IO handshakes and authorized conversation rooms.
+- A GitHub Pages frontend that no longer ships local sample profiles or claims demo actions succeeded. It reads from the API and shows an explicit connection state until `apiBase` is configured.
+
+This is not yet a complete production dating platform. KYC, payment processing, media storage/moderation, email/SMS verification, push notifications, calls, admin workflows, privacy export/retention, and security/load acceptance are still required before launch.
 
 ## GitHub Pages
 
 The workflow in `.github/workflows/deploy.yml` publishes the repository root on every push to `main`. In GitHub, open **Settings → Pages**, choose **GitHub Actions** as the source, and open the published URL. All pages use relative asset paths and work as static HTML on project URLs.
 
-## Backend preparation
+After the backend is deployed, set the public Render API URL in `assets/js/config.js`:
 
-The `backend/` directory is a separate Express + Prisma scaffold. Copy `.env.example` to `.env` when configuring a development or Render environment. The frontend API base URL is designed to be supplied later through a public configuration value; no secrets belong in this repository.
+```js
+window.KINDMEET_CONFIG = { apiBase: 'https://your-render-service.onrender.com' };
+```
+
+This value is public. Never put database, payment, KYC, storage, email, or JWT secrets in the frontend.
+
+## Backend and Render
+
+The backend is an Express + Prisma service under `backend/`. Copy `.env.example` into the Render environment rather than committing a local `.env` file. `DATABASE_URL`, `JWT_ACCESS_SECRET`, `JWT_REFRESH_SECRET`, and `FRONTEND_ORIGIN` are required by the running service.
 
 ### Local backend commands
 
 ```bash
 cd backend
 npm install
+cp .env.example .env
+# Replace example values with a real PostgreSQL URL and random secrets.
 npx prisma generate
+npx prisma migrate deploy
 npm run dev
 ```
 
-The current backend exposes health, configuration, auth, discovery and payment route placeholders. Payment and KYC activation must only happen after provider credentials, webhook signing and server-side verification are configured.
+Render should use `backend` as the root directory, `npm install` as the build command, `npx prisma migrate deploy` as a pre-deploy command, and `npm start` as the start command. A real PostgreSQL service is required; the application intentionally does not fall back to sample or in-memory data.
+
+## Production blockers still required
+
+Before calling KindMeet production-ready, configure and test: email and phone verification; private object storage and media scanning; provider-hosted KYC such as Sumsub; a merchant-eligible international payment provider with signed idempotent webhooks, refunds, and entitlement checks; transactional email/SMS/push; managed WebRTC calling; moderation queues and admin MFA/RBAC; data export/retention/deletion; bot/risk controls; observability; backups and restore drills; and country-by-country legal, payment, KYC, tax, and age-policy review. See [`docs/DEPLOYMENT.md`](docs/DEPLOYMENT.md) and [`docs/API.md`](docs/API.md).
