@@ -1,0 +1,17 @@
+import 'dotenv/config';
+import express from 'express';
+import cors from 'cors';
+import helmet from 'helmet';
+import morgan from 'morgan';
+import { createServer } from 'node:http';
+import { Server } from 'socket.io';
+const app=express();const server=createServer(app);
+const origins=(process.env.FRONTEND_ORIGIN||'*').split(',').map(x=>x.trim());
+app.use(helmet());app.use(cors({origin:origins.includes('*')?'*':origins}));app.use(express.json({limit:'2mb'}));app.use(morgan('tiny'));
+app.get('/api/health',(req,res)=>res.json({ok:true,service:'kindmeet-api',environment:process.env.NODE_ENV||'development'}));
+app.get('/api/config/public',(req,res)=>res.json({apiVersion:'v1',paymentsConfigured:Boolean(process.env.PAYMENT_SECRET_KEY),kycConfigured:Boolean(process.env.KYC_APP_TOKEN)}));
+app.use('/api/auth',(req,res)=>res.status(501).json({message:'Authentication service is scaffolded and awaiting database configuration.'}));
+app.use('/api/discover',(req,res)=>res.status(501).json({message:'Discovery service is scaffolded and awaiting database configuration.'}));
+app.use('/api/payments',(req,res)=>res.status(501).json({message:'Payments require provider credentials and verified webhooks before activation.'}));
+const io=new Server(server,{cors:{origin:origins.includes('*')?'*':origins}});io.on('connection',socket=>socket.emit('system',{message:'KindMeet realtime service is ready for configuration.'}));
+const port=Number(process.env.PORT||4000);server.listen(port,()=>console.log(`KindMeet API listening on ${port}`));

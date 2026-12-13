@@ -1,0 +1,68 @@
+generator client {
+  provider = "prisma-client-js"
+}
+
+datasource db {
+  provider = "postgresql"
+  url      = env("DATABASE_URL")
+}
+
+enum UserStatus {
+  ACTIVE
+  SUSPENDED
+  BANNED
+}
+
+model User {
+  id            String     @id @default(cuid())
+  email         String     @unique
+  passwordHash  String?
+  status        UserStatus @default(ACTIVE)
+  createdAt     DateTime   @default(now())
+  profile       Profile?
+  photos        Photo[]
+  sentLikes     Like[]     @relation("sentLikes")
+  receivedLikes Like[]     @relation("receivedLikes")
+  messages      Message[]
+}
+
+model Profile {
+  id          String @id @default(cuid())
+  userId      String @unique
+  user        User   @relation(fields: [userId], references: [id], onDelete: Cascade)
+  displayName String
+  age         Int?
+  country     String?
+  city        String?
+  bio         String?
+  intention   String?
+}
+
+model Photo {
+  id        String   @id @default(cuid())
+  userId    String
+  user      User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+  url       String
+  isPrimary Boolean  @default(false)
+  createdAt DateTime @default(now())
+}
+
+model Like {
+  id        String   @id @default(cuid())
+  fromId    String
+  toId      String
+  from      User     @relation("sentLikes", fields: [fromId], references: [id], onDelete: Cascade)
+  to        User     @relation("receivedLikes", fields: [toId], references: [id], onDelete: Cascade)
+  createdAt DateTime @default(now())
+
+  @@unique([fromId, toId])
+}
+
+model Message {
+  id         String   @id @default(cuid())
+  senderId   String
+  receiverId String
+  body       String
+  createdAt  DateTime @default(now())
+  sender     User     @relation(fields: [senderId], references: [id], onDelete: Cascade)
+}
