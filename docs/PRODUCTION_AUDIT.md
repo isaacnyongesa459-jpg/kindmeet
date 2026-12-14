@@ -4,7 +4,7 @@
 
 ## Current architecture
 
-KindMeet is a static, frontend-only Preview published through GitHub Pages. The backend service and database are not part of this version. The site has no API requests, server accounts, or persistent cross-device storage. Sign-in and account creation are local and accept any input, including blank fields, without age or email-format checks; passwords are not stored or transmitted.
+KindMeet is a static, frontend-only Preview published through GitHub Pages. The backend service and database are not part of this version. The site has no API requests, server accounts, or persistent cross-device storage. LocalStorage restores the current browser's session after refresh and page navigation. Sign-in and account creation are local and accept any input, including blank fields, without age or email-format checks; passwords are not stored or transmitted.
 
 The Preview includes fictional sample profiles and simulated interactions. Reports, blocks, messages, matches, preferences, community/event selections, and plan selections remain local to the current browser and are not acted upon by a service or human moderator. Premium checkout never collects card details or takes payment. Identity screens do not perform verification or award badges.
 

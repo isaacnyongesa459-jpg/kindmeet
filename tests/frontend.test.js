@@ -2,6 +2,7 @@ const test = require('node:test');
 const assert = require('node:assert/strict');
 const fs = require('node:fs');
 const path = require('node:path');
+const vm = require('node:vm');
 
 const root = path.resolve(__dirname, '..');
 const app = fs.readFileSync(path.join(root, 'assets/js/app.js'), 'utf8');
@@ -36,4 +37,29 @@ test('login page loads the static app and not an API configuration script', () =
 test('Preview checkout has no card fields or payment gateway integration', () => {
   assert.match(app, /no payment is taken/i);
   assert.doesNotMatch(app, /cardNumber|paymentMethod|stripe|checkout\.com|name=["'](?:card|cvv|cvc)["']/i);
+});
+
+test('local login session is restored from localStorage after a page refresh', () => {
+  const storageKey = 'kindmeet_preview_state_v1';
+  const account = { id: 'local-test', profile: { displayName: 'Saved Preview member', age: 30, city: 'Local', country: '', bio: '', intention: '', interests: [], isDiscoverable: true } };
+  const persisted = JSON.stringify({ account });
+  const values = new Map([[storageKey, persisted]]);
+  const appRoot = { innerHTML: '' };
+  const document = {
+    body: { dataset: { page: 'profile' } },
+    documentElement: { dataset: {} },
+    querySelector(selector) { return selector === '#app' ? appRoot : null; },
+    addEventListener() {},
+  };
+  const localStorage = {
+    getItem(key) { return values.has(key) ? values.get(key) : null; },
+    setItem(key, value) { values.set(key, value); },
+  };
+  vm.runInNewContext(app, { document, localStorage, window: {}, location: { href: '' } });
+  assert.match(appRoot.innerHTML, /My profile/);
+  assert.match(appRoot.innerHTML, /Saved Preview member/);
+  const start = app.indexOf('function submitAuth(form) {');
+  const end = app.indexOf('  function profileCard', start);
+  assert.match(app.slice(start, end), /savePreview\(\)/);
+  assert.match(app, /preview\.account = state\.user; localStorage\.setItem\(STORAGE_KEY, JSON\.stringify\(preview\)\)/);
 });

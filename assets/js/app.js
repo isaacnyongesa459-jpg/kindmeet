@@ -7,6 +7,7 @@
   const preview = Object.assign({}, defaultPreview, loadPreview());
   preview.preferences = Object.assign({}, defaultPreview.preferences, preview.preferences || {});
   const state = { user: preview.account || null, theme: localStorage.getItem('kindmeet_theme') === 'dark' ? 'dark' : 'light' };
+  // Persist this browser's local account and Preview activity across page navigation and refreshes.
   const savePreview = () => { preview.account = state.user; localStorage.setItem(STORAGE_KEY, JSON.stringify(preview)); };
   const samples = [
     { id: 'sample-maya', profile: { displayName: 'Maya (sample)', age: 29, city: 'Nairobi', country: 'Kenya', intention: 'Looking for thoughtful conversation', bio: 'I love weekend walks, independent bookstores, and trying a new recipe with friends.', interests: ['Books', 'Nature', 'Cooking'] } },

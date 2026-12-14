@@ -6,7 +6,7 @@ KindMeet is a static, frontend-only dating-app Preview. It runs in the browser a
 
 Publish the repository with GitHub Pages, then open the site and choose **Sign in**. Sign-in accepts any input, including blank fields; no account lookup is performed. Account creation is equally permissive: every field is optional and there are no age, email-format, or consent checks. Credentials are ignored and never stored or transmitted.
 
-Sample profiles and interactions—likes, matches, messages, preferences, profile edits, reports, blocks, community/event selections, and plan selection—are simulated locally and saved in this browser's local storage. They do not contact real people or services. The persistent Preview notice explains this in the app. Premium checkout does not collect card details or charge money; verification does not check identity or award a badge.
+Sample profiles and interactions—likes, matches, messages, preferences, profile edits, reports, blocks, community/event selections, and plan selection—are simulated locally and saved in this browser's local storage. The local session is restored after page refreshes and navigation in this browser; signing out ends the session. They do not contact real people or services. The persistent Preview notice explains this in the app. Premium checkout does not collect card details or charge money; verification does not check identity or award a badge.
 
 Local state is specific to this browser. It is not synced between devices and may be removed using the in-app local account deletion control or by clearing this site's browser data. Do not enter sensitive information.
 
