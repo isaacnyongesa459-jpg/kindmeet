@@ -1,37 +1,37 @@
 # KindMeet
 
-KindMeet is a deployment-first international dating platform. This repository is being implemented in production stages; it must not be treated as launch-ready until external integrations, legal policies, security review, and staging acceptance tests are complete.
+KindMeet is an API-backed dating-platform prototype with a browser-based Preview for product testing. It is not launch-ready until integrations, legal policies, security review, and staging acceptance tests are complete.
 
-## Current implementation stage
+## Current implementation
 
-KindMeet is an API-backed dating app foundation with a responsive, multi-page frontend and a PostgreSQL-backed Express service. The current implementation includes:
+The backend under `backend/` provides a PostgreSQL/Prisma data model and API foundation for adult account registration, password-hashed authentication, rotating refresh sessions, profiles, preferences, discovery, likes, swipes, matches, blocks, reports, and messaging. It also uses authenticated Socket.IO rooms. See [`docs/API.md`](docs/API.md) for the implemented routes and their limits.
 
-- PostgreSQL/Prisma schema and initial migration for users, profiles, preferences, photos, refresh sessions, swipes, matches, conversations, messages, blocks, and reports.
-- Password hashing with bcrypt, short-lived access tokens, rotating refresh-token cookies, adult-age validation, role claims, and auth rate limiting.
-- Persisted profile and preference retrieval/update, account deletion with refresh-session revocation, and server-side account-status checks.
-- Server-side discovery with age/country filters, optional coordinate-based distance filtering, basic shared-interest/location ranking, pass/like/super-like persistence, mutual match creation, incoming likes, blocks, and reports.
-- Authenticated Socket.IO handshakes, active-match conversation authorization, and REST-backed conversation history and message sending.
-- A responsive GitHub Pages frontend with real registration/sign-in, profile editing, discovery actions, likes, matches, messages, settings, privacy controls, and a persisted light/dark theme. It contains no sample members or demo-login path and shows an explicit connection state until `apiBase` is configured.
+The static GitHub Pages frontend includes local Preview mode by default, plus a separate API-connected mode. Preview interactions are stored in the browser and use fictional sample profiles; they do not create backend accounts, transmit messages, upload media, or process payments. The payment screen is a checkout simulation: it has no card fields, does not call a gateway, and never charges money. The Preview banner discloses that the displayed people and actions are simulated. New profiles remain subject to the 18+ age requirement.
 
-This is not yet a complete production dating platform. Gender filtering, KYC, payment processing, media storage/moderation, email/SMS verification, push notifications, calls, admin workflows, privacy export/retention, and security/load acceptance are still required before launch.
+## Browser Preview
+
+After the GitHub Pages site is published, open its sign-in page and enter any text in either field to access Preview. Preview login is local-only; the password is not stored or sent. Preview profiles and interactions are fictional and persist only in that browser's local storage. Clearing site data resets the Preview state. No external payment, messaging, verification, notification, or media service is contacted by Preview mode.
+
+To switch the frontend to the real API, update `assets/js/config.js` and set `previewMode` to `false`, then configure the public API origin:
+
+```js
+window.KINDMEET_CONFIG = {
+  previewMode: false,
+  apiBase: 'https://your-render-service.onrender.com',
+};
+```
+
+Changing this setting exposes the real account flows. The frontend must not contain database, payment, KYC, storage, email, or JWT secrets. Run a staging acceptance test before enabling public registration.
 
 ## GitHub Pages
 
 The workflow in `.github/workflows/deploy.yml` publishes the repository root on every push to `main`. In GitHub, open **Settings → Pages**, choose **GitHub Actions** as the source, and open the published URL. All pages use relative asset paths and work as static HTML on project URLs.
 
-After the backend is deployed, set the public Render API URL in `assets/js/config.js`:
-
-```js
-window.KINDMEET_CONFIG = { apiBase: 'https://your-render-service.onrender.com' };
-```
-
-This value is public. Never put database, payment, KYC, storage, email, or JWT secrets in the frontend.
-
 ## Backend and Render
 
-The backend is an Express + Prisma service under `backend/`. Copy `.env.example` into the Render environment rather than committing a local `.env` file. `DATABASE_URL`, `JWT_ACCESS_SECRET`, `JWT_REFRESH_SECRET`, and `FRONTEND_ORIGIN` are required by the running service.
+Copy `backend/.env.example` into the Render environment rather than committing a local `.env` file. `DATABASE_URL`, `JWT_ACCESS_SECRET`, `JWT_REFRESH_SECRET`, and `FRONTEND_ORIGIN` are required by the running service.
 
-### Local backend commands
+For local backend development:
 
 ```bash
 cd backend
@@ -43,8 +43,8 @@ npx prisma migrate deploy
 npm run dev
 ```
 
-Render should use `backend` as the root directory, `npm install` as the build command, `npx prisma migrate deploy` as a pre-deploy command, and `npm start` as the start command. A real PostgreSQL service is required; the application intentionally does not fall back to sample or in-memory data.
+Render should use `backend` as the root directory, `npm install` as the build command, `npx prisma migrate deploy` as a pre-deploy command, and `npm start` as the start command. A real PostgreSQL service is required; the backend does not fall back to sample or in-memory data.
 
-## Production blockers still required
+## Production blockers
 
-Before calling KindMeet production-ready, configure and test: email and phone verification; private object storage and media scanning; provider-hosted KYC such as Sumsub; a merchant-eligible international payment provider with signed idempotent webhooks, refunds, and entitlement checks; transactional email/SMS/push; managed WebRTC calling; moderation queues and admin MFA/RBAC; data export/retention/deletion; bot/risk controls; observability; backups and restore drills; and country-by-country legal, payment, KYC, tax, and age-policy review. Age/country preferences are supported; distance applies only when trusted coordinates exist. Gender filtering and provider-backed features still require implementation and testing. See [`docs/DEPLOYMENT.md`](docs/DEPLOYMENT.md) and [`docs/API.md`](docs/API.md).
+Before calling KindMeet production-ready, configure and test email/phone verification, private object storage and media scanning, provider-hosted KYC, eligible payment processing with signed idempotent webhooks/refunds/entitlements, transactional notifications, calls, moderation queues and admin MFA/RBAC, privacy export/retention/deletion, abuse controls, observability, backups/restore drills, load tests, and country-specific legal/payment/KYC/tax/age-policy review. Gender filtering also needs a supported profile attribute. Age/country preferences are implemented; distance is applied only when trusted coordinates exist. See [`docs/DEPLOYMENT.md`](docs/DEPLOYMENT.md), [`docs/API.md`](docs/API.md), and [`docs/PRODUCTION_AUDIT.md`](docs/PRODUCTION_AUDIT.md).

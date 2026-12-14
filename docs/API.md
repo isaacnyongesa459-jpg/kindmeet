@@ -2,6 +2,10 @@
 
 The API is an Express service under `backend/`. Protected routes require a short-lived Bearer access token. Refresh tokens are rotated in an HTTP-only cookie scoped to `/api/auth`. Authenticated requests and Socket.IO handshakes recheck that the account is active.
 
+## Browser Preview and live API mode
+
+The frontend defaults to local-only Preview mode. It uses fictional sample profiles and locally simulated interactions; it does not call the API routes below, create backend accounts, send messages, upload media, or process payments. In particular, a Preview checkout never collects card data and never charges money. To use the API, set `previewMode: false` and configure `apiBase` in `assets/js/config.js`. Preview and live API modes must not be confused: only successful backend requests represent persisted account data or service actions.
+
 ## Implemented endpoints
 
 - `GET /api/health` — database-backed health check; returns `503` when PostgreSQL is unavailable.
@@ -30,8 +34,8 @@ Public discovery and match responses omit exact birth dates, coordinates, accoun
 
 ## Socket.IO
 
-The Socket.IO handshake requires the access token in `socket.auth.token` and rejects unavailable accounts. A user can join only a conversation where they have a `ConversationMember` record and the related match is active. Message events are emitted as `message:new` after persistence.
+The Socket.IO handshake requires the access token in `socket.auth.token` and rejects unavailable accounts. A user can join only a conversation where they have a `ConversationMember` record and the related match is active. Message events are emitted as `message:new` after persistence. The current browser Preview does not use Socket.IO and does not claim live delivery.
 
-## Not enabled yet
+## Backend features not enabled
 
-Payments, subscription entitlements, boosts, media uploads, email/SMS verification, push notifications, voice messages, calls, and admin operations are not exposed as successful routes. KYC, media moderation, message read receipts, typing indicators, and operational moderation workflows also require additional models or providers. They must be implemented and acceptance-tested with required credentials, signed callbacks, audit trails, and privacy controls before their feature flags are enabled.
+Payments, subscription entitlements, boosts, media uploads, email/SMS verification, push notifications, voice messages, calls, and admin operations are not exposed as successful routes. KYC, media moderation, message read receipts, typing indicators, and operational moderation workflows also require additional models or providers. Preview surfaces may illustrate some flows locally, but these are not backend integrations and do not create real entitlements, identity checks, notifications, calls, or moderation outcomes. Enable future provider-backed features only with credentials, signed callbacks, audit trails, privacy controls, and acceptance tests.
