@@ -45,14 +45,22 @@ export function clearRefreshCookie(res) {
   res.clearCookie('kindmeet_refresh', { path: '/api/auth', domain: env.COOKIE_DOMAIN });
 }
 
-export function requireAuth(req, res, next) {
+export async function requireAuth(req, res, next) {
   const header = req.get('authorization');
   if (!header?.startsWith('Bearer ')) return res.status(401).json({ error: 'AUTH_REQUIRED' });
+  let claims;
   try {
-    req.auth = jwt.verify(header.slice(7), env.JWT_ACCESS_SECRET);
-    return next();
+    claims = jwt.verify(header.slice(7), env.JWT_ACCESS_SECRET);
   } catch {
     return res.status(401).json({ error: 'INVALID_ACCESS_TOKEN' });
+  }
+  try {
+    const account = await prisma.user.findUnique({ where: { id: claims.sub }, select: { status: true } });
+    if (!account || account.status !== 'ACTIVE') return res.status(401).json({ error: 'ACCOUNT_UNAVAILABLE' });
+    req.auth = claims;
+    return next();
+  } catch (error) {
+    return next(error);
   }
 }
 

@@ -53,3 +53,10 @@ See [`backend/.env.example`](../backend/.env.example). In addition to PostgreSQL
 ## Launch rule
 
 Do not advertise the application as a complete production dating platform until the remaining blockers have staging acceptance tests, provider webhook verification, backup/restore evidence, security review, and country-by-country legal/compliance approval.
+
+
+## Incremental implementation update — 2026-12-14
+
+The `manus/kindmeet-premium-core` branch adds a responsive API-backed frontend for registration, sign-in, profile editing, discovery actions, incoming likes, matches, REST messaging, preferences, safety actions, and account deletion. Backend changes apply age/country and available-coordinate distance filters, rank discovery by shared interests and location, minimize public profile fields, validate preference updates, and revoke access to unmatched conversations after blocking. No Prisma schema or migration was changed. The admin console and provider-dependent features remain explicitly gated.
+
+The branch passed four focused schema-validation tests, JavaScript syntax checks, Prisma schema validation/client generation, and `git diff --check`. A real PostgreSQL integration run was not possible in this sandbox. `npm audit` currently reports five high-severity advisories across the Prisma configuration/dependency chain and Zod; a non-forced audit-fix dry run found no compatible automatic fix. These require a separately reviewed dependency upgrade before any production claim. This addendum is a limited implementation note, not a penetration test, launch approval, or substitute for staging acceptance, provider setup, legal review, and backup/restore validation.

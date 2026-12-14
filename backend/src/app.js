@@ -44,20 +44,28 @@ app.use('/api/messages', messagesRouter);
 
 const io = new Server(server, { cors: { origin: allowedOrigins, credentials: true } });
 app.set('io', io);
-io.use((socket, next) => {
+io.use(async (socket, next) => {
   try {
     const token = socket.handshake.auth?.token;
     if (!token) return next(new Error('AUTH_REQUIRED'));
     socket.user = jwt.verify(token, env.JWT_ACCESS_SECRET);
+    const account = await prisma.user.findUnique({ where: { id: socket.user.sub }, select: { status: true } });
+    if (!account || account.status !== 'ACTIVE') return next(new Error('ACCOUNT_UNAVAILABLE'));
     return next();
-  } catch { return next(new Error('INVALID_ACCESS_TOKEN')); }
+  } catch (error) {
+    return next(new Error(error.name === 'JsonWebTokenError' || error.name === 'TokenExpiredError' ? 'INVALID_ACCESS_TOKEN' : 'AUTHENTICATION_UNAVAILABLE'));
+  }
 });
 io.on('connection', (socket) => {
   socket.on('conversation:join', async (conversationId, callback = () => {}) => {
-    const member = await prisma.conversationMember.findUnique({ where: { conversationId_userId: { conversationId, userId: socket.user.sub } } });
-    if (!member) return callback({ ok: false, error: 'FORBIDDEN' });
-    socket.join(`conversation:${conversationId}`);
-    return callback({ ok: true });
+    try {
+      const member = await prisma.conversationMember.findUnique({ where: { conversationId_userId: { conversationId, userId: socket.user.sub } }, include: { conversation: { include: { match: true } } } });
+      if (!member || member.conversation.match.status !== 'ACTIVE') return callback({ ok: false, error: 'FORBIDDEN' });
+      socket.join(`conversation:${conversationId}`);
+      return callback({ ok: true });
+    } catch {
+      return callback({ ok: false, error: 'JOIN_UNAVAILABLE' });
+    }
   });
 });
 

@@ -26,3 +26,14 @@ export const profileSchema = z.object({
   interests: z.array(z.string().trim().min(1).max(40)).max(30).optional(),
   isDiscoverable: z.boolean().optional(),
 }).strict();
+
+export const preferencesSchema = z.object({
+  minAge: z.number().int().min(18).max(99).optional(),
+  maxAge: z.number().int().min(18).max(99).optional(),
+  countries: z.array(z.string().trim().min(2).max(80)).max(100).optional(),
+  maxDistanceKm: z.number().int().min(1).max(1000).nullable().optional(),
+}).strict().refine((value) => Object.keys(value).length > 0, { message: 'At least one preference must be provided.' })
+  .refine((value) => value.minAge === undefined || value.maxAge === undefined || value.minAge <= value.maxAge, {
+    message: 'Minimum age cannot exceed maximum age.',
+    path: ['minAge'],
+  });
