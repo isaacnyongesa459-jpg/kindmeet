@@ -10,6 +10,6 @@ No API URL, server, database, environment secrets, or provider credentials are r
 
 ## Preview behavior
 
-Sign-in accepts any non-empty text in the browser and makes no account request. Passwords are not stored or sent. Profile and interaction state is saved in local storage on that device. Sample profiles and all displayed activity are simulated. Checkout has no card fields and never takes payment; identity verification is informational only. Users should not enter sensitive information.
+Sign-in and account creation accept any input in the browser, including blank fields, and make no account request. No age, email-format, or consent checks are performed. Credentials are ignored and never stored or sent. Profile and interaction state is saved in local storage on that device. Sample profiles and all displayed activity are simulated. Checkout has no card fields and never takes payment; identity verification is informational only. Users should not enter sensitive information.
 
 The GitHub Actions workflow publishes from `main`; changes made on a pull-request branch will not update the published Pages site until they are merged and the main-branch deployment runs.

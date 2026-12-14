@@ -12,15 +12,20 @@ test('frontend contains no backend routes or network clients', () => {
   assert.doesNotMatch(app, /The KindMeet API is not connected|API connection needed|NETWORK_UNAVAILABLE/);
 });
 
-test('local sign-in accepts arbitrary non-empty text without retaining credentials', () => {
-  assert.match(app, /id="email" name="email" type="text"[^>]*required/);
-  assert.match(app, /id="password" name="password" type="password"[^>]*required/);
-  assert.match(app, /if \(!email \|\| !password\) throw new Error/);
-  assert.match(app, /Credential values are used only for required-field checks and are never retained/);
+test('sign-in and account creation accept arbitrary input without retaining credentials', () => {
+  assert.match(app, /id="email" name="email" type="text" autocomplete="off"/);
+  assert.match(app, /id="password" name="password" type="password" autocomplete="off"/);
+  assert.match(app, /any input, including blank fields, is accepted/i);
   const start = app.indexOf('function submitAuth(form) {');
-  const end = app.indexOf('\n  function profileCard', start);
+  const end = app.indexOf('  function profileCard', start);
   const authHandler = app.slice(start, end);
-  assert.doesNotMatch(authHandler, /\b(?:email|password)\s*:\s*(?:email|password)\b|localStorage\.setItem\([^,]+,\s*JSON\.stringify\((?:email|password)/i);
+  assert.match(authHandler, /state\.user = \{ id: `local-/);
+  assert.match(authHandler, /Sign-in text and password are intentionally ignored/);
+  assert.doesNotMatch(authHandler, /form\.reportValidity|email\s*:\s*email|password\s*:\s*password|localStorage\.setItem/);
+  const formStart = app.indexOf('function authForm(type) {');
+  const formEnd = app.indexOf('function submitAuth(form)', formStart);
+  const authForms = app.slice(formStart, formEnd);
+  assert.doesNotMatch(authForms, /required|minlength|maxlength|Registration is limited|consentToTerms|birthDate|18 and over/);
 });
 
 test('login page loads the static app and not an API configuration script', () => {

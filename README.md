@@ -4,7 +4,7 @@ KindMeet is a static, frontend-only dating-app Preview. It runs in the browser a
 
 ## Open the Preview
 
-Publish the repository with GitHub Pages, then open the site and choose **Sign in**. Enter any non-empty text in the sign-in fields; no account lookup is performed. The password is not stored or transmitted. New local profile creation still applies the 18+ age requirement.
+Publish the repository with GitHub Pages, then open the site and choose **Sign in**. Sign-in accepts any input, including blank fields; no account lookup is performed. Account creation is equally permissive: every field is optional and there are no age, email-format, or consent checks. Credentials are ignored and never stored or transmitted.
 
 Sample profiles and interactions—likes, matches, messages, preferences, profile edits, reports, blocks, community/event selections, and plan selection—are simulated locally and saved in this browser's local storage. They do not contact real people or services. The persistent Preview notice explains this in the app. Premium checkout does not collect card details or charge money; verification does not check identity or award a badge.
 
@@ -16,7 +16,7 @@ The workflow in `.github/workflows/deploy.yml` publishes the repository root whe
 
 ## Local checks
 
-Run `node --test` to check that the frontend has no network/API paths, accepts arbitrary non-empty local sign-in text without retaining credentials, and has no payment inputs or gateway integration.
+Run `node --test` to verify the network-free frontend, unrestricted local sign-in and registration (including blank fields), credential non-storage, and absence of payment inputs or gateway code.
 
 ## Scope
 
