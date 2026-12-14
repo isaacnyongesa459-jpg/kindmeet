@@ -1,50 +1,23 @@
 # KindMeet
 
-KindMeet is an API-backed dating-platform prototype with a browser-based Preview for product testing. It is not launch-ready until integrations, legal policies, security review, and staging acceptance tests are complete.
+KindMeet is a static, frontend-only dating-app Preview. It runs in the browser and does not require or connect to a backend, database, or external account service.
 
-## Current implementation
+## Open the Preview
 
-The backend under `backend/` provides a PostgreSQL/Prisma data model and API foundation for adult account registration, password-hashed authentication, rotating refresh sessions, profiles, preferences, discovery, likes, swipes, matches, blocks, reports, and messaging. It also uses authenticated Socket.IO rooms. See [`docs/API.md`](docs/API.md) for the implemented routes and their limits.
+Publish the repository with GitHub Pages, then open the site and choose **Sign in**. Enter any non-empty text in the sign-in fields; no account lookup is performed. The password is not stored or transmitted. New local profile creation still applies the 18+ age requirement.
 
-The static GitHub Pages frontend includes local Preview mode by default, plus a separate API-connected mode. Preview interactions are stored in the browser and use fictional sample profiles; they do not create backend accounts, transmit messages, upload media, or process payments. The payment screen is a checkout simulation: it has no card fields, does not call a gateway, and never charges money. The Preview banner discloses that the displayed people and actions are simulated. New profiles remain subject to the 18+ age requirement.
+Sample profiles and interactions—likes, matches, messages, preferences, profile edits, reports, blocks, community/event selections, and plan selection—are simulated locally and saved in this browser's local storage. They do not contact real people or services. The persistent Preview notice explains this in the app. Premium checkout does not collect card details or charge money; verification does not check identity or award a badge.
 
-## Browser Preview
+Local state is specific to this browser. It is not synced between devices and may be removed using the in-app local account deletion control or by clearing this site's browser data. Do not enter sensitive information.
 
-After the GitHub Pages site is published, open its sign-in page and enter any text in either field to access Preview. Preview login is local-only; the password is not stored or sent. Preview profiles and interactions are fictional and persist only in that browser's local storage. Clearing site data resets the Preview state. No external payment, messaging, verification, notification, or media service is contacted by Preview mode.
+## Publish with GitHub Pages
 
-To switch the frontend to the real API, update `assets/js/config.js` and set `previewMode` to `false`, then configure the public API origin:
+The workflow in `.github/workflows/deploy.yml` publishes the repository root when changes are pushed to `main`. In GitHub, open **Settings → Pages**, select **GitHub Actions** as the source, and use the published URL. All app pages and assets are static files.
 
-```js
-window.KINDMEET_CONFIG = {
-  previewMode: false,
-  apiBase: 'https://your-render-service.onrender.com',
-};
-```
+## Local checks
 
-Changing this setting exposes the real account flows. The frontend must not contain database, payment, KYC, storage, email, or JWT secrets. Run a staging acceptance test before enabling public registration.
+Run `node --test` to check that the frontend has no network/API paths, accepts arbitrary non-empty local sign-in text without retaining credentials, and has no payment inputs or gateway integration.
 
-## GitHub Pages
+## Scope
 
-The workflow in `.github/workflows/deploy.yml` publishes the repository root on every push to `main`. In GitHub, open **Settings → Pages**, choose **GitHub Actions** as the source, and open the published URL. All pages use relative asset paths and work as static HTML on project URLs.
-
-## Backend and Render
-
-Copy `backend/.env.example` into the Render environment rather than committing a local `.env` file. `DATABASE_URL`, `JWT_ACCESS_SECRET`, `JWT_REFRESH_SECRET`, and `FRONTEND_ORIGIN` are required by the running service.
-
-For local backend development:
-
-```bash
-cd backend
-npm install
-cp .env.example .env
-# Replace example values with a real PostgreSQL URL and random secrets.
-npx prisma generate
-npx prisma migrate deploy
-npm run dev
-```
-
-Render should use `backend` as the root directory, `npm install` as the build command, `npx prisma migrate deploy` as a pre-deploy command, and `npm start` as the start command. A real PostgreSQL service is required; the backend does not fall back to sample or in-memory data.
-
-## Production blockers
-
-Before calling KindMeet production-ready, configure and test email/phone verification, private object storage and media scanning, provider-hosted KYC, eligible payment processing with signed idempotent webhooks/refunds/entitlements, transactional notifications, calls, moderation queues and admin MFA/RBAC, privacy export/retention/deletion, abuse controls, observability, backups/restore drills, load tests, and country-specific legal/payment/KYC/tax/age-policy review. Gender filtering also needs a supported profile attribute. Age/country preferences are implemented; distance is applied only when trusted coordinates exist. See [`docs/DEPLOYMENT.md`](docs/DEPLOYMENT.md), [`docs/API.md`](docs/API.md), and [`docs/PRODUCTION_AUDIT.md`](docs/PRODUCTION_AUDIT.md).
+This repository contains the browser frontend only. There is no API server, database, authentication service, payment processor, identity verification, media upload, notification service, or real moderation workflow. All Preview interactions are local simulations. See [`docs/DEPLOYMENT.md`](docs/DEPLOYMENT.md) and [`docs/PRODUCTION_AUDIT.md`](docs/PRODUCTION_AUDIT.md) for deployment and capability notes.
