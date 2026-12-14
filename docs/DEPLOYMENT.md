@@ -1,24 +1,19 @@
 # Deployment
 
-## Frontend
+## GitHub Pages
 
-Push the repository to `main`. The included GitHub Actions workflow uploads the repository root as a Pages artifact. In repository settings, select **GitHub Actions** under Pages. The published project URL will be `https://isaacnyongesa459-jpg.github.io/kindmeet/` unless GitHub assigns a different owner or repository path.
+KindMeet is a static frontend-only demo. The GitHub Actions workflow in `.github/workflows/deploy.yml` publishes the repository root to GitHub Pages when changes reach `main`.
 
-After the backend is live, set the public Render URL in `assets/js/config.js`. The value is safe to expose; backend secrets are not.
+In the repository's **Settings → Pages**, select **GitHub Actions** as the publishing source. After the workflow completes, open the URL shown in Pages. App links are relative so the site works at a GitHub project URL. CSS, JavaScript and fictional sample portraits are bundled in the repository; no remote font or media assets are required.
 
-## Backend on Render
+No API URL, server, database, environment secrets, payment provider, identity service or media service is required. The interface does not request geolocation or camera/microphone access. Do not add a backend, real payment, identity, or data-submission flow to this demo without separately redesigning and reviewing the product.
 
-Create a Render Web Service with `backend` as the root directory. Use `npm install` as the build command and `npm start` as the start command. Use `npx prisma migrate deploy` as the pre-deploy command. Attach a managed PostgreSQL database and set `DATABASE_URL` to the private connection string.
+## Demo behavior
 
-Required runtime values are documented in `backend/.env.example`:
+Sign-in and account creation accept any input, including blank fields, and make no account request. Sign-in text and passwords are ignored and never stored or transmitted. Optional onboarding can be skipped. The app supports local discovery filters, swipes, rewinds, sample matches, messages/reactions, stories, polls, events, profile edits, AI-style canned helpers, plan selection and admin controls using fictional data and simulated behavior only.
 
-- `DATABASE_URL`
-- `JWT_ACCESS_SECRET` and `JWT_REFRESH_SECRET` — distinct random values of at least 32 characters
-- `FRONTEND_ORIGIN` — the origin only, for example `https://isaacnyongesa459-jpg.github.io`
-- Provider values only when their corresponding feature is being enabled
+Feature state is stored in localStorage in the current browser under `kindmeet_preview_state_v1`; the theme is stored separately under `kindmeet_theme`. Signing out ends the local session but retains demo state. The in-app delete control clears the demo state without clearing the theme. Local data is not synced between devices and may be visible to anyone with access to the browser.
 
-The initial migration is checked in at `backend/prisma/migrations/20261214011500_initial/migration.sql`. Run migrations against staging first, then production, and verify a backup/restore path before enabling public registration.
+All portraits and profiles are fictional. Message, typing/read/presence, call, story, poll, event, notification, verification, moderation, revenue and plan indicators are simulations; no action contacts a service or person. Checkout has no payment fields and no payment is taken. The admin dashboard is a public synthetic Preview surface, not a protected staff console. Verification is informational and does not check identity or award a real badge. Reports are local and are not reviewed or transmitted.
 
-## Security and provider gates
-
-Do not add provider secret keys to frontend files. Payment activation must be based on signed, idempotently processed webhooks and server-side transaction verification. KYC documents must remain provider-hosted or private server storage. Email/phone verification, object storage, media moderation, payment, KYC, notification, call, and admin credentials are not optional for a production launch; they are deliberately not simulated by this repository.
+The GitHub Actions workflow publishes from `main`; changes made on a pull-request branch will not update the published Pages site until the PR is merged and the main-branch deployment runs.
