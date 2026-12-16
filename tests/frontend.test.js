@@ -164,3 +164,24 @@ test('malformed or legacy preview state is normalized without breaking admin ren
   assert.deepEqual(normalized.messages['preview-sample-maya'], []);
   assert.deepEqual(normalized.account.profile.interests, ['Books', 'Music']);
 });
+
+
+test('sample directory contains 32 fictional profiles with local avatar data', () => {
+  const account = { id: 'local-demo', profile: { displayName: 'Directory tester', age: 30, city: 'Local', interests: [] } };
+  const page = runPage('discover', { account });
+  assert.equal((page.appRoot.innerHTML.match(/class="profile-card card"/g) || []).length, 32);
+  assert.match(page.appRoot.innerHTML, /illustrated sample avatar/);
+  assert.match(app, /data:image\/svg\+xml/);
+});
+
+test('notification center seeds local notices and supports read-all and clear-all', () => {
+  const page = runPage('notifications');
+  assert.match(page.appRoot.innerHTML, /Your notification centre/);
+  assert.equal((page.appRoot.innerHTML.match(/class="notification-card card is-unread"/g) || []).length, 4);
+  page.click('notifications-read-all');
+  let saved = JSON.parse(page.values.get(storageKey));
+  assert.ok(saved.notifications.every((item) => item.read));
+  page.click('notifications-clear');
+  saved = JSON.parse(page.values.get(storageKey));
+  assert.deepEqual(saved.notifications, []);
+});
