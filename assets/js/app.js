@@ -1000,4 +1000,11 @@ const render = {
     const el = event.target.closest('[data-action]');
     if (el) { event.preventDefault(); handleAction(el.dataset.action, el); }
   });
-})();
+})().catch((error) => {
+  console.error('KindMeet failed to initialize:', error);
+  const app = document.getElementById('app');
+  if (app) {
+    app.innerHTML = `<main class="page" role="alert"><section class="page-hero"><div class="eyebrow">KindMeet</div><h1>We couldn’t load this page.</h1><p class="muted">Your browser reached the site, but something interrupted startup. Refresh to try again, or return to the home page.</p><div class="hero-actions"><button class="btn btn-primary" type="button" onclick="location.reload()">Refresh page</button><a class="btn btn-outline" href="index.html">Go to Home</a></div></section></main>`;
+  }
+  document.body.classList.add('page-ready');
+});

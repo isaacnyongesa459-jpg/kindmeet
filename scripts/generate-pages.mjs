@@ -68,7 +68,7 @@ function page([file, key, title, description], { prefix = '', admin = false } = 
   <link rel="stylesheet" href="${p('assets/css/site.css')}">
 </head>
 <body data-page="${key}">
-  <div id="app"><noscript><p style="padding:24px;font-family:sans-serif">KindMeet needs JavaScript to run. Please enable it to continue.</p></noscript></div>
+  <div id="app"><main class="page" role="status" style="max-width:720px;margin:12vh auto;padding:24px;font:16px/1.6 system-ui,sans-serif;color:#302521"><h1 style="font-size:1.5rem">Loading KindMeet…</h1><p>If this message stays on screen, the app scripts did not start. Try refreshing, or <a href="${p('index.html')}" style="color:#733957">open the home page</a>.</p><noscript><p>JavaScript is disabled. Enable JavaScript in your browser to use KindMeet.</p></noscript></main></div>
   <script src="${p('assets/js/config.js')}" defer></script>
   <script src="${p('assets/js/data.js')}" defer></script>
   <script src="${p('assets/js/ui.js')}" defer></script>

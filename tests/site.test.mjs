@@ -33,6 +33,15 @@ test('every HTML page exists with correct metadata', () => {
   }
 });
 
+test('pages stay visible before JavaScript and show a fallback message', () => {
+  for (const [file] of PAGES) {
+    const html = read(file);
+    assert.match(html, /If this message stays on screen, the app scripts did not start\./, `${file} startup fallback`);
+  }
+  assert.doesNotMatch(read('assets/css/site.css'), /body:not\(\.page-ready\)\s+#app\s*\{[^}]*opacity:\s*0/s);
+  assert.match(read('assets/js/app.js'), /KindMeet failed to initialize:/, 'boot failures are caught and reported');
+});
+
 test('navigation contains all 16 required public pages with real files', () => {
   const links = [...NAV.NAV_PRIMARY, ...NAV.NAV_MORE];
   const labels = links.map((l) => l.label);

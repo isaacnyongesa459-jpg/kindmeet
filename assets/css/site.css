@@ -18,7 +18,6 @@
 ::view-transition-new(root) { animation: km-in 260ms cubic-bezier(.2, .8, .2, 1) both; }
 @keyframes km-out { to { opacity: 0; } }
 @keyframes km-in { from { opacity: 0; transform: translateY(8px); } }
-body:not(.page-ready) #app { opacity: 0; }
 body.page-ready #app { animation: km-in 320ms cubic-bezier(.2, .8, .2, 1) both; }
 body.no-scroll { overflow: hidden; }
 @media (prefers-reduced-motion: reduce) {
