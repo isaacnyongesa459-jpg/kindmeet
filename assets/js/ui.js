@@ -1,0 +1,503 @@
+/*
+ * KindMeet shared UI: navigation, mobile drawer, footer, auth-gate modal,
+ * toasts, loading skeletons and PWA install helpers.
+ *
+ * Loaded as a classic script after config.js and data.js; helpers are global.
+ */
+
+/* ------------------------------------------------------------------ */
+/* Navigation model                                                     */
+/* ------------------------------------------------------------------ */
+
+const NAV_PRIMARY = [
+  { page: 'home', href: 'index.html', label: 'Home' },
+  { page: 'discover', href: 'discover.html', label: 'Discover' },
+  { page: 'browse', href: 'browse.html', label: 'Browse Profiles' },
+  { page: 'matches', href: 'matches.html', label: 'Matches', badge: 'Demo' },
+  { page: 'events', href: 'events.html', label: 'Events' },
+];
+
+const NAV_MORE = [
+  { page: 'how', href: 'how-it-works.html', label: 'How It Works' },
+  { page: 'membership', href: 'membership.html', label: 'Membership Plans' },
+  { page: 'premium', href: 'premium.html', label: 'Premium Features' },
+  { page: 'stores', href: 'stores.html', label: 'Local Stores' },
+  { page: 'about', href: 'about.html', label: 'About Us' },
+  { page: 'contact', href: 'contact.html', label: 'Contact Us' },
+  { page: 'faq', href: 'faq.html', label: 'FAQ' },
+  { page: 'privacy', href: 'privacy.html', label: 'Privacy Policy' },
+  { page: 'terms', href: 'terms.html', label: 'Terms and Conditions' },
+];
+
+const NAV_FOOTER_GROUPS = [
+  {
+    title: 'Explore',
+    links: [
+      { href: 'discover.html', label: 'Discover' },
+      { href: 'browse.html', label: 'Browse Profiles' },
+      { href: 'matches.html', label: 'Matches preview' },
+      { href: 'events.html', label: 'Events' },
+      { href: 'stores.html', label: 'Local Stores' },
+    ],
+  },
+  {
+    title: 'Company',
+    links: [
+      { href: 'about.html', label: 'About Us' },
+      { href: 'how-it-works.html', label: 'How It Works' },
+      { href: 'contact.html', label: 'Contact Us' },
+      { href: 'faq.html', label: 'FAQ' },
+      { href: 'community.html', label: 'Communities' },
+    ],
+  },
+  {
+    title: 'Membership',
+    links: [
+      { href: 'membership.html', label: 'Membership Plans' },
+      { href: 'premium.html', label: 'Premium Features' },
+      { href: 'safety.html', label: 'Safety Centre' },
+      { href: 'verification.html', label: 'Verification' },
+      { href: 'login.html', label: 'Log in' },
+    ],
+  },
+  {
+    title: 'Legal',
+    links: [
+      { href: 'privacy.html', label: 'Privacy Policy' },
+      { href: 'terms.html', label: 'Terms and Conditions' },
+    ],
+  },
+];
+
+/* All page keys that belong to the public navigation (used for active state). */
+const PAGE_TITLES = {
+  home: 'Home',
+  discover: 'Discover',
+  browse: 'Browse Profiles',
+  profile: 'Profile',
+  matches: 'Matches',
+  events: 'Events',
+  how: 'How It Works',
+  membership: 'Membership Plans',
+  premium: 'Premium Features',
+  stores: 'Local Stores',
+  about: 'About Us',
+  contact: 'Contact Us',
+  faq: 'FAQ',
+  privacy: 'Privacy Policy',
+  terms: 'Terms and Conditions',
+  login: 'Log in',
+  register: 'Sign up',
+  dashboard: 'Dashboard',
+  likes: 'Likes',
+  messages: 'Messages',
+  settings: 'Settings',
+  safety: 'Safety Centre',
+  verification: 'Verification',
+  community: 'Communities',
+};
+
+/* ------------------------------------------------------------------ */
+/* Inline icons (stroke SVG, lucide-style)                              */
+/* ------------------------------------------------------------------ */
+
+const ICON_PATHS = {
+  menu: '<path d="M4 6h16M4 12h16M4 18h16"/>',
+  close: '<path d="M18 6 6 18M6 6l12 12"/>',
+  chevron: '<path d="m6 9 6 6 6-6"/>',
+  arrow: '<path d="M5 12h14M13 6l6 6-6 6"/>',
+  map: '<path d="M20 10c0 6-8 12-8 12S4 16 4 10a8 8 0 1 1 16 0Z"/><circle cx="12" cy="10" r="3"/>',
+  calendar: '<rect x="3" y="4" width="18" height="18" rx="2"/><path d="M16 2v4M8 2v4M3 10h18"/>',
+  heart: '<path d="M19 14c1.49-1.46 3-3.21 3-5.5A5.5 5.5 0 0 0 16.5 3c-1.76 0-3 .5-4.5 2-1.5-1.5-2.74-2-4.5-2A5.5 5.5 0 0 0 2 8.5c0 2.3 1.5 4.05 3 5.5l7 7Z"/>',
+  x: '<path d="M18 6 6 18M6 6l12 12"/>',
+  check: '<path d="M20 6 9 17l-5-5"/>',
+  lock: '<rect x="3" y="11" width="18" height="11" rx="2"/><path d="M7 11V7a5 5 0 0 1 10 0v4"/>',
+  user: '<circle cx="12" cy="8" r="4"/><path d="M4 21a8 8 0 0 1 16 0"/>',
+  users: '<circle cx="9" cy="8" r="4"/><path d="M1 21a8 8 0 0 1 16 0M17 4.5a4 4 0 0 1 0 7M23 21a8 8 0 0 0-5-7.4"/>',
+  search: '<circle cx="11" cy="11" r="7"/><path d="m21 21-4.3-4.3"/>',
+  star: '<path d="m12 2 3.1 6.3 6.9 1-5 4.9 1.2 6.8L12 17.8 5.8 21l1.2-6.8-5-4.9 6.9-1Z"/>',
+  shield: '<path d="M12 22s8-4 8-10V5l-8-3-8 3v7c0 6 8 10 8 10Z"/><path d="m9 12 2 2 4-4"/>',
+  sparkles: '<path d="m12 3 1.9 5.8L20 10l-6.1 1.2L12 17l-1.9-5.8L4 10l6.1-1.2Z"/><path d="M19 17v4M17 19h4"/>',
+  zap: '<path d="M13 2 3 14h9l-1 8 10-12h-9l1-8Z"/>',
+  infinity: '<path d="M6 12c0-2 1.5-4 4-4 3 0 4 8 8 8a4 4 0 0 0 0-8c-4 0-5 8-8 8-2.5 0-4-2-4-4Z"/>',
+  undo: '<path d="M9 14 4 9l5-5"/><path d="M4 9h10.5a5.5 5.5 0 0 1 0 11H11"/>',
+  sliders: '<path d="M4 6h10M18 6h2M4 12h4M12 12h8M4 18h12M20 18h0"/><circle cx="16" cy="6" r="2"/><circle cx="10" cy="12" r="2"/><circle cx="18" cy="18" r="2"/>',
+  eyeoff: '<path d="M9.9 4.2A9.1 9.1 0 0 1 12 4c7 0 10 8 10 8a17.6 17.6 0 0 1-2.2 3.2M6.6 6.6C3.7 8.6 2 12 2 12s3 8 10 8a9.7 9.7 0 0 0 5.4-1.6M2 2l20 20"/>',
+  handshake: '<path d="m11 17 2 2a1 1 0 1 0 3-3M14 14l2.5 2.5a1 1 0 1 0 3-3L12 6l-2 2-2-2-3 3 3 3"/>',
+  download: '<path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4M7 10l5 5 5-5M12 15V3"/>',
+  logout: '<path d="M9 21H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h4M16 17l5-5-5-5M21 12H9"/>',
+  login: '<path d="M15 3h4a2 2 0 0 1 2 2v14a2 2 0 0 1-2 2h-4M10 17l5-5-5-5M15 12H3"/>',
+  mail: '<rect x="2" y="4" width="20" height="16" rx="2"/><path d="m22 7-10 6L2 7"/>',
+  phone: '<path d="M22 16.9v3a2 2 0 0 1-2.2 2 19.8 19.8 0 0 1-8.6-3.1 19.5 19.5 0 0 1-6-6A19.8 19.8 0 0 1 2.1 4.2 2 2 0 0 1 4.1 2h3a2 2 0 0 1 2 1.7c.1 1 .4 1.9.7 2.8a2 2 0 0 1-.5 2.1L8 9.9a16 16 0 0 0 6 6l1.3-1.3a2 2 0 0 1 2.1-.4c.9.3 1.8.6 2.8.7a2 2 0 0 1 1.7 2Z"/>',
+  message: '<path d="M21 15a2 2 0 0 1-2 2H7l-4 4V5a2 2 0 0 1 2-2h14a2 2 0 0 1 2 2Z"/>',
+  bookmark: '<path d="M19 21l-7-5-7 5V5a2 2 0 0 1 2-2h10a2 2 0 0 1 2 2Z"/>',
+  settings: '<circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 1 1-2.83 2.83l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 1 1-4 0v-.09A1.65 1.65 0 0 0 9 19.4a1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 1 1-2.83-2.83l.06-.06A1.65 1.65 0 0 0 4.6 15a1.65 1.65 0 0 0-1.51-1H3a2 2 0 1 1 0-4h.09A1.65 1.65 0 0 0 4.6 9a1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 1 1 2.83-2.83l.06.06A1.65 1.65 0 0 0 9 4.6a1.65 1.65 0 0 0 1-1.51V3a2 2 0 1 1 4 0v.09a1.65 1.65 0 0 0 1 1.51 1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 1 1 2.83 2.83l-.06.06A1.65 1.65 0 0 0 19.4 9c.14.4.36.76.66 1.05.3.3.66.5 1.05.64H21a2 2 0 1 1 0 4h-.09a1.65 1.65 0 0 0-1.51 1Z"/>',
+  info: '<circle cx="12" cy="12" r="10"/><path d="M12 16v-4M12 8h.01"/>',
+  clock: '<circle cx="12" cy="12" r="10"/><path d="M12 6v6l4 2"/>',
+  gift: '<rect x="3" y="8" width="18" height="4" rx="1"/><path d="M12 8v13M19 12v7a2 2 0 0 1-2 2H7a2 2 0 0 1-2-2v-7M7.5 8a2.5 2.5 0 0 1 0-5C11 3 12 8 12 8s1-5 4.5-5a2.5 2.5 0 0 1 0 5"/>',
+  coffee: '<path d="M17 8h1a4 4 0 1 1 0 8h-1M3 8h14v9a4 4 0 0 1-4 4H7a4 4 0 0 1-4-4ZM6 2v2M10 2v2M14 2v2"/>',
+  crown: '<path d="m2 6 4 4 6-6 6 6 4-4v12H2Z"/>',
+  refresh: '<path d="M3 12a9 9 0 0 1 15-6.7L21 8M21 3v5h-5M21 12a9 9 0 0 1-15 6.7L3 16M3 21v-5h5"/>',
+};
+
+function icon(name, size = 18, cls = '') {
+  const paths = ICON_PATHS[name] || ICON_PATHS.info;
+  return `<svg class="icon ${cls}" width="${size}" height="${size}" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">${paths}</svg>`;
+}
+
+/* ------------------------------------------------------------------ */
+/* Session helpers                                                      */
+/* ------------------------------------------------------------------ */
+
+const SESSION_KEY = 'kindmeet_session';
+const DEMO_FLAG_KEY = 'kindmeet_demo';
+
+function getSession() {
+  if (state.user) {
+    return { name: state.user.displayName || state.user.email || 'Member', email: state.user.email || '', demo: false };
+  }
+  try {
+    const raw = localStorage.getItem(SESSION_KEY);
+    if (raw) return JSON.parse(raw);
+  } catch {}
+  if (localStorage.getItem(DEMO_FLAG_KEY) === '1') {
+    return { name: 'Demo Explorer', email: 'demo@kindmeet.local', demo: true };
+  }
+  return null;
+}
+
+const isSignedIn = () => Boolean(getSession());
+
+function startDemoSession() {
+  const session = { name: 'Demo Explorer', email: 'demo@kindmeet.local', demo: true };
+  localStorage.setItem(SESSION_KEY, JSON.stringify(session));
+  localStorage.setItem(DEMO_FLAG_KEY, '1');
+  return session;
+}
+
+async function signOut() {
+  if (connected() && state.accessToken) {
+    try { await api('/api/auth/logout', { method: 'POST' }); } catch {}
+  }
+  state.accessToken = null;
+  state.user = null;
+  localStorage.removeItem(SESSION_KEY);
+  localStorage.removeItem(DEMO_FLAG_KEY);
+  toast('You have been signed out.', 'info');
+  window.dispatchEvent(new CustomEvent('kindmeet:session'));
+}
+
+function currentPathWithQuery() {
+  return `${location.pathname.split('/').pop() || 'index.html'}${location.search}`;
+}
+
+/* ------------------------------------------------------------------ */
+/* Auth gate                                                            */
+/* ------------------------------------------------------------------ */
+
+let gateResolve = null;
+
+function gateMarkup() {
+  const next = encodeURIComponent(currentPathWithQuery());
+  return `<div class="modal-backdrop" data-gate-close></div>
+  <div class="modal-card gate" role="dialog" aria-modal="true" aria-labelledby="gate-title" aria-describedby="gate-desc" tabindex="-1">
+    <button class="modal-x" type="button" data-gate-close aria-label="Close">${icon('close', 20)}</button>
+    <div class="gate-icon">${icon('lock', 26)}</div>
+    <h2 id="gate-title">Create a free account or sign in to continue.</h2>
+    <p id="gate-desc" class="muted" data-gate-reason>Browsing is always free. You only need an account for member features.</p>
+    <div class="gate-actions">
+      <a class="btn btn-primary full" href="register.html?next=${next}">Create free account</a>
+      <a class="btn btn-outline full" href="login.html?next=${next}">Sign in</a>
+    </div>
+    <p class="gate-demo">Just exploring? <button type="button" class="linklike" data-gate-demo>Continue in demo mode</button> — nothing is saved to a server.</p>
+  </div>`;
+}
+
+/**
+ * Runs an account-specific action, or shows the sign-in gate for guests.
+ * @param {() => void|Promise<void>} action
+ * @param {string} reason  Short sentence explaining what needs an account.
+ */
+function requireAuth(action, reason = 'You only need an account for member features.') {
+  if (isSignedIn()) return action();
+  openGate(reason, action);
+}
+
+function openGate(reason, onDemo) {
+  closeGate(false);
+  gateResolve = onDemo || null;
+  const root = document.getElementById('gate-root');
+  root.innerHTML = gateMarkup();
+  root.querySelector('[data-gate-reason]').textContent = reason;
+  root.hidden = false;
+  document.body.classList.add('no-scroll');
+  setTimeout(() => root.querySelector('.modal-card')?.focus(), 10);
+}
+
+function closeGate(runDemo = true) {
+  const root = document.getElementById('gate-root');
+  if (!root || root.hidden) return;
+  root.hidden = true;
+  root.innerHTML = '';
+  document.body.classList.remove('no-scroll');
+  const fn = gateResolve;
+  gateResolve = null;
+  if (runDemo && fn) fn();
+}
+
+function bindGateEvents() {
+  const root = document.getElementById('gate-root');
+  root.addEventListener('click', (event) => {
+    if (event.target.closest('[data-gate-close]')) closeGate(false);
+    if (event.target.closest('[data-gate-demo]')) {
+      startDemoSession();
+      closeGate(true);
+      refreshHeader();
+    }
+  });
+  document.addEventListener('keydown', (event) => {
+    if (event.key === 'Escape' && !root.hidden) closeGate(false);
+  });
+}
+
+/* ------------------------------------------------------------------ */
+/* Toasts                                                               */
+/* ------------------------------------------------------------------ */
+
+function toast(message, variant = 'default', ms = 2800) {
+  let host = document.getElementById('toast-host');
+  if (!host) {
+    host = document.createElement('div');
+    host.id = 'toast-host';
+    host.setAttribute('role', 'status');
+    host.setAttribute('aria-live', 'polite');
+    document.body.appendChild(host);
+  }
+  const el = document.createElement('div');
+  el.className = `toast toast-${variant}`;
+  el.innerHTML = `${icon(variant === 'error' ? 'info' : variant === 'success' ? 'check' : 'sparkles', 16)}<span></span>`;
+  el.querySelector('span').textContent = message;
+  host.appendChild(el);
+  requestAnimationFrame(() => el.classList.add('show'));
+  setTimeout(() => { el.classList.remove('show'); setTimeout(() => el.remove(), 250); }, ms);
+}
+
+/* ------------------------------------------------------------------ */
+/* Loading / empty states                                               */
+/* ------------------------------------------------------------------ */
+
+function skeletonCard() {
+  return `<article class="card skeleton-card" aria-hidden="true">
+    <div class="sk sk-image"></div>
+    <div class="sk-body"><div class="sk sk-line w60"></div><div class="sk sk-line w40"></div><div class="sk sk-line w90"></div><div class="sk sk-tags"><span></span><span></span><span></span></div></div>
+  </article>`;
+}
+
+const skeletonGrid = (count = 6) => `<div class="grid" aria-busy="true" aria-label="Loading profiles">${Array.from({ length: count }, skeletonCard).join('')}</div>`;
+
+function emptyState({ iconName = 'search', title = 'Nothing here yet', text = '', action = '' } = {}) {
+  return `<div class="card panel empty-state" role="status">
+    <div class="empty-icon">${icon(iconName, 28)}</div>
+    <h3>${escapeHtml(title)}</h3>
+    <p class="muted">${escapeHtml(text)}</p>
+    ${action}
+  </div>`;
+}
+
+/* ------------------------------------------------------------------ */
+/* Layout: header, drawer, footer                                       */
+/* ------------------------------------------------------------------ */
+
+const BRAND = `<span class="brand-mark" aria-hidden="true">${icon('heart', 20)}</span>kind<span>meet</span>`;
+
+function navLink(item, active) {
+  const isActive = item.page === active;
+  return `<a class="nav-link${isActive ? ' active' : ''}" href="${item.href}"${isActive ? ' aria-current="page"' : ''}>${item.label}${item.badge ? `<span class="nav-badge">${item.badge}</span>` : ''}</a>`;
+}
+
+function headerAuth() {
+  const session = getSession();
+  if (!session) {
+    return `<a class="btn btn-soft hide-mobile" href="login.html">Log in</a><a class="btn btn-primary" href="register.html">Sign up</a>`;
+  }
+  const initial = escapeHtml((session.name || 'M').trim().charAt(0).toUpperCase());
+  return `<a class="user-chip" href="dashboard.html" title="Your dashboard"><span class="avatar">${initial}</span><span class="hide-mobile">${escapeHtml(session.demo ? 'My account' : session.name.split(' ')[0])}</span>${session.demo ? '<span class="tag hide-mobile demo-tag">Demo mode</span>' : ''}</a>
+    <button class="btn-icon hide-mobile" type="button" data-signout aria-label="Sign out" title="Sign out">${icon('logout', 18)}</button>`;
+}
+
+function headerMarkup(active, admin) {
+  if (admin) {
+    return `<div class="shell"><header class="topbar">
+      <a class="brand" href="../index.html">${BRAND}</a>
+      <span class="muted">Admin workspace</span>
+      <a class="btn btn-primary" href="../index.html">Exit</a>
+    </header>`;
+  }
+  const moreActive = NAV_MORE.some((item) => item.page === active);
+  return `<div class="shell">
+  <a class="skip-link" href="#main">Skip to content</a>
+  <header class="topbar" id="topbar">
+    <a class="brand" href="index.html" aria-label="KindMeet home">${BRAND}</a>
+    <nav class="nav" aria-label="Primary">${NAV_PRIMARY.map((item) => navLink(item, active)).join('')}
+      <details class="nav-more${moreActive ? ' is-active' : ''}">
+        <summary class="nav-link"${moreActive ? ' aria-current="true"' : ''}>More ${icon('chevron', 14)}</summary>
+        <div class="nav-menu" role="menu">
+          ${NAV_MORE.map((item) => navLink(item, active).replace('class="nav-link', 'class="menu-link')).join('')}
+        </div>
+      </details>
+    </nav>
+    <div class="top-actions" id="top-actions">
+      <button class="btn btn-soft hide-mobile install-btn" type="button" data-install hidden>${icon('download', 16)} Install app</button>
+      <div class="auth-slot">${headerAuth()}</div>
+      <button class="hamburger" type="button" id="menu-toggle" aria-label="Open menu" aria-expanded="false" aria-controls="drawer">${icon('menu', 22)}</button>
+    </div>
+  </header>
+  <div class="drawer-backdrop" id="drawer-backdrop" hidden></div>
+  <aside class="drawer" id="drawer" aria-label="Site menu" hidden>
+    <div class="drawer-head"><a class="brand" href="index.html">${BRAND}</a><button class="btn-icon" type="button" id="drawer-close" aria-label="Close menu">${icon('close', 20)}</button></div>
+    <div class="drawer-auth">${headerAuth()}</div>
+    <nav class="drawer-nav" aria-label="All pages">
+      <div class="drawer-group"><span class="drawer-title">Main</span>${NAV_PRIMARY.map((item) => navLink(item, active)).join('')}</div>
+      <div class="drawer-group"><span class="drawer-title">Explore KindMeet</span>${NAV_MORE.map((item) => navLink(item, active)).join('')}</div>
+      <div class="drawer-group"><span class="drawer-title">Account</span>
+        <a class="nav-link" href="dashboard.html">My Dashboard</a>
+        <a class="nav-link" href="login.html">Login</a>
+        <a class="nav-link" href="register.html">Sign Up</a>
+        <a class="nav-link" href="settings.html">Settings</a>
+        ${getSession() ? `<button class="nav-link drawer-signout" type="button" data-signout>${icon('logout', 16)} Sign out</button>` : ''}
+      </div>
+    </nav>
+    <button class="btn btn-soft full install-btn" type="button" data-install hidden>${icon('download', 16)} Install app</button>
+  </aside>`;
+}
+
+function footerMarkup() {
+  return `<footer class="footer" id="footer">
+    <div class="footer-top">
+      <div class="footer-brand">
+        <a class="brand" href="index.html">${BRAND}</a>
+        <p class="muted">A softer way to date. Meet people with real intentions, in a space built on kindness and privacy.</p>
+        <p class="footer-contact">${icon('mail', 15)} <a href="mailto:support@kindmeet.app">support@kindmeet.app</a></p>
+        <p class="footer-contact">${icon('shield', 15)} <a href="mailto:safety@kindmeet.app">safety@kindmeet.app</a></p>
+        <button class="btn btn-soft install-btn" type="button" data-install hidden>${icon('download', 16)} Install the app</button>
+      </div>
+      ${NAV_FOOTER_GROUPS.map((group) => `<div class="footer-col"><h4>${group.title}</h4><ul>${group.links.map((l) => `<li><a href="${l.href}">${l.label}</a></li>`).join('')}</ul></div>`).join('')}
+    </div>
+    <div class="footer-bottom">
+      <span>© 2026 KindMeet. All rights reserved.</span>
+      <span>Adults 18+ only · Sample profiles, events, stores and payments are demo content.</span>
+    </div>
+  </footer>`;
+}
+
+/**
+ * Wraps page content in the shared shell. Kept compatible with the previous
+ * `layout(content, active, admin)` signature used across the app.
+ */
+function layout(content, active = '', admin = false) {
+  document.body.dataset.active = active;
+  if (admin) return `${headerMarkup(active, true)}<main class="page" id="main">${content}</main>${footerMarkup()}</div>`;
+  return `${headerMarkup(active)}<main class="page" id="main">${content}</main>${footerMarkup()}<div id="gate-root" hidden></div></div>`;
+}
+
+/* ------------------------------------------------------------------ */
+/* Header behaviour                                                     */
+/* ------------------------------------------------------------------ */
+
+function refreshHeader() {
+  const slot = document.querySelector('.auth-slot');
+  if (slot) slot.innerHTML = headerAuth();
+  document.querySelectorAll('.drawer-auth').forEach((el) => { el.innerHTML = headerAuth(); });
+}
+
+function openDrawer(open) {
+  const drawer = document.getElementById('drawer');
+  const backdrop = document.getElementById('drawer-backdrop');
+  const toggle = document.getElementById('menu-toggle');
+  if (!drawer) return;
+  drawer.hidden = !open;
+  backdrop.hidden = !open;
+  toggle.setAttribute('aria-expanded', String(open));
+  document.body.classList.toggle('no-scroll', open);
+  if (open) {
+    requestAnimationFrame(() => drawer.classList.add('open'));
+    drawer.querySelector('a, button')?.focus({ preventScroll: true });
+  } else {
+    drawer.classList.remove('open');
+  }
+}
+
+function bindShellEvents() {
+  document.addEventListener('click', (event) => {
+    if (event.target.closest('#menu-toggle')) return openDrawer(true);
+    if (event.target.closest('#drawer-close') || event.target.closest('#drawer-backdrop')) return openDrawer(false);
+    if (event.target.closest('[data-signout]')) { signOut().then(() => refreshHeader()); }
+    const details = document.querySelector('details.nav-more[open]');
+    if (details && !details.contains(event.target)) details.removeAttribute('open');
+  });
+  document.addEventListener('keydown', (event) => {
+    if (event.key === 'Escape') {
+      openDrawer(false);
+      document.querySelector('details.nav-more[open]')?.removeAttribute('open');
+    }
+  });
+  window.addEventListener('resize', () => { if (innerWidth > 980) openDrawer(false); });
+}
+
+/* ------------------------------------------------------------------ */
+/* PWA: install prompt + service worker                                 */
+/* ------------------------------------------------------------------ */
+
+let deferredInstall = null;
+
+function bindInstall() {
+  const updateButtons = () => {
+    document.querySelectorAll('[data-install]').forEach((btn) => { btn.hidden = !deferredInstall; });
+  };
+  window.addEventListener('beforeinstallprompt', (event) => {
+    event.preventDefault();
+    deferredInstall = event;
+    updateButtons();
+  });
+  window.addEventListener('appinstalled', () => {
+    deferredInstall = null;
+    updateButtons();
+    toast('KindMeet was installed. Find it on your home screen.', 'success');
+  });
+  document.addEventListener('click', async (event) => {
+    const btn = event.target.closest('[data-install]');
+    if (!btn) return;
+    if (deferredInstall) {
+      deferredInstall.prompt();
+      await deferredInstall.userChoice.catch(() => {});
+      deferredInstall = null;
+      updateButtons();
+    } else if (/iphone|ipad|ipod/i.test(navigator.userAgent)) {
+      toast('On iPhone: tap Share, then “Add to Home Screen”.', 'info', 4200);
+    } else {
+      toast('Use your browser menu → “Install app” / “Add to Home Screen”.', 'info', 4200);
+    }
+  });
+  if (window.matchMedia('(display-mode: standalone)').matches) document.body.classList.add('installed');
+}
+
+function registerServiceWorker() {
+  if (!('serviceWorker' in navigator)) return;
+  window.addEventListener('load', () => {
+    navigator.serviceWorker.register('sw.js').catch(() => {});
+  });
+}
+
+/* ------------------------------------------------------------------ */
+/* Boot                                                                 */
+/* ------------------------------------------------------------------ */
+
+function initShell(admin = false) {
+  if (!admin) {
+    bindGateEvents();
+    document.getElementById('gate-root')?.setAttribute('aria-hidden', 'false');
+  }
+  bindShellEvents();
+  bindInstall();
+  registerServiceWorker();
+}

@@ -1,35 +1,1003 @@
+/*
+ * KindMeet frontend application.
+ *
+ * Public pages render for guests with demo content. Account-specific actions
+ * (like, message, save, match, purchase, edit profile, dashboard) call
+ * `requireAuth`, which opens the friendly sign-in gate for guests instead of
+ * redirecting. Real API calls are used whenever `apiBase` is configured and a
+ * member is signed in; otherwise demo mode keeps everything local.
+ */
+
+/* ------------------------------------------------------------------ */
+/* Core: API client and session                                         */
+/* ------------------------------------------------------------------ */
+
 const API_BASE = (window.KINDMEET_CONFIG?.apiBase || '').replace(/\/$/, '');
 const state = { accessToken: null, user: null };
-const isDemo = localStorage.getItem('kindmeet_demo') === '1';
-const demoProfiles = [
-  { id: 'demo-1', profile: { displayName: 'Amara, 29', city: 'Nairobi', country: 'Kenya', intention: 'Looking for something real', bio: 'Travel, live music, and long conversations.', interests: ['Travel', 'Music', 'Coffee'] }, photos: [] },
-  { id: 'demo-2', profile: { displayName: 'David, 31', city: 'London', country: 'UK', intention: 'Open to new beginnings', bio: 'Design, hiking, and dogs.', interests: ['Design', 'Hiking', 'Dogs'] }, photos: [] },
-  { id: 'demo-3', profile: { displayName: 'Nia, 27', city: 'Accra', country: 'Ghana', intention: 'Here for a meaningful connection', bio: 'Books, food, and yoga.', interests: ['Books', 'Food', 'Yoga'] }, photos: [] }
-];
-const page = document.body.dataset.page;
+const page = document.body.dataset.page || 'home';
+
 const api = async (path, options = {}) => {
   const headers = { 'Content-Type': 'application/json', ...(options.headers || {}) };
   if (state.accessToken) headers.Authorization = `Bearer ${state.accessToken}`;
   const response = await fetch(`${API_BASE}${path}`, { ...options, headers, credentials: 'include' });
   const payload = response.status === 204 ? null : await response.json().catch(() => ({}));
-  if (!response.ok) { const error = new Error(payload.error || 'REQUEST_FAILED'); error.status = response.status; error.details = payload.details; throw error; }
+  if (!response.ok) {
+    const error = new Error(payload.error || 'REQUEST_FAILED');
+    error.status = response.status;
+    error.details = payload.details;
+    throw error;
+  }
   return payload;
 };
+
 const connected = () => Boolean(API_BASE);
-async function restoreSession() { if (!connected() || state.accessToken) return; try { const result = await api('/api/auth/refresh', { method: 'POST' }); state.accessToken = result.accessToken; state.user = result.user; } catch {} }
-const messageFor = (error) => ({ EMAIL_IN_USE: 'That email is already registered.', INVALID_CREDENTIALS: 'The email or password is incorrect.', ACCOUNT_UNAVAILABLE: 'This account is not available.', VALIDATION_ERROR: 'Please check the form fields.', AUTH_REQUIRED: 'Please sign in to continue.', PROFILE_NOT_FOUND: 'Create your profile before continuing.' }[error.message] || (connected() ? 'Something went wrong. Please try again.' : 'The KindMeet API is not connected yet. Set apiBase in assets/js/config.js after deploying the backend.'));
-function layout(content, active = '', admin = false) { return `<div class="shell"><header class="topbar"><a class="brand" href="index.html">kind<span>meet</span></a>${admin ? '' : `<nav class="nav"><a class="${active === 'discover' ? 'active' : ''}" href="discover.html">Discover</a><a class="${active === 'likes' ? 'active' : ''}" href="likes.html">Likes</a><a class="${active === 'matches' ? 'active' : ''}" href="matches.html">Matches</a><a class="${active === 'messages' ? 'active' : ''}" href="messages.html">Messages</a></nav>`}<div class="top-actions">${isDemo ? '<span class="tag hide-mobile">Demo mode</span>' : ''}${admin ? '<span class="muted">Admin workspace</span>' : '<a class="btn btn-soft hide-mobile" href="profile.html">My profile</a>'}<a class="btn btn-primary" href="${admin ? '../index.html' : 'login.html'}">${admin ? 'Exit' : 'Sign in'}</a></div></header>${content}<footer class="footer"><span>© 2026 KindMeet</span><span>Meet with intention · Production services are API-backed</span></footer></div>`; }
-function setupForm(id, handler) { const form = document.getElementById(id); if (!form) return; form.addEventListener('submit', async (event) => { event.preventDefault(); const button = form.querySelector('button[type=submit]'); const status = form.querySelector('[data-status]'); button.disabled = true; button.textContent = 'Working…'; try { await handler(new FormData(form)); } catch (error) { status.textContent = messageFor(error); status.className = 'notice error'; } finally { button.disabled = false; button.textContent = button.dataset.label; } }); }
-function home() { return layout(`<main class="page hero"><section><div class="eyebrow">A softer way to date</div><h1>Find your<br><em>kind</em> of love.</h1><p>KindMeet is a thoughtful space for adults who want more than a swipe. Create a profile, choose your privacy settings, and meet people through real, secure services.</p><div class="hero-actions"><a class="btn btn-primary" href="register.html">Create your profile →</a><a class="btn btn-outline" href="login.html">Sign in</a></div><div class="notice">The public frontend is ready for the deployed API. No sample profiles or fake member counts are shown.</div></section><section class="hero-art"><div class="spark one">✦</div><div class="spark two">♡</div><div class="portrait main"><div style="height:100%;display:grid;place-items:center;background:linear-gradient(145deg,#ead8cb,#d7e9e3);font:700 28px 'Playfair Display',serif;color:#4b2840">Your story<br>belongs here.</div></div></section></main>`); }
-function auth(type) { const register = type === 'register'; return `<main class="page"><section class="auth"><div class="eyebrow">${register ? 'Your story starts here' : 'Welcome back'}</div><h1>${register ? 'Make room for something real.' : 'Good to see you.'}</h1><p class="muted">${register ? 'Create a real account. We require adults 18+ and store credentials only in the backend.' : 'Sign in to continue your KindMeet journey.'}</p><form id="auth-form"><label class="form-label">Email address</label><input class="input" name="email" type="email" autocomplete="email" required><label class="form-label">Password</label><input class="input" name="password" type="password" minlength="12" autocomplete="${register ? 'new-password' : 'current-password'}" required>${register ? '<label class="form-label">Display name</label><input class="input" name="displayName" minlength="2" maxlength="80" required><label class="form-label">Date of birth</label><input class="input" name="birthDate" type="date" required><label class="form-label">Country</label><input class="input" name="country" required><label class="form-label">City</label><input class="input" name="city" required><label><input type="checkbox" name="consentToTerms" required> I agree to the KindMeet terms and privacy policy.</label>' : ''}<button class="btn btn-primary full" type="submit" data-label="${register ? 'Create my profile →' : 'Sign in →'}">${register ? 'Create my profile →' : 'Sign in →'}</button>${!register ? '<button class="btn btn-outline full" type="button" id="demo-login">Continue in demo mode</button>' : ''}<div data-status class="notice" role="status">${connected() ? 'Connected to the KindMeet API.' : 'API connection is not configured yet.'}</div></form><p class="muted" style="text-align:center;margin-bottom:0">${register ? 'Already a member?' : 'New to KindMeet?'} <a style="color:var(--coral);font-weight:600" href="${register ? 'login' : 'register'}.html">${register ? 'Sign in' : 'Create an account'}</a></p></section></main>`; }
-async function submitAuth(formData) { const data = Object.fromEntries(formData.entries()); if (data.consentToTerms) data.consentToTerms = true; const result = await api(`/api/auth/${page}`, { method: 'POST', body: JSON.stringify(data) }); state.accessToken = result.accessToken; state.user = result.user; location.href = 'discover.html'; }
-function profileCard(profile) { const photo = profile.photos?.[0]?.publicUrl; return `<article class="card profile-card"><div class="profile-image" style="${photo ? `background-image:url('${photo}')` : 'background:linear-gradient(145deg,#ead8cb,#d7e9e3)'}"><div class="profile-info"><h3>${escapeHtml(profile.profile?.displayName || 'KindMeet member')}</h3><span>${escapeHtml([profile.profile?.city, profile.profile?.country].filter(Boolean).join(', ') || 'Location hidden')}</span></div></div><div class="profile-body"><p class="muted">${escapeHtml(profile.profile?.intention || 'This member has not added an intention yet.')}</p><p class="muted">${escapeHtml(profile.profile?.bio || 'No public bio yet.')}</p><div>${(profile.profile?.interests || []).map((tag) => `<span class="tag">${escapeHtml(tag)}</span>`).join('')}</div><div style="display:flex;gap:8px;margin-top:16px"><button class="btn btn-soft" data-action="swipe" data-type="PASS" data-id="${profile.id}">Pass</button><button class="btn btn-primary" style="flex:1" data-action="swipe" data-type="LIKE" data-id="${profile.id}">Like</button></div></div></article>`; }
-function escapeHtml(value) { return String(value).replace(/[&<>'"]/g, (char) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', "'": '&#39;', '"': '&quot;' }[char])); }
-async function discover() { if (isDemo) return layout(`<main class="page"><div class="section-head"><div><div class="eyebrow">Demo mode</div><h1>Explore sample profiles</h1><p class="muted">These records exist only in your browser and are not real members.</p></div></div><div class="card panel notice">Demo data is local-only. Likes and passes are not sent to a server.</div><div id="discover-grid" class="grid">${demoProfiles.map(profileCard).join('')}</div></main>`, 'discover'); if (!connected()) return layout(`<main class="page"><div class="section-head"><div><div class="eyebrow">Discover</div><h1>Connect the API to discover people.</h1></div></div><div class="card panel"><p class="muted">No local sample profiles are used. Deploy the backend, set <code>apiBase</code> in <code>assets/js/config.js</code>, then sign in.</p><a class="btn btn-primary" href="login.html">Sign in</a></div></main>`, 'discover'); try { const result = await api('/api/discover'); return layout(`<main class="page"><div class="section-head"><div><div class="eyebrow">Your possibilities</div><h1>Discover people</h1><p class="muted">Profiles returned by the authenticated discovery service.</p></div></div><div id="discover-grid" class="grid">${result.profiles.length ? result.profiles.map(profileCard).join('') : '<div class="card panel"><p>No eligible profiles are available right now.</p></div>'}</div></main>`, 'discover'); } catch (error) { return layout(`<main class="page"><div class="card panel"><h1>Discovery unavailable</h1><p class="muted">${messageFor(error)}</p><a class="btn btn-primary" href="login.html">Sign in</a></div></main>`, 'discover'); } }
-function info(title, eyebrow, copy) { return layout(`<main class="page"><div class="section-head"><div><div class="eyebrow">${eyebrow}</div><h1>${title}</h1></div></div><div class="card panel" style="max-width:760px"><p style="font-size:19px">${copy}</p><div class="notice">This page describes product policy. The related production service is enabled only after its provider, webhook, and compliance configuration is complete.</div></div></main>`); }
-async function profile() { if (!connected()) return info('Profile service not connected', 'Your profile', 'Connect the backend to create and manage a persistent profile.'); try { const { profile } = await api('/api/profile/me'); return layout(`<main class="page"><div class="section-head"><div><div class="eyebrow">Your profile</div><h1>${escapeHtml(profile.displayName)}</h1><p class="muted">${escapeHtml([profile.city, profile.country].filter(Boolean).join(', '))}</p></div></div><div class="card panel"><form id="profile-form"><label class="form-label">Bio</label><textarea class="input" name="bio" rows="5">${escapeHtml(profile.bio || '')}</textarea><label class="form-label">Intentions</label><input class="input" name="intention" value="${escapeHtml(profile.intention || '')}"><button class="btn btn-primary" type="submit">Save profile</button><div data-status class="notice" role="status"></div></form></div></main>`); } catch (error) { return info('Profile unavailable', 'Your profile', messageFor(error)); } }
-async function saveProfile(event) { event.preventDefault(); const form = event.currentTarget; const status = form.querySelector('[data-status]'); try { await api('/api/profile/me', { method: 'PATCH', body: JSON.stringify(Object.fromEntries(new FormData(form).entries())) }); status.textContent = 'Profile saved.'; } catch (error) { status.textContent = messageFor(error); } }
-function shellPage(title, copy, active) { return layout(`<main class="page"><div class="section-head"><div><div class="eyebrow">${active}</div><h1>${title}</h1><p class="muted">${copy}</p></div></div><div class="card panel"><p>${connected() ? 'Sign in to load your private data from the backend.' : 'This page is waiting for the Render API connection. It does not contain sample records.'}</p><a class="btn btn-primary" href="login.html">Sign in</a></div></main>`, active); }
-const render = { admin: () => info('Admin access is protected', 'Operations', 'The admin console is not exposed until authenticated RBAC, MFA, audit logging, and moderation workflows are configured.'), home, login: () => auth('login'), register: () => auth('register'), discover, profile, likes: () => shellPage('Likes', 'Likes are loaded from persistent account data.', 'likes'), matches: () => shellPage('Matches', 'Mutual matches are created by the server after reciprocal likes.', 'matches'), messages: () => shellPage('Messages', 'Messages are available to authenticated matches only.', 'messages'), settings: () => shellPage('Settings', 'Privacy and account controls are server-backed.', 'settings'), premium: () => info('Premium access', 'Paid features', 'Subscriptions and paid features will be enabled only after a verified payment provider and webhook configuration.'), verification: () => info('Verification', 'Trust, thoughtfully', 'KYC is provider-hosted and will be enabled only after Sumsub or an equivalent provider is configured.'), safety: () => info('Safety centre', 'Kindness first', 'Blocking and reporting are server-backed in the API. Human moderation workflows are required before launch.'), community: () => info('Communities', 'Find your people', 'Community features require persistent content models and moderation workflows before launch.'), events: () => info('Events & meetups', 'Out in the world', 'Events require persistent publishing, moderation, and notification services before launch.'), privacy: () => info('Privacy', 'Your data, your say', 'Account deletion is implemented as a server-side lifecycle operation. Export, retention, and vendor deletion workflows are still required before production launch.') };
-(async () => { await restoreSession(); document.getElementById('app').innerHTML = await (render[page] || home)(); setupForm('auth-form', submitAuth); const demoButton = document.getElementById('demo-login'); if (demoButton) demoButton.addEventListener('click', () => { localStorage.setItem('kindmeet_demo', '1'); location.href = 'discover.html'; }); const profileForm = document.getElementById('profile-form'); if (profileForm) profileForm.addEventListener('submit', saveProfile); document.querySelectorAll('[data-action="swipe"]').forEach((button) => button.addEventListener('click', async () => { if (isDemo) { button.closest('.profile-card').remove(); toast('Demo action only — nothing was saved.'); return; } try { await api('/api/discover/swipes', { method: 'POST', body: JSON.stringify({ targetUserId: button.dataset.id, type: button.dataset.type }) }); button.closest('.profile-card').remove(); } catch (error) { toast(messageFor(error)); } })); })();
-function toast(message) { const element = document.createElement('div'); element.textContent = message; element.style = 'position:fixed;bottom:24px;left:50%;transform:translateX(-50%);background:#4b2840;color:white;padding:13px 18px;border-radius:999px;z-index:9;box-shadow:0 8px 25px #0002'; document.body.appendChild(element); setTimeout(() => element.remove(), 2600); }
+
+async function restoreSession() {
+  try {
+    const raw = localStorage.getItem(SESSION_KEY);
+    if (raw) {
+      const session = JSON.parse(raw);
+      if (!session.demo) state.user = { displayName: session.name, email: session.email };
+    }
+  } catch {}
+  if (!connected() || state.accessToken) return;
+  try {
+    const result = await api('/api/auth/refresh', { method: 'POST' });
+    state.accessToken = result.accessToken;
+    state.user = result.user;
+  } catch {}
+}
+
+const messageFor = (error) => ({
+  EMAIL_IN_USE: 'That email is already registered.',
+  INVALID_CREDENTIALS: 'The email or password is incorrect.',
+  ACCOUNT_UNAVAILABLE: 'This account is not available.',
+  VALIDATION_ERROR: 'Please check the form fields.',
+  AUTH_REQUIRED: 'Please sign in to continue.',
+  PROFILE_NOT_FOUND: 'Create your profile before continuing.',
+}[error.message] || (connected() ? 'Something went wrong. Please try again.' : 'The KindMeet API is not connected yet. Set apiBase in assets/js/config.js after deploying the backend.'));
+
+function escapeHtml(value) {
+  return String(value ?? '').replace(/[&<>'"]/g, (char) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', "'": '&#39;', '"': '&quot;' }[char]));
+}
+
+const query = (key) => new URLSearchParams(location.search).get(key);
+const safeNext = (value, fallback = 'discover.html') => (value && /^[a-z0-9-]+\.html(\?.*)?$/i.test(value) ? value : fallback);
+const store = {
+  get: (key, fallback) => { try { return JSON.parse(localStorage.getItem(key)) ?? fallback; } catch { return fallback; } },
+  set: (key, value) => localStorage.setItem(key, JSON.stringify(value)),
+};
+const demoProfileById = (id) => demoProfiles.find((p) => p.id === id);
+
+/* ------------------------------------------------------------------ */
+/* Reusable blocks                                                      */
+/* ------------------------------------------------------------------ */
+
+const demoBanner = (text = DEMO_NOTICE) => `<div class="demo-banner">${icon('info', 16)}<span>${escapeHtml(text)}</span></div>`;
+
+const pageHero = (eyebrow, title, copy, extra = '') => `<section class="page-hero">
+  <div class="eyebrow">${eyebrow}</div>
+  <h1>${title}</h1>
+  <p class="muted">${copy}</p>
+  ${extra}
+</section>`;
+
+function profileCard(profile, { compact = false } = {}) {
+  const p = profile.profile || {};
+  const photo = p.photo || profile.photos?.[0]?.publicUrl;
+  const favs = store.get('kindmeet_demo_favs', []);
+  const fav = favs.includes(profile.id);
+  const style = photo ? `background-image:url('${photo}');background-position:${p.photoPosition || 'center'}` : '';
+  const name = escapeHtml(p.displayName || 'KindMeet member');
+  return `<article class="card profile-card" data-profile-id="${profile.id}">
+    <a class="profile-image${photo ? '' : ' no-photo'}" href="profile.html?id=${encodeURIComponent(profile.id)}" style="${style}" aria-label="View profile of ${name}">
+      ${photo ? '' : `<span class="photo-fallback">${icon('user', 40)}</span>`}
+      <span class="photo-badges">${p.online ? '<span class="dot-online">Online</span>' : ''}${p.verified ? `<span class="badge-verified">${icon('shield', 12)} Verified</span>` : ''}</span>
+      <div class="profile-info"><h3>${name}</h3><span>${icon('map', 13)} ${escapeHtml([p.city, p.country].filter(Boolean).join(', ') || 'Location hidden')}</span></div>
+    </a>
+    <button class="fav-btn${fav ? ' on' : ''}" type="button" data-action="favourite" data-id="${profile.id}" aria-pressed="${fav}" aria-label="Save to favourites">${icon('bookmark', 18)}</button>
+    <div class="profile-body">
+      <p class="intention">${escapeHtml(p.intention || 'This member has not added an intention yet.')}</p>
+      ${compact ? '' : `<p class="muted bio">${escapeHtml(p.bio || 'No public bio yet.')}</p>`}
+      <div class="tags">${(p.interests || []).map((tag) => `<span class="tag">${escapeHtml(tag)}</span>`).join('')}</div>
+      <div class="card-actions">
+        <button class="btn btn-soft" type="button" data-action="pass" data-id="${profile.id}" data-name="${name}">Pass</button>
+        <button class="btn btn-soft" type="button" data-action="message" data-id="${profile.id}" data-name="${name}">${icon('message', 16)} Message</button>
+        <button class="btn btn-primary grow" type="button" data-action="like" data-id="${profile.id}" data-name="${name}">${icon('heart', 16)} Like</button>
+      </div>
+    </div>
+  </article>`;
+}
+
+const artBlock = (art, label = '') => `<div class="art ${art}" role="img" aria-label="${escapeHtml(label)}"><span class="art-mark">${icon('heart', 34)}</span><span class="art-label">KindMeet</span></div>`;
+
+/* ------------------------------------------------------------------ */
+/* Home                                                                 */
+/* ------------------------------------------------------------------ */
+
+function home() {
+  const featured = demoProfiles.slice(0, 6).map((p) => profileCard(p, { compact: true })).join('');
+  return layout(`<main class="page" id="main">
+  <section class="hero">
+    <div class="hero-copy">
+      <div class="eyebrow">A softer way to date</div>
+      <h1>Find your<br><em>kind</em> of love.</h1>
+      <p>KindMeet is a thoughtful space for adults who want more than a swipe. Browse real profiles, share what you are looking for, and meet people through real, secure services.</p>
+      <div class="hero-actions">
+        <a class="btn btn-primary btn-lg" href="browse.html">Browse profiles — free ${icon('arrow', 18)}</a>
+        <a class="btn btn-outline btn-lg" href="how-it-works.html">How it works</a>
+      </div>
+      <div class="hero-note">${icon('info', 14)} Explore everything without an account. Sign in only when you want to connect.</div>
+    </div>
+    <div class="hero-art">
+      <div class="spark one">✦</div>
+      <div class="spark two">♡</div>
+      <div class="portrait main"><img src="assets/images/hero.webp" alt="A couple laughing together at a rooftop café at sunset" width="900" height="1125" fetchpriority="high"></div>
+      <div class="portrait small"><img src="assets/images/profiles/p1.webp" alt="Smiling woman in a yellow sweater" width="900" height="1200" loading="lazy"></div>
+      <div class="match-pop">${icon('heart', 16)}<span><b>Amara</b> and <b>David</b> matched (demo)</span></div>
+    </div>
+  </section>
+
+  <section class="trust-strip" aria-label="Why KindMeet">
+    <div>${icon('shield', 20)}<span><b>Verified profiles</b>Photo and ID checks</span></div>
+    <div>${icon('lock', 20)}<span><b>Privacy by default</b>You control visibility</span></div>
+    <div>${icon('heart', 20)}<span><b>Real intentions</b>Say what you want early</span></div>
+    <div>${icon('calendar', 20)}<span><b>Offline meetups</b>Events and partner venues</span></div>
+  </section>
+
+  <section class="section">
+    <div class="section-head"><div><div class="eyebrow">Demo profiles</div><h2>People you could meet</h2><p class="muted">${DEMO_NOTICE} Open any card to see the full profile.</p></div><a class="btn btn-outline" href="browse.html">Browse all ${icon('arrow', 16)}</a></div>
+    <div class="grid">${featured}</div>
+  </section>
+
+  <section class="section">
+    <div class="section-head"><div><div class="eyebrow">Explore</div><h2>More than matching</h2></div></div>
+    <div class="explore-grid">
+      <a class="explore-tile tile-events" href="events.html">${icon('calendar', 22)}<h3>Events</h3><p>Mixers, hikes, live music and cooking classes.</p><span>Explore events ${icon('arrow', 15)}</span></a>
+      <a class="explore-tile tile-stores" href="stores.html">${icon('coffee', 22)}<h3>Local Stores</h3><p>Partner cafés, bistros and venues with member perks.</p><span>Find perks ${icon('arrow', 15)}</span></a>
+      <a class="explore-tile tile-plans" href="membership.html">${icon('crown', 22)}<h3>Membership Plans</h3><p>Free to start. Upgrade for unlimited likes and boosts.</p><span>Compare plans ${icon('arrow', 15)}</span></a>
+      <a class="explore-tile tile-premium" href="premium.html">${icon('zap', 22)}<h3>Premium Features</h3><p>Boost, see who liked you, rewind and incognito mode.</p><span>See features ${icon('arrow', 15)}</span></a>
+    </div>
+  </section>
+
+  <section class="section">
+    <div class="section-head"><div><div class="eyebrow">How it works</div><h2>From hello to a real date</h2></div><a class="btn btn-outline" href="how-it-works.html">Full guide ${icon('arrow', 16)}</a></div>
+    <ol class="steps">${howItWorksSteps.map((s) => `<li><span class="step-no">${s.step}</span><h3>${s.title}</h3><p class="muted">${s.text}</p></li>`).join('')}</ol>
+  </section>
+
+  <section class="cta-band">
+    <div><h2>Ready when you are.</h2><p>Keep browsing as a guest, or create a free profile and start connecting.</p></div>
+    <div class="cta-actions"><a class="btn btn-light" href="register.html">Create free profile</a><a class="btn btn-ghost-light" href="login.html">Log in</a></div>
+  </section>
+  </main>`);
+}
+
+/* ------------------------------------------------------------------ */
+/* Discover (swipe deck)                                                */
+/* ------------------------------------------------------------------ */
+
+function deckCard(p, depth) {
+  const pr = p.profile;
+  return `<article class="deck-card" data-deck-id="${p.id}" style="--depth:${depth}" ${depth > 0 ? 'aria-hidden="true"' : ''}>
+    <div class="deck-photo" style="background-image:url('${pr.photo}');background-position:${pr.photoPosition || 'center'}">
+      <div class="deck-shade"></div>
+      <div class="deck-info"><h2>${escapeHtml(pr.displayName)}</h2><span>${icon('map', 14)} ${escapeHtml(pr.city)}, ${escapeHtml(pr.country)} · ${pr.lastActive}</span><p>${escapeHtml(pr.intention)}</p></div>
+      <span class="stamp like">LIKE</span><span class="stamp nope">PASS</span>
+    </div>
+  </article>`;
+}
+
+function discover() {
+  const remaining = demoProfiles.filter((p) => !store.get('kindmeet_demo_seen', []).includes(p.id));
+  const deck = remaining.slice(0, 3).map((p, i) => deckCard(p, i)).reverse().join('');
+  const controls = `<div class="deck-controls">
+    <button class="deck-btn rewind" type="button" data-action="rewind" aria-label="Rewind">${icon('undo', 22)}</button>
+    <button class="deck-btn nope" type="button" data-action="pass" data-id="${remaining[0]?.id || ''}" aria-label="Pass">${icon('x', 28)}</button>
+    <button class="deck-btn super" type="button" data-action="superlike" data-id="${remaining[0]?.id || ''}" aria-label="Super like">${icon('star', 22)}</button>
+    <button class="deck-btn like" type="button" data-action="like" data-id="${remaining[0]?.id || ''}" aria-label="Like">${icon('heart', 28)}</button>
+  </div>`;
+  const empty = emptyState({
+    iconName: 'sparkles',
+    title: 'You have seen everyone for now',
+    text: 'New demo profiles appear over time. Reset the deck to explore again.',
+    action: '<button class="btn btn-primary" type="button" data-action="reset-deck">Reset demo deck</button>',
+  });
+  return layout(`<main class="page discover-page" id="main">
+    <div class="section-head"><div><div class="eyebrow">Discover</div><h1>Discover people</h1><p class="muted">Swipe or use the buttons. Liking and passing need a free account — browsing never does.</p></div>
+      <div class="toolbar-inline"><a class="btn btn-outline" href="browse.html">${icon('search', 16)} Browse all profiles</a></div></div>
+    ${demoBanner()}
+    <div class="deck-wrap">
+      ${remaining.length ? `<div class="deck" id="deck">${deck}</div>${controls}<p class="deck-hint">Tip: use ← and → keys. ${remaining.length} demo profile${remaining.length === 1 ? '' : 's'} left.</p>` : empty}
+    </div>
+    <aside class="deck-side card panel">
+      <h3>${icon('lock', 18)} Member features</h3>
+      <ul class="feature-list">
+        <li>${icon('heart', 16)} Like or pass on profiles</li>
+        <li>${icon('star', 16)} Send Super Likes</li>
+        <li>${icon('message', 16)} Message your matches</li>
+        <li>${icon('bookmark', 16)} Save favourites for later</li>
+        <li>${icon('undo', 16)} Rewind your last swipe (Plus)</li>
+      </ul>
+      <a class="btn btn-primary full" href="register.html">Create free account</a>
+    </aside>
+  </main>`, 'discover');
+}
+
+/* ------------------------------------------------------------------ */
+/* Browse profiles (search + filters + skeleton + empty)                */
+/* ------------------------------------------------------------------ */
+
+function filterProfiles() {
+  const term = (query('q') || '').trim().toLowerCase();
+  const interest = query('interest') || '';
+  const city = query('city') || '';
+  const age = query('age') || '';
+  return demoProfiles.filter(({ profile: p }) => {
+    if (term && !`${p.displayName} ${p.bio} ${p.city} ${p.country} ${p.interests.join(' ')}`.toLowerCase().includes(term)) return false;
+    if (interest && !p.interests.includes(interest)) return false;
+    if (city && `${p.city}, ${p.country}` !== city) return false;
+    if (age === '18-25' && p.age > 25) return false;
+    if (age === '26-30' && (p.age < 26 || p.age > 30)) return false;
+    if (age === '31+' && p.age < 31) return false;
+    return true;
+  });
+}
+
+function browse() {
+  const q = query('q') || '';
+  const interest = query('interest') || '';
+  const city = query('city') || '';
+  const age = query('age') || '';
+  const hasFilters = Boolean(q || interest || city || age);
+  const select = (name, label, options, current) => `<label class="field"><span>${label}</span><select class="select" name="${name}" data-filter>${options.map((o) => `<option value="${escapeHtml(o.value)}"${o.value === current ? ' selected' : ''}>${escapeHtml(o.label)}</option>`).join('')}</select></label>`;
+  return layout(`<main class="page" id="main">
+    ${pageHero('Browse profiles', 'Find someone<br>worth your time.', `Explore ${demoProfiles.length} sample profiles by interest, city and age. No account needed to look.`, demoBanner())}
+    <form class="filters card" id="browse-filters" role="search" autocomplete="off">
+      <label class="field search-field"><span>Search</span><div class="search-wrap">${icon('search', 18)}<input class="input" type="search" name="q" data-filter value="${escapeHtml(q)}" placeholder="Name, bio or keyword" aria-label="Search profiles"></div></label>
+      ${select('interest', 'Interest', [{ value: '', label: 'Any interest' }, ...ALL_INTERESTS.map((i) => ({ value: i, label: i }))], interest)}
+      ${select('city', 'Location', [{ value: '', label: 'Anywhere' }, ...ALL_CITIES.map((c) => ({ value: c, label: c }))], city)}
+      ${select('age', 'Age', [{ value: '', label: 'Any age' }, { value: '18-25', label: '18 – 25' }, { value: '26-30', label: '26 – 30' }, { value: '31+', label: '31+' }], age)}
+      ${hasFilters ? '<a class="btn btn-soft clear-filters" href="browse.html">Clear</a>' : ''}
+    </form>
+    <div id="browse-results" aria-live="polite">${skeletonGrid(6)}</div>
+  </main>`, 'browse');
+}
+
+function renderBrowseResults() {
+  const host = document.getElementById('browse-results');
+  if (!host) return;
+  const list = filterProfiles();
+  const count = `<div class="result-count">${list.length} profile${list.length === 1 ? '' : 's'} found</div>`;
+  if (!list.length) {
+    host.innerHTML = count + emptyState({
+      title: 'No profiles match those filters',
+      text: 'Try removing a filter or searching for something broader.',
+      action: '<a class="btn btn-primary" href="browse.html">Reset filters</a>',
+    });
+    return;
+  }
+  host.innerHTML = count + `<div class="grid">${list.map((p) => profileCard(p)).join('')}</div>`;
+}
+
+/* ------------------------------------------------------------------ */
+/* Profile detail                                                       */
+/* ------------------------------------------------------------------ */
+
+function profileDetail() {
+  const id = query('id');
+  const p = id ? demoProfileById(id) : null;
+  if (!p) {
+    return layout(`<main class="page" id="main">${pageHero('Profile', 'Profile not found', 'This demo profile does not exist or has been removed.')}
+      ${emptyState({ iconName: 'user', title: 'We could not find that profile', text: 'It may have been removed from the demo set.', action: '<a class="btn btn-primary" href="browse.html">Browse profiles</a>' })}</main>`, 'browse');
+  }
+  const pr = p.profile;
+  const favs = store.get('kindmeet_demo_favs', []);
+  const fav = favs.includes(p.id);
+  const facts = [
+    ['Looking for', pr.lookingFor],
+    ['Languages', pr.languages.join(', ')],
+    ['Height', pr.height],
+    ['Last active', pr.lastActive],
+  ];
+  const name = escapeHtml(pr.displayName);
+  return layout(`<main class="page profile-detail" id="main">
+    <a class="back-link" href="browse.html">${icon('arrow', 16)} Back to browse</a>
+    ${demoBanner()}
+    <div class="detail-grid">
+      <figure class="detail-photo" style="background-image:url('${pr.photo}');background-position:${pr.photoPosition || 'center'}">
+        <figcaption>${pr.online ? '<span class="dot-online">Online</span>' : ''}${pr.verified ? `<span class="badge-verified">${icon('shield', 12)} Verified</span>` : ''}</figcaption>
+      </figure>
+      <div class="detail-body">
+        <div class="eyebrow">${escapeHtml(pr.intention)}</div>
+        <h1>${name}</h1>
+        <p class="detail-loc">${icon('map', 16)} ${escapeHtml(pr.city)}, ${escapeHtml(pr.country)} · ${escapeHtml(pr.lastActive)}</p>
+        <p class="detail-bio">${escapeHtml(pr.bio)}</p>
+        <blockquote class="prompt">“${escapeHtml(pr.prompt)}”</blockquote>
+        <div class="tags">${pr.interests.map((t) => `<span class="tag">${escapeHtml(t)}</span>`).join('')}</div>
+        <dl class="facts">${facts.map(([k, v]) => `<div><dt>${k}</dt><dd>${escapeHtml(v)}</dd></div>`).join('')}</dl>
+        <div class="detail-actions">
+          <button class="btn btn-primary grow" type="button" data-action="like" data-id="${p.id}" data-name="${name}">${icon('heart', 18)} Like</button>
+          <button class="btn btn-soft" type="button" data-action="pass" data-id="${p.id}" data-name="${name}">Pass</button>
+          <button class="btn btn-outline" type="button" data-action="message" data-id="${p.id}" data-name="${name}">${icon('message', 18)} Message</button>
+          <button class="btn-icon fav-btn inline${fav ? ' on' : ''}" type="button" data-action="favourite" data-id="${p.id}" aria-pressed="${fav}" aria-label="Save to favourites">${icon('bookmark', 20)}</button>
+        </div>
+        <p class="muted small">${icon('lock', 14)} Liking, messaging and saving need a free account. Browsing is always open.</p>
+      </div>
+    </div>
+  </main>`, 'browse');
+}
+
+/* ------------------------------------------------------------------ */
+/* Matches (demo preview)                                               */
+/* ------------------------------------------------------------------ */
+
+function matches() {
+  const chats = demoMatches.map((m) => {
+    const p = demoProfileById(m.profileId).profile;
+    const last = m.messages[m.messages.length - 1];
+    return `<article class="card match-row">
+      <img class="match-avatar" src="${p.photo}" alt="${escapeHtml(p.name)}" loading="lazy" width="64" height="64" style="object-position:${p.photoPosition}">
+      <div class="match-main">
+        <div class="match-top"><h3>${escapeHtml(p.name)}, ${p.age}</h3><span class="muted small">${m.matchedAt}</span></div>
+        <p class="muted chat-preview"><b>${last.from === 'you' ? 'You: ' : ''}</b>${escapeHtml(last.text)}</p>
+        <button class="btn btn-soft btn-sm" type="button" data-action="message" data-id="${m.profileId}" data-name="${escapeHtml(p.name)}" data-open-chat="${m.profileId}">${icon('message', 15)} Open conversation</button>
+      </div>
+    </article>`;
+  }).join('');
+  return layout(`<main class="page" id="main">
+    ${pageHero('Matches', 'Your matches,<br>at a glance.', 'When two people like each other, KindMeet opens a conversation. Here is a preview of what your matches look like.', demoBanner('Demo preview — these matches and conversations are fictional and cannot be replied to.'))}
+    <div class="matches-layout">
+      <section class="card panel"><div class="panel-head"><h2>New matches</h2><span class="tag">${demoMatches.length} demo</span></div>
+        <div class="match-list">${chats}</div></section>
+      <aside class="card panel likes-panel">
+        <div class="panel-head"><h2>${icon('heart', 18)} Liked you</h2><span class="tag">${demoLikesYou.length}</span></div>
+        <div class="blur-grid">${demoLikesYou.map((id) => { const p = demoProfileById(id).profile; return `<div class="blur-tile" style="background-image:url('${p.photo}');background-position:${p.photoPosition}"></div>`; }).join('')}</div>
+        <div class="blur-lock">${icon('lock', 18)}<p>See who liked you with <b>Plus</b> or <b>Premium</b>.</p><button class="btn btn-primary full" type="button" data-action="purchase" data-plan="plus">Unlock likes</button></div>
+      </aside>
+    </div>
+    <div class="info-band">${icon('info', 18)} Matches are created only when both people like each other. <a href="how-it-works.html">How matching works →</a></div>
+  </main>`, 'matches');
+}
+
+function chatThread(profileId) {
+  if (!isSignedIn()) return lockedPage('Messages', 'Chat with people you have matched with.', 'messages');
+  const m = demoMatches.find((x) => x.profileId === profileId);
+  if (!m) return messagesPage();
+  const p = demoProfileById(profileId).profile;
+  return layout(`<main class="page" id="main">
+    <a class="back-link" href="messages.html">${icon('arrow', 16)} Back to messages</a>
+    ${demoBanner('Demo conversation — replies are not sent anywhere.')}
+    <section class="card chat card-thread">
+      <header class="chat-head"><img src="${p.photo}" alt="" width="48" height="48" style="object-position:${p.photoPosition}"><div><h2>${escapeHtml(p.name)}</h2><span class="muted small">${escapeHtml(p.city)} · ${m.matchedAt}</span></div></header>
+      <div class="bubbles">${m.messages.map((msg) => `<div class="bubble ${msg.from}"><p>${escapeHtml(msg.text)}</p><span>${msg.time}</span></div>`).join('')}</div>
+      <form class="chat-input" id="chat-form"><input class="input" name="message" placeholder="Write a message…" aria-label="Message" maxlength="1000" required><button class="btn btn-primary" type="submit">Send</button></form>
+    </section>
+  </main>`, 'messages');
+}
+
+/* ------------------------------------------------------------------ */
+/* Likes / Messages (account pages)                                     */
+/* ------------------------------------------------------------------ */
+
+function lockedPage(title, copy, active) {
+  setTimeout(() => openGate(`Sign in to see your ${title.toLowerCase()}.`), 150);
+  return layout(`<main class="page" id="main">${pageHero(active, title, copy)}
+    ${emptyState({ iconName: 'lock', title: `Sign in to view your ${title.toLowerCase()}`, text: 'This page shows private account data, so it needs a free KindMeet account. Everything else stays open to browse.', action: `<div class="inline-actions"><a class="btn btn-primary" href="register.html?next=${encodeURIComponent(active + '.html')}">Create free account</a><a class="btn btn-outline" href="login.html?next=${encodeURIComponent(active + '.html')}">Sign in</a></div>` })}
+  </main>`, active);
+}
+
+function likesPage() {
+  if (!isSignedIn()) return lockedPage('Likes', 'See everyone who liked your profile and like them back.', 'likes');
+  const list = store.get('kindmeet_demo_likes', []);
+  const liked = demoProfiles.filter((p) => list.includes(p.id));
+  return layout(`<main class="page" id="main">${pageHero('Likes', 'People who liked you', 'Like them back to start a conversation.')}
+    ${liked.length ? `<div class="grid">${liked.map((p) => profileCard(p)).join('')}</div>` : emptyState({ iconName: 'heart', title: 'No likes yet', text: 'Start liking profiles in Discover. Likes you receive will appear here.', action: '<a class="btn btn-primary" href="discover.html">Go to Discover</a>' })}
+  </main>`, 'likes');
+}
+
+function messagesPage() {
+  if (!isSignedIn()) return lockedPage('Messages', 'Chat with people you have matched with.', 'messages');
+  return layout(`<main class="page" id="main">${pageHero('Messages', 'Your conversations', 'Messages are private to you and your matches.')}
+    <div class="match-list">${demoMatches.map((m) => { const p = demoProfileById(m.profileId).profile; return `<a class="card match-row link-row" href="messages.html?chat=${m.profileId}"><img class="match-avatar" src="${p.photo}" alt="" width="64" height="64"><div class="match-main"><div class="match-top"><h3>${escapeHtml(p.name)}</h3><span class="muted small">${m.matchedAt}</span></div><p class="muted chat-preview">${escapeHtml(m.messages[m.messages.length - 1].text)}</p></div></a>`; }).join('')}</div>
+  </main>`, 'messages');
+}
+
+/* ------------------------------------------------------------------ */
+/* Dashboard / Settings / Profile                                       */
+/* ------------------------------------------------------------------ */
+
+function dashboard() {
+  if (!isSignedIn()) return lockedPage('Dashboard', 'Your profile, matches, likes and plan in one place.', 'dashboard');
+  const s = getSession();
+  const likes = store.get('kindmeet_demo_likes', []);
+  const favs = store.get('kindmeet_demo_favs', []);
+  const plan = store.get('kindmeet_demo_plan', 'free');
+  const stats = [['Likes sent', likes.length], ['Matches', likes.filter((id) => demoLikesYou.includes(id) || demoMatches.some((m) => m.profileId === id)).length], ['Favourites', favs.length], ['Plan', plan.charAt(0).toUpperCase() + plan.slice(1)]];
+  return layout(`<main class="page" id="main">
+    <section class="dash-hero"><div><div class="eyebrow">Welcome back</div><h1>Hi, ${escapeHtml(s.name.split(' ')[0])}.</h1><p class="muted">Here is what is happening on KindMeet today.</p></div>
+      <div class="dash-avatar">${escapeHtml(s.name.charAt(0).toUpperCase())}</div></section>
+    ${s.demo ? demoBanner('Demo account — likes, favourites and plan are saved in this browser only.') : ''}
+    <div class="stat-grid">${stats.map(([k, v]) => `<div class="card stat"><span>${k}</span><b>${v}</b></div>`).join('')}</div>
+    <div class="dash-grid">
+      <section class="card panel"><div class="panel-head"><h2>Profile completeness</h2><span class="tag">72%</span></div><div class="progress"><span style="width:72%"></span></div><p class="muted small">Add photos and prompts to reach 100% and get more matches.</p><div class="inline-actions"><a class="btn btn-soft" href="settings.html">${icon('settings', 16)} Edit profile</a><a class="btn btn-outline" href="profile.html">View public profile</a></div></section>
+      <section class="card panel"><div class="panel-head"><h2>Recent matches</h2><a class="btn btn-soft btn-sm" href="matches.html">See all</a></div><div class="mini-matches">${demoMatches.map((m) => { const p = demoProfileById(m.profileId).profile; return `<a href="messages.html?chat=${m.profileId}"><img src="${p.photo}" alt="${escapeHtml(p.name)}" width="56" height="56"><span>${escapeHtml(p.name)}</span></a>`; }).join('')}</div></section>
+      <section class="card panel"><div class="panel-head"><h2>Saved favourites</h2><a class="btn btn-soft btn-sm" href="browse.html">Find more</a></div>${favs.length ? `<div class="mini-matches">${favs.map((id) => demoProfileById(id)).filter(Boolean).map((p) => `<a href="profile.html?id=${p.id}"><img src="${p.profile.photo}" alt="${escapeHtml(p.profile.name)}" width="56" height="56"><span>${escapeHtml(p.profile.name)}</span></a>`).join('')}</div>` : '<p class="muted">No favourites yet. Tap the bookmark on any profile.</p>'}</section>
+      <section class="card panel plan-card"><div class="panel-head"><h2>Your plan</h2><span class="tag">${escapeHtml(plan)}</span></div><p class="muted">Upgrade for unlimited likes, boosts and more.</p><a class="btn btn-primary" href="membership.html">View plans</a></section>
+    </div>
+  </main>`, 'dashboard');
+}
+
+function settingsPage() {
+  if (!isSignedIn()) return lockedPage('Settings', 'Manage your profile, privacy and account.', 'settings');
+  const s = getSession();
+  return layout(`<main class="page" id="main">${pageHero('Settings', 'Edit your profile', 'Update your details and choose how others see you.')}
+    ${s.demo ? demoBanner('Demo settings are stored in this browser only.') : ''}
+    <div class="settings-grid">
+      <form class="card panel" id="profile-form">
+        <h2>Profile</h2>
+        <label class="form-label" for="pf-name">Display name</label><input class="input" id="pf-name" name="displayName" value="${escapeHtml(s.name)}" required minlength="2" maxlength="80">
+        <label class="form-label" for="pf-city">City</label><input class="input" id="pf-city" name="city" placeholder="Nairobi">
+        <label class="form-label" for="pf-country">Country</label><input class="input" id="pf-country" name="country" placeholder="Kenya">
+        <label class="form-label" for="pf-intent">What are you looking for?</label><input class="input" id="pf-intent" name="intention" placeholder="Looking for something real">
+        <label class="form-label" for="pf-bio">Bio</label><textarea class="input" id="pf-bio" name="bio" rows="4" maxlength="500" placeholder="Tell people a little about yourself"></textarea>
+        <button class="btn btn-primary" type="submit">Save changes</button>
+        <div data-status class="notice" role="status"></div>
+      </form>
+      <div class="card panel">
+        <h2>Privacy &amp; safety</h2>
+        ${[['Show my location', true], ['Allow messages from non-matches', false], ['Show me in Discover', true]].map(([label, on]) => `<label class="toggle-row"><span>${label}</span><input type="checkbox" class="switch" ${on ? 'checked' : ''} data-pref></label>`).join('')}
+        <a class="btn btn-soft full" href="verification.html">${icon('shield', 16)} Verify my profile</a>
+        <a class="btn btn-outline full" href="safety.html">Safety centre</a>
+        <button class="btn btn-danger full" type="button" data-action="signout">Sign out</button>
+      </div>
+    </div>
+  </main>`, 'settings');
+}
+
+function myProfile() {
+  if (!isSignedIn()) {
+    setTimeout(() => openGate('Sign in to view and edit your profile.'), 150);
+    return layout(`<main class="page" id="main">${pageHero('Your profile', 'Your KindMeet profile', 'Your profile is visible to people who see you in Discover.')}
+      ${emptyState({ iconName: 'user', title: 'Sign in to see your profile', text: 'Your profile, photos and prompts are private until you sign in.', action: '<a class="btn btn-primary" href="login.html?next=profile.html">Sign in</a>' })}</main>`, 'dashboard');
+  }
+  const s = getSession();
+  return layout(`<main class="page" id="main">${pageHero('Your profile', escapeHtml(s.name), 'This is how your profile appears to other members.')}
+    ${demoBanner('Demo profile — not visible to real members.')}
+    <div class="card panel preview-profile"><div class="dash-avatar lg">${escapeHtml(s.name.charAt(0).toUpperCase())}</div><h2>${escapeHtml(s.name)}</h2><p class="muted">Nairobi, Kenya · Looking for something real</p><p class="muted">Your bio will appear here once you add one.</p><div class="inline-actions"><a class="btn btn-primary" href="settings.html">Edit profile</a><a class="btn btn-soft" href="browse.html">Browse profiles</a></div></div></main>`, 'dashboard');
+}
+
+/* ------------------------------------------------------------------ */
+/* Informational pages                                                  */
+/* ------------------------------------------------------------------ */
+
+function howItWorks() {
+  return layout(`<main class="page" id="main">
+    ${pageHero('How it works', 'Four steps to<br>something real.', 'KindMeet keeps dating simple, honest and kind — from your first profile to your first date.')}
+    <ol class="steps steps-lg">${howItWorksSteps.map((s) => `<li><span class="step-no">${s.step}</span><h3>${s.title}</h3><p class="muted">${s.text}</p></li>`).join('')}</ol>
+    <section class="section two-col">
+      <div class="card panel"><h2>${icon('heart', 20)} Matching</h2><p class="muted">When two people like each other, we create a match and open a private conversation. No one can message you unless you have matched — unless you allow it in Privacy settings.</p><ul class="check-list"><li>Like and pass on profiles in Discover</li><li>Super Like to stand out</li><li>Rewind if you change your mind (Plus)</li></ul></div>
+      <div class="card panel"><h2>${icon('shield', 20)} Staying safe</h2><p class="muted">Meet in public for a first date, tell a friend where you are going, and use our partner venues. Block or report anyone instantly.</p><ul class="check-list"><li>Photo and ID verification</li><li>Block and report tools</li><li>24/7 Trust &amp; Safety team</li></ul><a class="btn btn-soft" href="safety.html">Visit Safety Centre</a></div>
+    </section>
+    <section class="section"><div class="section-head"><div><h2>Still have questions?</h2></div><a class="btn btn-outline" href="faq.html">Read the FAQ ${icon('arrow', 16)}</a></div></section>
+  </main>`, 'how');
+}
+
+let billingCycle = 'monthly';
+
+function planCards() {
+  return membershipPlans.map((plan) => {
+    const price = plan.id === 'lifetime' ? `$${plan.once}` : plan.monthly === 0 ? '$0' : `$${billingCycle === 'monthly' ? plan.monthly : plan.yearly}`;
+    const period = plan.id === 'lifetime' ? 'one time' : plan.monthly === 0 ? 'forever' : billingCycle === 'monthly' ? 'per month' : 'per year';
+    const yearlySave = billingCycle === 'yearly' && plan.monthly ? `<span class="save-pill">Save ${Math.round((1 - plan.yearly / (plan.monthly * 12)) * 100)}%</span>` : '';
+    const selected = store.get('kindmeet_demo_plan', 'free') === plan.id;
+    return `<article class="card plan${plan.popular ? ' popular' : ''}${selected ? ' selected' : ''}">
+      ${plan.popular ? '<span class="plan-flag">Most popular</span>' : ''}
+      <h3>${plan.name}</h3><p class="muted">${plan.tagline}</p>
+      <div class="price"><b>${price}</b><span>${period}</span>${yearlySave}</div>
+      <ul class="check-list">${plan.perks.map((perk) => `<li>${perk}</li>`).join('')}</ul>
+      ${plan.id === 'free' ? `<a class="btn btn-outline full" href="register.html">Start for free</a>` : `<button class="btn ${plan.popular ? 'btn-primary' : 'btn-outline'} full" type="button" data-action="purchase" data-plan="${plan.id}">${selected ? 'Current plan' : `Choose ${plan.name}`}</button>`}
+    </article>`;
+  }).join('');
+}
+
+function membership() {
+  return layout(`<main class="page" id="main">
+    ${pageHero('Membership plans', 'Choose how<br>you want to date.', 'Start free and upgrade whenever you are ready. All prices are demo prices — no real payments are taken.')}
+    <div class="cycle-toggle" role="tablist" aria-label="Billing period"><button type="button" role="tab" class="${billingCycle === 'monthly' ? 'on' : ''}" data-cycle="monthly" aria-selected="${billingCycle === 'monthly'}">Monthly</button><button type="button" role="tab" class="${billingCycle === 'yearly' ? 'on' : ''}" data-cycle="yearly" aria-selected="${billingCycle === 'yearly'}">Yearly <span class="save-pill">Save up to 33%</span></button></div>
+    <div class="plans" id="plans">${planCards()}</div>
+    <section class="section card panel faq-panel"><h2>Membership FAQ</h2>
+      ${[['Can I cancel anytime?', 'Yes. Cancel from Settings; your plan stays active until the end of the period.'], ['Is my payment secure?', 'In this demo, no payment is processed. In production, payments run through a PCI-compliant provider.'], ['Can I switch plans?', 'Yes, you can upgrade or downgrade at any time.']].map(([q, a]) => `<details class="faq"><summary>${q}</summary><p class="muted">${a}</p></details>`).join('')}
+    </section>
+  </main>`, 'membership');
+}
+
+function premium() {
+  return layout(`<main class="page" id="main">
+    ${pageHero('Premium features', 'Stand out.<br>Find your person faster.', 'Premium tools give you more visibility, more control and more meaningful matches.')}
+    <div class="feature-grid">${premiumFeatures.map((f) => `<article class="card feature"><div class="feature-icon">${icon(f.icon, 24)}</div><h3>${f.title}</h3><p class="muted">${f.text}</p><button class="linklike" type="button" data-action="purchase" data-plan="premium">Unlock with Premium →</button></article>`).join('')}</div>
+    <section class="cta-band"><div><h2>Try Premium risk-free.</h2><p>Demo checkout — no card needed, nothing is charged.</p></div><div class="cta-actions"><button class="btn btn-light" type="button" data-action="purchase" data-plan="premium">Choose Premium</button><a class="btn btn-ghost-light" href="membership.html">Compare plans</a></div></section>
+  </main>`, 'premium');
+}
+
+function stores() {
+  const cat = query('cat') || 'All';
+  const list = demoStores.filter((s) => cat === 'All' || s.category === cat);
+  return layout(`<main class="page" id="main">
+    ${pageHero('Local stores', 'Places worth<br>going together.', 'Partner cafés, restaurants, spas and activity venues offering perks to KindMeet members.', demoBanner('Demo directory — these are sample partner listings.'))}
+    <div class="chips" role="tablist">${STORE_CATEGORIES.map((c) => `<a class="chip${c === cat ? ' on' : ''}" href="stores.html${c === 'All' ? '' : `?cat=${encodeURIComponent(c)}`}" ${c === cat ? 'aria-current="page"' : ''}>${c}</a>`).join('')}</div>
+    <div class="store-grid">${list.length ? list.map((s) => `<article class="card store">
+      ${artBlock(s.art, s.name)}
+      <div class="store-body"><span class="tag">${s.category}</span><h3>${s.name}</h3><p class="muted">${icon('map', 14)} ${s.area}</p>
+      <div class="offer">${icon('gift', 16)} ${s.offer}</div><p class="muted small">${icon('clock', 14)} ${s.hours}</p>
+      <button class="btn btn-primary full" type="button" data-action="claim" data-name="${escapeHtml(s.name)}">Claim perk</button></div>
+    </article>`).join('') : emptyState({ iconName: 'coffee', title: 'No stores in this category', text: 'Try another category.', action: '<a class="btn btn-primary" href="stores.html">All stores</a>' })}</div>
+  </main>`, 'stores');
+}
+
+function events() {
+  const cat = query('cat') || 'All';
+  const list = demoEvents.filter((e) => cat === 'All' || e.category === cat);
+  return layout(`<main class="page" id="main">
+    ${pageHero('Events', 'Meet people<br>in the real world.', 'Relaxed, hosted gatherings for KindMeet members — from rooftop mixers to sunrise hikes.', demoBanner('Demo events — these listings are samples and reservations are not real.'))}
+    <div class="chips">${EVENT_CATEGORIES.map((c) => `<a class="chip${c === cat ? ' on' : ''}" href="events.html${c === 'All' ? '' : `?cat=${encodeURIComponent(c)}`}" ${c === cat ? 'aria-current="page"' : ''}>${c}</a>`).join('')}</div>
+    <div class="event-grid">${list.length ? list.map((e) => `<article class="card event">
+      ${artBlock(e.art, e.title)}
+      <div class="event-date"><b>${e.date.split(' ').slice(1).join(' ')}</b><span>${e.date.split(' ')[0]}</span></div>
+      <div class="event-body"><span class="tag">${e.category}</span><h3>${e.title}</h3><p class="muted">${e.description}</p>
+      <ul class="event-meta"><li>${icon('calendar', 14)} ${e.date} · ${e.time}</li><li>${icon('map', 14)} ${e.venue}, ${e.area}</li><li>${icon('users', 14)} ${e.spots}</li></ul>
+      <div class="event-foot"><span class="price-tag">${e.price}</span><button class="btn btn-primary" type="button" data-action="reserve" data-name="${escapeHtml(e.title)}">Reserve spot</button></div></div>
+    </article>`).join('') : emptyState({ iconName: 'calendar', title: 'No events in this category yet', text: 'Check back soon or browse all events.', action: '<a class="btn btn-primary" href="events.html">All events</a>' })}</div>
+  </main>`, 'events');
+}
+
+function about() {
+  return layout(`<main class="page" id="main">
+    ${pageHero('About us', 'Dating, made<br>more human.', 'KindMeet was founded on a simple belief: finding love should feel safe, honest and joyful.')}
+    <div class="about-grid">
+      <section class="card panel"><h2>Our story</h2><p class="muted">We started KindMeet after years of swipe fatigue — endless profiles, unclear intentions and conversations that went nowhere. We wanted a place where people say what they want, respect each other’s time and meet in the real world. KindMeet pairs intentional matching with local events and partner venues, so connection does not stop at the screen.</p></section>
+      <section class="card panel"><h2>Our mission</h2><p class="about-mission">To help adults find meaningful relationships through kindness, clarity and privacy.</p></section>
+    </div>
+    <section class="section"><div class="section-head"><div><h2>What we value</h2></div></div>
+      <div class="value-grid">${coreValues.map((v) => `<div class="card value"><div class="feature-icon">${icon(v.icon === 'heart-handshake' ? 'handshake' : v.icon === 'shield-check' ? 'shield' : v.icon, 22)}</div><h3>${v.title}</h3><p class="muted">${v.text}</p></div>`).join('')}</div></section>
+    <section class="section"><div class="section-head"><div><h2>The team</h2><p class="muted">People working to make dating kinder.</p></div></div>
+      <div class="team-grid">${team.map((t) => `<div class="card team"><span class="team-avatar">${t.initials}</span><h3>${t.name}</h3><p class="muted">${t.role}</p></div>`).join('')}</div></section>
+    <section class="cta-band"><div><h2>Want to partner with us?</h2><p>Venues, event hosts and brands — let’s build something kind together.</p></div><div class="cta-actions"><a class="btn btn-light" href="contact.html">Contact us</a></div></section>
+  </main>`, 'about');
+}
+
+function contact() {
+  return layout(`<main class="page" id="main">
+    ${pageHero('Contact us', 'We would love<br>to hear from you.', 'Questions, feedback or press — send us a message and we will get back to you.')}
+    <div class="contact-grid">
+      <form class="card panel" id="contact-form">
+        <label class="form-label" for="cf-name">Your name</label><input class="input" id="cf-name" name="name" required minlength="2" maxlength="80" autocomplete="name">
+        <label class="form-label" for="cf-email">Email</label><input class="input" id="cf-email" name="email" type="email" required autocomplete="email">
+        <label class="form-label" for="cf-topic">Topic</label><select class="select" id="cf-topic" name="topic"><option>General enquiry</option><option>Support</option><option>Report a safety issue</option><option>Partnerships</option><option>Press</option></select>
+        <label class="form-label" for="cf-message">Message</label><textarea class="input" id="cf-message" name="message" rows="5" required minlength="10" maxlength="2000"></textarea>
+        <button class="btn btn-primary" type="submit">Send message</button>
+        <div data-status class="notice" role="status">Demo form — messages are not sent to a server.</div>
+      </form>
+      <aside class="contact-aside">
+        <div class="card panel"><h3>${icon('mail', 18)} Email</h3><p><a class="strong-link" href="mailto:support@kindmeet.app">support@kindmeet.app</a></p><p class="muted small">Replies within 1 business day.</p></div>
+        <div class="card panel"><h3>${icon('shield', 18)} Safety</h3><p><a class="strong-link" href="mailto:safety@kindmeet.app">safety@kindmeet.app</a></p><p class="muted small">Urgent reports are reviewed 24/7.</p></div>
+        <div class="card panel"><h3>${icon('map', 18)} Office</h3><p>KindMeet Ltd<br>Nairobi, Kenya</p><p class="muted small">Visits by appointment only.</p></div>
+      </aside>
+    </div>
+  </main>`, 'contact');
+}
+
+function faq() {
+  return layout(`<main class="page" id="main">
+    ${pageHero('FAQ', 'Questions,<br>answered.', 'Everything you need to know about using KindMeet as a guest or a member.')}
+    <div class="card panel faq-panel">${faqs.map((f, i) => `<details class="faq"${i === 0 ? ' open' : ''}><summary>${escapeHtml(f.q)}</summary><p class="muted">${escapeHtml(f.a)}</p></details>`).join('')}</div>
+    <div class="info-band">${icon('message', 18)} Still stuck? <a href="contact.html">Contact our team →</a></div>
+  </main>`, 'faq');
+}
+
+function legalPage(active, title, updated, sections) {
+  return layout(`<main class="page" id="main">
+    ${pageHero('Legal', title, updated)}
+    <div class="legal-layout">
+      <nav class="legal-toc card panel" aria-label="On this page"><h3>On this page</h3><ol>${sections.map(([h], i) => `<li><a href="#s${i + 1}">${escapeHtml(h)}</a></li>`).join('')}</ol></nav>
+      <article class="card panel legal">${sections.map(([h, body], i) => `<section id="s${i + 1}"><h2>${i + 1}. ${escapeHtml(h)}</h2><p class="muted">${escapeHtml(body)}</p></section>`).join('')}</article>
+    </div>
+  </main>`, active);
+}
+
+function privacy() {
+  const sections = [
+    ['Who we are', 'KindMeet Ltd (“KindMeet”, “we”) operates this website and app. This policy explains what personal data we collect, why, and the choices you have. This is a demo template and should be reviewed by a qualified legal advisor before production use.'],
+    ['Browsing as a guest', 'You can browse public pages, sample profiles, events, stores and plans without an account. In guest mode we do not create a member profile for you. Basic technical data such as browser type and pages visited may be collected in aggregated analytics to keep the service secure and improve it.'],
+    ['Data we collect from members', 'Account data (email, display name, date of birth to confirm you are 18+), profile data (photos, bio, interests, location you choose to share), activity data (likes, matches, messages) and payment data processed by our payment provider.'],
+    ['How we use your data', 'To provide matching and messaging, keep the community safe, process subscriptions, send service notifications and improve the product. We do not sell your personal data.'],
+    ['Who we share with', 'Only with service providers that help us operate (hosting, payments, verification) under strict contracts, or when required by law.'],
+    ['Your rights', 'You can access, correct, export or delete your data, and object to processing. Use Settings or contact privacy@kindmeet.app. You may also lodge a complaint with your data protection authority.'],
+    ['Retention', 'We keep account data while your account is active and for a limited period after deletion where we have a legal obligation.'],
+    ['Cookies and local storage', 'We use cookies for sign-in sessions and local storage to remember preferences and demo mode on your device.'],
+    ['Security', 'We use encryption in transit, hashed passwords, access controls and regular security reviews. No system is completely secure; please protect your login.'],
+    ['Children', 'KindMeet is for adults aged 18 and over. We do not knowingly collect data from minors.'],
+    ['Contact', 'Questions about privacy? Email privacy@kindmeet.app.'],
+  ];
+  return legalPage('privacy', 'Privacy Policy', 'Last updated 16 December 2026', sections);
+}
+
+function terms() {
+  const sections = [
+    ['Acceptance of terms', 'By using KindMeet you agree to these Terms and Conditions. If you do not agree, please do not use the service. These terms are a demo template and should be reviewed by a qualified legal advisor before production use.'],
+    ['Eligibility', 'You must be at least 18 years old and legally able to enter a binding contract. You are responsible for the accuracy of the information you provide.'],
+    ['Your account', 'Keep your login details secure and tell us immediately about unauthorised use. We may suspend or close accounts that violate these terms or our community guidelines.'],
+    ['Community conduct', 'Be respectful. No harassment, hate speech, impersonation, spam, solicitation, or sharing of content involving minors. KindMeet may remove content and report illegal activity.'],
+    ['Memberships and payments', 'Paid plans renew automatically until cancelled. You can cancel at any time in Settings. In this demo version, no real payments are processed and plan selection is simulated.'],
+    ['Events and partner venues', 'Event and store listings are provided by KindMeet or partners. Participation is at your own risk; we recommend public venues and telling a friend your plans.'],
+    ['Content you share', 'You keep ownership of your content and grant KindMeet a licence to host and display it on the service. You must have the rights to any photos you upload.'],
+    ['Disclaimers', 'The service is provided “as is”. We do not guarantee matches, meetings or outcomes.'],
+    ['Limitation of liability', 'To the extent permitted by law, KindMeet is not liable for indirect or consequential losses arising from use of the service.'],
+    ['Changes', 'We may update these terms. We will notify you of significant changes. Continued use means you accept the updated terms.'],
+    ['Contact', 'Questions about these terms? Email legal@kindmeet.app.'],
+  ];
+  return legalPage('terms', 'Terms and Conditions', 'Last updated 16 December 2026', sections);
+}
+
+function infoPage(active, title, eyebrow, copy, extra = '') {
+  return layout(`<main class="page" id="main">${pageHero(eyebrow, title, copy)}
+    <div class="card panel" style="max-width:760px"><p>${extra}</p>
+    <div class="notice">This page describes product policy. The related production service is enabled only after its provider, webhook, and compliance configuration is complete.</div>
+    <div class="inline-actions"><a class="btn btn-primary" href="browse.html">Browse profiles</a><a class="btn btn-outline" href="contact.html">Contact us</a></div></div></main>`, active);
+}
+
+/* ------------------------------------------------------------------ */
+/* Auth pages                                                           */
+/* ------------------------------------------------------------------ */
+
+function auth(type) {
+  const register = type === 'register';
+  const next = safeNext(query('next'));
+  const nextQuery = next !== 'discover.html' ? `?next=${encodeURIComponent(next)}` : '';
+  return layout(`<main class="page auth-page" id="main">
+    <section class="auth-card card">
+      <div class="eyebrow">${register ? 'Your story starts here' : 'Welcome back'}</div>
+      <h1>${register ? 'Make room for<br>something real.' : 'Good to see<br>you again.'}</h1>
+      <p class="muted">${register ? 'Create a free account. Adults 18+ only. Your credentials are stored securely by the KindMeet backend.' : 'Sign in to like, message, save favourites and manage your plan.'}</p>
+      <form id="auth-form" novalidate>
+        <label class="form-label">Email address</label><input class="input" name="email" type="email" autocomplete="email" required>
+        <label class="form-label">Password</label><input class="input" name="password" type="password" minlength="12" autocomplete="${register ? 'new-password' : 'current-password'}" required>${register ? '<span class="field-hint">At least 12 characters.</span>' : ''}
+        ${register ? '<label class="form-label">Display name</label><input class="input" name="displayName" minlength="2" maxlength="80" required><label class="form-label">Date of birth</label><input class="input" name="birthDate" type="date" required><label class="form-label">Country</label><input class="input" name="country" required><label class="form-label">City</label><input class="input" name="city" required><label class="consent"><input type="checkbox" name="consentToTerms" required> I am 18 or older and agree to the <a href="terms.html">terms</a> and <a href="privacy.html">privacy policy</a>.</label>' : ''}
+        <input type="hidden" name="next" value="${escapeHtml(next)}">
+        <button class="btn btn-primary full btn-lg" type="submit" data-label="${register ? 'Create my profile →' : 'Sign in →'}">${register ? 'Create my profile →' : 'Sign in →'}</button>
+        <button class="btn btn-outline full" type="button" id="demo-login">${icon('sparkles', 16)} Continue in demo mode</button>
+        <div data-status class="notice" role="status">${connected() ? 'Connected to the KindMeet API.' : 'API connection is not configured — use demo mode to explore member features.'}</div>
+      </form>
+      <p class="muted auth-switch">${register ? 'Already a member?' : 'New to KindMeet?'} <a href="${register ? 'login' : 'register'}.html${nextQuery}">${register ? 'Sign in' : 'Create a free account'}</a></p>
+      <p class="muted small">Not ready to sign up? <a href="browse.html">Keep browsing as a guest →</a></p>
+    </section>
+    <aside class="auth-side">
+      <img src="assets/images/profiles/p5.webp" alt="Smiling woman in a rooftop garden" width="900" height="1200" loading="lazy">
+      <div class="auth-side-copy"><h3>${register ? 'Join a community that dates with intention.' : 'Your matches are waiting.'}</h3><ul class="check-list"><li>Free plan, no card needed</li><li>Verified profiles</li><li>Events and local perks</li></ul></div>
+    </aside>
+  </main>`, register ? 'register' : 'login');
+}
+
+async function submitAuth(formData) {
+  const data = Object.fromEntries(formData.entries());
+  const next = safeNext(data.next);
+  delete data.next;
+  if (data.consentToTerms) data.consentToTerms = true;
+  if (!connected()) throw new Error('API_NOT_CONNECTED');
+  const result = await api(`/api/auth/${page}`, { method: 'POST', body: JSON.stringify(data) });
+  state.accessToken = result.accessToken;
+  state.user = result.user;
+  localStorage.setItem(SESSION_KEY, JSON.stringify({ name: result.user.displayName || result.user.email, email: result.user.email, demo: false }));
+  localStorage.removeItem(DEMO_FLAG_KEY);
+  location.href = next;
+}
+
+/* ------------------------------------------------------------------ */
+/* Guest-gated actions                                                  */
+/* ------------------------------------------------------------------ */
+
+const GATE_REASONS = {
+  like: (name) => `Create a free account or sign in to like ${name || 'this profile'}.`,
+  pass: (name) => `Create a free account or sign in to pass on ${name || 'this profile'}.`,
+  superlike: (name) => `Create a free account or sign in to Super Like ${name || 'this profile'}.`,
+  message: (name) => `Create a free account or sign in to message ${name || 'this member'}.`,
+  favourite: () => 'Create a free account or sign in to save favourite profiles.',
+  purchase: (plan) => `Create a free account or sign in to choose the ${plan} plan.`,
+  claim: (name) => `Create a free account or sign in to claim the perk at ${name || 'this store'}.`,
+  reserve: (name) => `Create a free account or sign in to reserve a spot at “${name || 'this event'}”.`,
+  rewind: () => 'Create a free account or sign in to rewind your last swipe.',
+};
+
+function handleAction(action, el) {
+  const id = el.dataset.id;
+  const name = el.dataset.name;
+  const profile = demoProfileById(id);
+  switch (action) {
+    case 'like':
+    case 'superlike':
+    case 'pass':
+    case 'message':
+    case 'favourite':
+      return requireAuth(() => demoInteraction(action, el, profile), GATE_REASONS[action](name));
+    case 'purchase':
+      return requireAuth(() => choosePlan(el.dataset.plan), GATE_REASONS.purchase(el.dataset.plan));
+    case 'claim':
+      return requireAuth(() => toast(`Demo perk saved for ${name}. Show this screen at the counter.`, 'success'), GATE_REASONS.claim(name));
+    case 'reserve':
+      return requireAuth(() => toast(`Demo reservation for “${name}”. No payment was taken.`, 'success'), GATE_REASONS.reserve(name));
+    case 'rewind':
+      return requireAuth(() => rewindDeck(), GATE_REASONS.rewind());
+    case 'reset-deck':
+      store.set('kindmeet_demo_seen', []);
+      location.reload();
+      return;
+    case 'signout':
+      return signOut().then(() => location.reload());
+    default:
+  }
+}
+
+function demoInteraction(action, el, profile) {
+  const pname = profile?.profile?.name || el.dataset.name || 'this member';
+  const isDemoMember = Boolean(getSession()?.demo);
+  const realId = profile && !profile.id.startsWith('demo-') ? profile.id : null;
+
+  // Real API members act against the backend.
+  if (!isDemoMember && connected()) {
+    if (realId && (action === 'like' || action === 'superlike' || action === 'pass')) {
+      const type = action === 'pass' ? 'PASS' : action === 'superlike' ? 'SUPER_LIKE' : 'LIKE';
+      api('/api/discover/swipes', { method: 'POST', body: JSON.stringify({ targetUserId: realId, type }) })
+        .then((res) => toast(res?.match ? `It’s a match with ${pname}!` : action === 'pass' ? `Passed on ${pname}.` : `Liked ${pname}.`), (err) => toast(messageFor(err), 'error'));
+      return;
+    }
+    if (!realId) return toast(`${pname} is a demo profile — real likes apply to members shown by the KindMeet API.`, 'info');
+    if (action === 'message') { toast('Messaging with real members opens from your Matches page.', 'info'); return; }
+  }
+
+  // Demo behaviour: keep state in localStorage so the dashboard reflects it.
+  if (action === 'like' || action === 'superlike' || action === 'pass') {
+    const seen = new Set(store.get('kindmeet_demo_seen', []));
+    if (profile) seen.add(profile.id);
+    store.set('kindmeet_demo_seen', [...seen]);
+    if (action !== 'pass') {
+      const likes = new Set(store.get('kindmeet_demo_likes', []));
+      likes.add(profile.id);
+      store.set('kindmeet_demo_likes', [...likes]);
+    }
+    const isMatch = action !== 'pass' && (demoLikesYou.includes(profile.id) || demoMatches.some((m) => m.profileId === profile.id));
+    removeDeckCard(el);
+    if (action === 'pass') toast(`Passed on ${pname}. (demo)`);
+    else if (isMatch) toast(`It’s a match with ${pname}! Check your Matches page.`, 'success');
+    else toast(`${action === 'superlike' ? 'Super Liked' : 'Liked'} ${pname}. (demo)`, 'success');
+    return;
+  }
+  if (action === 'favourite') {
+    const favs = new Set(store.get('kindmeet_demo_favs', []));
+    const on = !favs.has(profile.id);
+    if (on) favs.add(profile.id); else favs.delete(profile.id);
+    store.set('kindmeet_demo_favs', [...favs]);
+    document.querySelectorAll(`[data-action="favourite"][data-id="${profile.id}"]`).forEach((b) => { b.classList.toggle('on', on); b.setAttribute('aria-pressed', String(on)); });
+    toast(on ? `${pname} saved to favourites. (demo)` : `${pname} removed from favourites.`, on ? 'success' : 'default');
+    return;
+  }
+  if (action === 'message') {
+    const target = el.dataset.openChat || profile?.id;
+    if (target) { location.href = `messages.html?chat=${encodeURIComponent(target)}`; return; }
+    toast(`Demo message to ${pname} — open your Matches to see conversations.`, 'info');
+  }
+}
+
+function removeDeckCard(el) {
+  const deck = document.getElementById('deck');
+  if (!deck) return;
+  const card = deck.querySelector('.deck-card[aria-hidden]') ? [...deck.querySelectorAll('.deck-card')].find((c) => !c.hasAttribute('aria-hidden')) : deck.querySelector('.deck-card');
+  if (!card) return;
+  card.classList.add(el.dataset.action === 'pass' ? 'fly-left' : 'fly-right');
+  setTimeout(() => {
+    card.remove();
+    const rest = [...deck.querySelectorAll('.deck-card')];
+    rest.reverse().forEach((c, i) => { c.style.setProperty('--depth', i); if (i > 0) c.setAttribute('aria-hidden', 'true'); else c.removeAttribute('aria-hidden'); });
+    const next = rest[rest.length - 1];
+    document.querySelectorAll('.deck-controls [data-id]').forEach((b) => { b.dataset.id = next?.dataset.deckId || ''; });
+    const hint = document.querySelector('.deck-hint');
+    if (hint) hint.textContent = `Tip: use ← and → keys. ${rest.length} demo profile${rest.length === 1 ? '' : 's'} left.`;
+    if (!rest.length) location.reload();
+  }, 280);
+}
+
+function rewindDeck() {
+  const seen = store.get('kindmeet_demo_seen', []);
+  if (!seen.length) return toast('Nothing to rewind yet.', 'info');
+  store.set('kindmeet_demo_seen', seen.slice(0, -1));
+  toast('Rewound your last swipe. (demo)', 'success');
+  setTimeout(() => location.reload(), 600);
+}
+
+function choosePlan(planId) {
+  const plan = membershipPlans.find((p) => p.id === planId);
+  store.set('kindmeet_demo_plan', planId);
+  toast(`Demo checkout: ${plan?.name || planId} plan selected. No payment was made.`, 'success', 3600);
+  document.querySelectorAll('.plan').forEach((c, i) => c.classList.toggle('selected', membershipPlans[i].id === planId));
+  document.querySelectorAll('[data-action="purchase"]').forEach((b) => { if (b.dataset.plan === planId && b.classList.contains('btn-outline')) b.textContent = 'Current plan'; });
+}
+
+/* ------------------------------------------------------------------ */
+/* Page setup helpers                                                   */
+/* ------------------------------------------------------------------ */
+
+function setupForm(id, handler) {
+  const form = document.getElementById(id);
+  if (!form) return;
+  form.addEventListener('submit', async (event) => {
+    event.preventDefault();
+    if (!form.checkValidity()) { form.reportValidity(); return; }
+    const button = form.querySelector('button[type=submit]');
+    const status = form.querySelector('[data-status]');
+    button.disabled = true;
+    button.textContent = 'Working…';
+    try {
+      await handler(new FormData(form));
+    } catch (error) {
+      const text = error.message === 'API_NOT_CONNECTED' ? 'Sign-in needs the KindMeet API. Use “Continue in demo mode” to explore member features now.' : messageFor(error);
+      if (status) { status.textContent = text; status.className = 'notice error'; } else toast(text, 'error');
+    } finally {
+      button.disabled = false;
+      button.textContent = button.dataset.label || 'Submit';
+    }
+  });
+}
+
+function setupAuthExtras() {
+  document.getElementById('demo-login')?.addEventListener('click', () => {
+    startDemoSession();
+    location.href = safeNext(query('next'));
+  });
+}
+
+function setupBrowse() {
+  const host = document.getElementById('browse-results');
+  if (!host) return;
+  setTimeout(renderBrowseResults, 450); // brief skeleton state so the loading UI is visible
+  const form = document.getElementById('browse-filters');
+  form.addEventListener('submit', (e) => e.preventDefault());
+  let timer;
+  const apply = (e) => {
+    if (!e.target.matches('[data-filter]')) return;
+    clearTimeout(timer);
+    timer = setTimeout(() => {
+      const data = Object.fromEntries([...new FormData(form).entries()].filter(([, v]) => v));
+      const qs = new URLSearchParams(data).toString();
+      history.replaceState(null, '', `browse.html${qs ? `?${qs}` : ''}`);
+      host.innerHTML = skeletonGrid(6);
+      setTimeout(renderBrowseResults, 260);
+    }, e.type === 'input' ? 300 : 0);
+  };
+  form.addEventListener('change', apply);
+  form.addEventListener('input', apply);
+}
+
+function setupDiscoveryKeys() {
+  if (page !== 'discover') return;
+  document.addEventListener('keydown', (e) => {
+    if (e.target.closest('input, textarea, select') || !document.getElementById('gate-root')?.hidden) return;
+    const likeBtn = document.querySelector('.deck-controls [data-action="like"]');
+    if (!likeBtn?.dataset.id) return;
+    if (e.key === 'ArrowRight') likeBtn.click();
+    if (e.key === 'ArrowLeft') document.querySelector('.deck-controls [data-action="pass"]')?.click();
+  });
+}
+
+function setupContact() {
+  setupForm('contact-form', async () => {
+    await new Promise((r) => setTimeout(r, 500));
+    toast('Thanks! Your message was received (demo — nothing was sent).', 'success', 3600);
+    document.getElementById('contact-form').reset();
+  });
+}
+
+function setupProfileForm() {
+  const form = document.getElementById('profile-form');
+  if (!form) return;
+  form.addEventListener('submit', async (event) => {
+    event.preventDefault();
+    const data = Object.fromEntries(new FormData(form).entries());
+    const status = form.querySelector('[data-status]');
+    try {
+      const session = getSession();
+      if (session.demo || !connected()) {
+        const updated = { ...session, name: data.displayName || session.name };
+        localStorage.setItem(SESSION_KEY, JSON.stringify(updated));
+        store.set('kindmeet_profile', data);
+        status.textContent = 'Profile saved locally (demo).';
+        status.className = 'notice';
+        refreshHeader();
+        return;
+      }
+      await api('/api/profile/me', { method: 'PATCH', body: JSON.stringify(data) });
+      status.textContent = 'Profile saved.';
+      status.className = 'notice';
+    } catch (error) {
+      status.textContent = messageFor(error);
+      status.className = 'notice error';
+    }
+  });
+}
+
+function setupMembershipToggle() {
+  document.querySelectorAll('[data-cycle]').forEach((btn) => btn.addEventListener('click', () => {
+    billingCycle = btn.dataset.cycle;
+    document.querySelectorAll('[data-cycle]').forEach((b) => { const on = b === btn; b.classList.toggle('on', on); b.setAttribute('aria-selected', String(on)); });
+    const host = document.getElementById('plans');
+    if (host) host.innerHTML = planCards();
+  }));
+}
+
+function setupChat() {
+  setupForm('chat-form', async (formData) => {
+    const text = String(formData.get('message') || '').trim();
+    if (!text) return;
+    const bubbles = document.querySelector('.bubbles');
+    const el = document.createElement('div');
+    el.className = 'bubble you';
+    el.innerHTML = '<p></p><span>Now</span>';
+    el.querySelector('p').textContent = text;
+    bubbles.appendChild(el);
+    bubbles.scrollTop = bubbles.scrollHeight;
+    document.getElementById('chat-form').reset();
+    toast('Message shown locally — demo conversations are not sent to a server.', 'info');
+  });
+}
+
+/* ------------------------------------------------------------------ */
+/* Render map and boot                                                  */
+/* ------------------------------------------------------------------ */
+
+const render = {
+  admin: () => layout(`<section class="page-hero"><div class="eyebrow">Operations</div><h1>Admin access is protected</h1><p class="muted">The admin console is not exposed until authenticated RBAC, MFA, audit logging, and moderation workflows are configured.</p></section>
+    <div class="card panel"><a class="btn btn-primary" href="../index.html">Back to KindMeet</a></div>`, 'admin', true),
+  home,
+  login: () => auth('login'),
+  register: () => auth('register'),
+  discover,
+  browse,
+  profile: () => (query('id') ? profileDetail() : myProfile()),
+  matches,
+  likes: likesPage,
+  messages: () => (query('chat') ? chatThread(query('chat')) : messagesPage()),
+  dashboard,
+  settings: settingsPage,
+  how: howItWorks,
+  membership,
+  premium,
+  stores,
+  events,
+  about,
+  contact,
+  faq,
+  privacy,
+  terms,
+  verification: () => infoPage('verification', 'Verification', 'Trust, thoughtfully', 'KYC is provider-hosted and will be enabled only after Sumsub or an equivalent provider is configured.', 'Verification gives profiles a trusted badge and protects members from impersonation.'),
+  safety: () => infoPage('safety', 'Safety centre', 'Kindness first', 'Blocking and reporting are server-backed in the API. Human moderation workflows are required before launch.', 'Meet in public, tell a friend where you are going, and use our partner venues for first dates.'),
+  community: () => infoPage('community', 'Communities', 'Find your people', 'Community features require persistent content models and moderation workflows before launch.', 'Communities help members with shared interests meet in groups — hobbies, parenting, faith and more.'),
+};
+
+(async () => {
+  await restoreSession();
+  document.getElementById('app').innerHTML = (render[page] || home)();
+  document.body.classList.add('page-ready');
+  initShell(page === 'admin');
+  refreshHeader();
+  setupForm('auth-form', submitAuth);
+  setupAuthExtras();
+  setupBrowse();
+  setupDiscoveryKeys();
+  setupContact();
+  setupProfileForm();
+  setupMembershipToggle();
+  setupChat();
+  window.addEventListener('kindmeet:session', refreshHeader);
+
+  document.addEventListener('click', (event) => {
+    const el = event.target.closest('[data-action]');
+    if (el) { event.preventDefault(); handleAction(el.dataset.action, el); }
+  });
+})();

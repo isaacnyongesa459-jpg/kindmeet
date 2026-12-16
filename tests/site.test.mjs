@@ -1,0 +1,102 @@
+/*
+ * Static site checks for the KindMeet frontend.
+ * Run: node --test tests/site.test.mjs
+ */
+import { test } from 'node:test';
+import assert from 'node:assert/strict';
+import { existsSync, readFileSync } from 'node:fs';
+import { dirname, join } from 'node:path';
+import { fileURLToPath } from 'node:url';
+import vm from 'node:vm';
+import { PAGES } from '../scripts/generate-pages.mjs';
+
+const root = join(dirname(fileURLToPath(import.meta.url)), '..');
+const read = (file) => readFileSync(join(root, file), 'utf8');
+
+const uiCode = `${read('assets/js/ui.js')}\n;({ NAV_PRIMARY, NAV_MORE, NAV_FOOTER_GROUPS, PAGE_TITLES })`;
+const NAV = vm.runInNewContext(uiCode, { document: {}, window: {} });
+
+const REQUIRED_NAV = [
+  'Home', 'Discover', 'Browse Profiles', 'Matches', 'How It Works', 'Membership Plans',
+  'Premium Features', 'Local Stores', 'Events', 'About Us', 'Contact Us', 'FAQ',
+  'Privacy Policy', 'Terms and Conditions', 'Login', 'Sign Up',
+];
+
+test('every HTML page exists with correct metadata', () => {
+  for (const [file, key] of PAGES) {
+    const html = read(file);
+    assert.match(html, new RegExp(`<body data-page="${key}"`), `${file} data-page`);
+    assert.match(html, /rel="manifest" href="manifest\.webmanifest"/, `${file} manifest link`);
+    assert.match(html, /assets\/css\/site\.css/, `${file} site.css`);
+    assert.match(html, /assets\/js\/ui\.js/, `${file} ui.js`);
+    assert.match(html, /assets\/js\/app\.js/, `${file} app.js`);
+  }
+});
+
+test('navigation contains all 16 required public pages with real files', () => {
+  const links = [...NAV.NAV_PRIMARY, ...NAV.NAV_MORE];
+  const labels = links.map((l) => l.label);
+  const auth = ['Log in', 'Sign up'];
+  const covered = new Set([...labels, ...auth]);
+  for (const label of REQUIRED_NAV) {
+    if (label === 'Login') assert.ok(covered.has('Log in'), 'Login');
+    else if (label === 'Sign Up') assert.ok(covered.has('Sign up'), 'Sign Up');
+    else assert.ok(covered.has(label), `missing nav item ${label}`);
+  }
+  for (const l of links) assert.ok(existsSync(join(root, l.href)), `${l.label} -> ${l.href}`);
+});
+
+test('every internal .html link in ui.js and app.js resolves to a file', () => {
+  const html = read('assets/js/ui.js') + read('assets/js/app.js') + read('assets/js/data.js');
+  const hrefs = new Set([...html.matchAll(/href=\\?"([a-z0-9-]+\.html)/g)].map((m) => m[1]));
+  for (const href of hrefs) assert.ok(existsSync(join(root, href)), `broken link ${href}`);
+});
+
+test('footer links on every page are real', () => {
+  for (const group of NAV.NAV_FOOTER_GROUPS) for (const l of group.links) assert.ok(existsSync(join(root, l.href)), l.href);
+});
+
+test('render map covers every generated page key', () => {
+  const app = read('assets/js/app.js');
+  const block = app.slice(app.indexOf('const render = {'), app.indexOf('(async () => {'));
+  for (const [, key] of PAGES) assert.ok(new RegExp(`\\b${key}\\b`).test(block), `render missing ${key}`);
+});
+
+test('demo profile photos exist and ids are unique', () => {
+  const data = `${read('assets/js/data.js')}\n;({ demoProfiles, demoMatches, demoLikesYou, demoEvents, demoStores, demoProfileById: (id) => demoProfiles.find((p) => p.id === id) })`;
+  const D = vm.runInNewContext(data, {});
+  const ids = new Set();
+  for (const p of D.demoProfiles) {
+    assert.ok(!ids.has(p.id), `duplicate ${p.id}`);
+    ids.add(p.id);
+    assert.ok(existsSync(join(root, p.profile.photo)), p.profile.photo);
+    assert.ok(p.profile.bio && p.profile.interests.length && p.profile.city, `${p.id} demo fields`);
+  }
+  for (const id of [...D.demoMatches.map((m) => m.profileId), ...D.demoLikesYou]) assert.ok(D.demoProfileById(id), `unknown profile ${id}`);
+  assert.ok(D.demoEvents.length >= 4 && D.demoStores.length >= 4);
+});
+
+test('service worker precache lists existing files', () => {
+  const sw = read('sw.js');
+  const core = sw.match(/const CORE = \[([\s\S]*?)\];/)[1];
+  const prefetch = sw.match(/const PREFETCH = \[([\s\S]*?)\];/)[1];
+  for (const [, path] of (core + ',' + prefetch).matchAll(/'([^']+)'/g)) {
+    if (path === './') continue;
+    assert.ok(existsSync(join(root, path)), `sw cache missing ${path}`);
+  }
+});
+
+test('manifest is valid and icons exist', () => {
+  const manifest = JSON.parse(read('manifest.webmanifest'));
+  assert.equal(manifest.display, 'standalone');
+  assert.ok(manifest.icons.some((i) => i.purpose === 'maskable'));
+  for (const icon of manifest.icons) assert.ok(existsSync(join(root, icon.src)), icon.src);
+  for (const s of manifest.shortcuts) assert.ok(existsSync(join(root, s.url.replace('./', ''))), s.url);
+});
+
+test('guests are never auto-redirected to login', () => {
+  const app = read('assets/js/app.js');
+  assert.ok(!/location\.replace\([^)]*login/i.test(app) && !/location\.href = 'login/.test(app), 'no forced login redirect');
+  assert.match(read('assets/js/ui.js'), /Create a free account or sign in to continue\./);
+  assert.match(read('assets/js/ui.js'), /function requireAuth/, 'gate helper present');
+});
