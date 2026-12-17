@@ -13,7 +13,7 @@ import { PAGES } from '../scripts/generate-pages.mjs';
 const root = join(dirname(fileURLToPath(import.meta.url)), '..');
 const read = (file) => readFileSync(join(root, file), 'utf8');
 
-const uiCode = `${read('assets/js/ui.js')}\n;({ NAV_PRIMARY, NAV_MORE, NAV_FOOTER_GROUPS, PAGE_TITLES })`;
+const uiCode = `${read('assets/js/ui.js')}\n;({ NAV_PRIMARY, NAV_MORE, NAV_FOOTER_GROUPS, PAGE_TITLES, NAV_SECTIONS, ICON_PATHS })`;
 const NAV = vm.runInNewContext(uiCode, { document: {}, window: {} });
 
 const REQUIRED_NAV = [
@@ -108,4 +108,55 @@ test('guests are never auto-redirected to login', () => {
   assert.ok(!/location\.replace\([^)]*login/i.test(app) && !/location\.href = 'login/.test(app), 'no forced login redirect');
   assert.match(read('assets/js/ui.js'), /Create a free account or sign in to continue\./);
   assert.match(read('assets/js/ui.js'), /function requireAuth/, 'gate helper present');
+});
+
+test('localization runtime and locale assets are included in all generated pages and the PWA shell', () => {
+  const runtime = read('assets/js/i18n.js');
+  assert.match(runtime, /kindmeet_language/);
+  assert.match(runtime, /Intl\.Locale/);
+  assert.match(runtime, /Intl\.DateTimeFormat/);
+  assert.match(runtime, /Intl\.NumberFormat/);
+  assert.match(runtime, /AbortController/);
+  for (const [file] of PAGES) assert.match(read(file), /assets\/js\/i18n\.js/);
+  const en = JSON.parse(read('locales/en.json'));
+  const sw = JSON.parse(read('locales/sw.json'));
+  const countries = JSON.parse(read('assets/js/country-languages.json'));
+  assert.ok(en['language.settingsTitle']);
+  assert.ok(sw['language.preview']);
+  assert.ok(countries.find((row) => row.code === 'KE' && row.flag && row.official.includes('sw')));
+  assert.match(read('sw.js'), /locales\/en\.json/);
+  assert.match(read('sw.js'), /locales\/sw\.json/);
+});
+
+test('language settings remain available without an account and disclose preview coverage', () => {
+  const app = read('assets/js/app.js');
+  assert.match(app, /Kiswahili — preview/);
+  assert.match(app, /some content may remain in English/);
+  assert.match(app, /kindmeet:language/);
+});
+
+
+test('categorized sidebar uses existing routes, covers requested sections, and labels demo services', () => {
+  const sectionNames = NAV.NAV_SECTIONS.map((section) => section.title);
+  for (const title of ['Main', 'Connect & Communicate', 'Explore KindMeet', 'Premium Experience', 'KindMeet Marketplace', 'Safety & Trust', 'Account', 'Preferences', 'Support']) assert.ok(sectionNames.includes(title), title);
+  for (const section of NAV.NAV_SECTIONS) for (const [label, href, glyph] of section.items) {
+    assert.ok(label && glyph && NAV.ICON_PATHS[glyph], `${section.title}: icon ${glyph}`);
+    const file = href.split('?')[0].split('#')[0];
+    assert.ok(existsSync(join(root, file)), `${label} -> ${href}`);
+  }
+  assert.ok(NAV.NAV_SECTIONS.some((section) => section.items.some((item) => item[3] === 'Not connected')));
+  const ui = read('assets/js/ui.js');
+  assert.match(ui, /data-drawer-link/);
+  assert.match(ui, /aria-expanded/);
+  assert.match(ui, /_closeTimer/);
+});
+
+test('country and appearance settings persist as local-only preferences with honest status copy', () => {
+  const app = read('assets/js/app.js');
+  assert.match(app, /kindmeet_region/);
+  assert.match(app, /kindmeet_currency/);
+  assert.match(app, /kindmeet_theme/);
+  assert.match(app, /notifications are not connected/i);
+  assert.match(app, /currency \(demo prices stay in USD\)/i);
+  assert.match(read('assets/css/site.css'), /data-theme="dark"/);
 });

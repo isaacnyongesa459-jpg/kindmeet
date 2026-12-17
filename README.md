@@ -34,6 +34,19 @@ Every navigation item is a real `.html` page (static-host friendly on GitHub Pag
 
 **Demo mode** (`kindmeet_session` / `kindmeet_demo` in `localStorage`) simulates a signed-in member so the gate, dashboard, favourites, likes and plan selection can be tried end to end. Payments, messaging, reservations and the contact form are simulated; nothing is sent to a server.
 
+## Language preferences and localization status
+
+KindMeet defaults to English and stores an explicitly selected language in browser local storage. Settings includes a language selector even for visitors who are not signed in. The country suggestion uses a country-region hint from the device locale first, with a best-effort coarse IP-country lookup when that is unavailable; it never requests GPS permission, and a suggestion never changes the language without confirmation. Dismissed prompts are remembered per country, while a manually selected language takes precedence over country recommendations.
+
+The locale catalog currently includes complete English fallback strings and a **limited Kiswahili preview** for the language UI/common labels. Most page content and workflows have not yet been translated; the preview is labeled accordingly and must not be presented as complete localization. `Intl.DateTimeFormat` and `Intl.NumberFormat` are available through the runtime for locale-aware formatting. Country metadata is an initial extensible dataset, not an exhaustive global language census.
+
+
+## Expanded navigation and browser-local preferences
+
+The slide-in navigation now groups existing routes into Main, Connect & Communicate, Explore, Premium, Marketplace, Safety, Account, Preferences and Support. It is a compact 360 px panel on desktop and a scrollable mobile drawer; items reuse existing page routes rather than adding duplicate screens. Feature-specific deep links show a preview notice for capabilities that are not connected. The menu does not display fabricated unread counters.
+
+Country/region, currency preference, appearance, notification toggles and privacy toggles can be stored locally in demo mode. Currency selection does not convert prices (demo plan prices remain USD); notification toggles do not send push, email or SMS. Dark appearance is a local visual preference. Voice/video calling, AI matchmaking, stories/media, KYC and paid payment processing remain unavailable or preview-only; see the public API feature flags and `docs/PRODUCTION_AUDIT.md` before enabling them.
+
 ## Progressive Web App
 
 - `manifest.webmanifest` — standalone display, theme colour, maskable icons, and app shortcuts to Browse, Discover, Events and Plans.
@@ -47,12 +60,15 @@ Every navigation item is a real `.html` page (static-host friendly on GitHub Pag
 assets/js/config.js   public API base URL
 assets/js/data.js     demo content
 assets/js/ui.js       navigation, drawer, footer, gate modal, toasts, skeletons, PWA install
+assets/js/i18n.js     language persistence, country suggestion, locale formatting and English fallback
+locales/*.json        English base strings and limited Kiswahili preview strings
+assets/js/country-languages.json country ISO codes, flags, official and common languages
 assets/js/app.js      page renderers, routing per page, gated actions
 assets/css/styles.css base design tokens (pre-existing)
 assets/css/site.css   new components (nav, drawer, gate, decks, cards, footer)
 scripts/generate-pages.mjs  regenerates every HTML entry file with shared head/meta
 scripts/generate-icons.py   regenerates PWA icons
-tests/site.test.mjs   static checks (links, nav items, assets, PWA, gate)
+tests/site.test.mjs   static checks (links, nav items, assets, PWA, gate and localization)
 ```
 
 Commands:

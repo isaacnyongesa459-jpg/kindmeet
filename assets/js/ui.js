@@ -29,6 +29,51 @@ const NAV_MORE = [
   { page: 'terms', href: 'terms.html', label: 'Terms and Conditions' },
 ];
 
+
+const NAV_SECTIONS = [
+  { title: 'Main', items: [
+    ['Home','index.html','heart'], ['Discover','discover.html','sparkles'], ['Browse Profiles','browse.html','search'],
+    ['Smart Matches','matches.html?feature=smart-matches','heart','Preview'], ['Likes Received','likes.html?feature=likes-received','heart','Demo'], ['My Matches','matches.html?feature=my-matches','users','Demo'],
+    ['Recently Active','browse.html?feature=recently-active','clock','Demo'], ['Who Viewed My Profile','likes.html?feature=profile-views','eyeoff','Preview'],
+  ]},
+  { title: 'Connect & Communicate', items: [
+    ['Messages','messages.html','message'], ['Voice Calls','messages.html?feature=voice-calls','phone','Not connected'],
+    ['Video Calls','messages.html?feature=video-calls','video','Not connected'], ['Message Requests','messages.html?feature=message-requests','mail','Preview'],
+    ['Conversations','messages.html','message'],
+  ]},
+  { title: 'Explore KindMeet', items: [
+    ['Events & Meetups','events.html','calendar','Demo'], ['Dating Communities','community.html','users','Preview'], ['Interest Groups','community.html?feature=interest-groups','sparkles','Preview'],
+    ['Travel Mode','discover.html?feature=travel-mode','map','Preview'], ['Nearby Singles','browse.html?feature=nearby-singles','map','Demo'],
+    ['Global Dating','browse.html?feature=global-dating','globe','Demo'], ['Stories','community.html?feature=stories','sparkles','Preview'],
+  ]},
+  { title: 'Premium Experience', items: [
+    ['KindMeet Premium','premium.html','crown'], ['Membership Plans','membership.html','crown'], ['Boost My Profile','premium.html?feature=boost','zap','Demo'],
+    ['Super Likes','discover.html?feature=super-likes','star','Demo'], ['See Who Likes Me','likes.html','heart'], ['Advanced Filters','browse.html?feature=advanced-filters','sliders','Preview'],
+    ['Premium Benefits','premium.html','sparkles'],
+  ]},
+  { title: 'KindMeet Marketplace', items: [
+    ['Local Stores','stores.html','coffee','Demo'], ['Featured Businesses','stores.html?feature=featured-businesses','star','Demo'],
+    ['Special Offers','stores.html?feature=special-offers','gift','Demo'], ['Dating Gifts','stores.html?feature=dating-gifts','gift','Preview'],
+  ]},
+  { title: 'Safety & Trust', items: [
+    ['Verified Profiles','verification.html','shield','Preview'], ['Safety Centre','safety.html','shield'], ['Report a User','safety.html?feature=report-user','info','Not connected'],
+    ['Blocked Users','safety.html?feature=blocked-users','lock','Not connected'], ['Privacy Centre','privacy.html','eyeoff'], ['Dating Safety Tips','safety.html','info'],
+  ]},
+  { title: 'Account', items: [
+    ['My Dashboard','dashboard.html','user'], ['My Profile','profile.html','user'], ['Edit Profile','settings.html','settings'],
+    ['Profile Verification','verification.html','shield','Preview'], ['My Photos & Videos','profile.html?feature=media','user','Not connected'],
+    ['Subscription Management','membership.html','crown','Demo'], ['Settings','settings.html','settings'],
+  ]},
+  { title: 'Preferences', items: [
+    ['Language','settings.html#language-select','globe'], ['Country & Region','settings.html#country-region','map','Preview'], ['Currency','settings.html#currency','gift','Preview'],
+    ['Appearance','settings.html#appearance','settings'], ['Notification Preferences','settings.html#notifications','mail','Preview'], ['Privacy Preferences','settings.html#privacy-preferences','lock'],
+  ]},
+  { title: 'Support', items: [
+    ['How It Works','how-it-works.html','info'], ['About KindMeet','about.html','heart'], ['Contact Us','contact.html','mail'],
+    ['Help Centre','faq.html','info'], ['FAQ','faq.html','info'], ['Privacy Policy','privacy.html','lock'], ['Terms & Conditions','terms.html','info'],
+  ]},
+];
+
 const NAV_FOOTER_GROUPS = [
   {
     title: 'Explore',
@@ -103,6 +148,10 @@ const PAGE_TITLES = {
 
 const ICON_PATHS = {
   menu: '<path d="M4 6h16M4 12h16M4 18h16"/>',
+  video: '<rect x="3" y="5" width="13" height="14" rx="2"/><path d="m16 10 5-3v10l-5-3"/>',
+  globe: '<circle cx="12" cy="12" r="10"/><path d="M2 12h20M12 2a15 15 0 0 1 0 20M12 2a15 15 0 0 0 0 20"/>',
+  eye: '<path d="M2 12s3.6-7 10-7 10 7 10 7-3.6 7-10 7S2 12 2 12Z"/><circle cx="12" cy="12" r="3"/>',
+  clock: '<circle cx="12" cy="12" r="10"/><path d="M12 6v6l4 2"/>',
   close: '<path d="M18 6 6 18M6 6l12 12"/>',
   chevron: '<path d="m6 9 6 6 6-6"/>',
   arrow: '<path d="M5 12h14M13 6l6 6-6 6"/>',
@@ -315,6 +364,13 @@ function navLink(item, active) {
   return `<a class="nav-link${isActive ? ' active' : ''}" href="${item.href}"${isActive ? ' aria-current="page"' : ''}>${item.label}${item.badge ? `<span class="nav-badge">${item.badge}</span>` : ''}</a>`;
 }
 
+function sidebarItem([label, href, glyph, badge], active) {
+  const target = href.split('?')[0].replace('.html', '');
+  const pageKey = ({ 'how-it-works': 'how' })[target] || target;
+  const activePage = pageKey === 'index' ? active === 'home' : pageKey === active;
+  return `<a class="sidebar-link${activePage ? ' active' : ''}" href="${href}" data-drawer-link${activePage ? ' aria-current="page"' : ''}>${icon(glyph, 17)}<span class="sidebar-link-label">${label}</span>${badge ? `<span class="sidebar-badge${badge === 'Not connected' ? ' is-muted' : ''}">${badge}</span>` : ''}</a>`;
+}
+
 function headerAuth() {
   const session = getSession();
   if (!session) {
@@ -349,23 +405,16 @@ function headerMarkup(active, admin) {
     <div class="top-actions" id="top-actions">
       <button class="btn btn-soft hide-mobile install-btn" type="button" data-install hidden>${icon('download', 16)} Install app</button>
       <div class="auth-slot">${headerAuth()}</div>
-      <button class="hamburger" type="button" id="menu-toggle" aria-label="Open menu" aria-expanded="false" aria-controls="drawer">${icon('menu', 22)}</button>
+      <button class="hamburger" type="button" id="menu-toggle" aria-label="Open KindMeet navigation" aria-expanded="false" aria-controls="drawer">${icon('menu', 22)}</button>
     </div>
   </header>
   <div class="drawer-backdrop" id="drawer-backdrop" hidden></div>
-  <aside class="drawer" id="drawer" aria-label="Site menu" hidden>
-    <div class="drawer-head"><a class="brand" href="index.html">${BRAND}</a><button class="btn-icon" type="button" id="drawer-close" aria-label="Close menu">${icon('close', 20)}</button></div>
+  <aside class="drawer" id="drawer" aria-label="KindMeet navigation" aria-hidden="true" hidden>
+    <div class="drawer-head"><a class="brand" href="index.html">${BRAND}</a><button class="btn-icon" type="button" id="drawer-close" aria-label="Close navigation">${icon('close', 20)}</button></div>
     <div class="drawer-auth">${headerAuth()}</div>
-    <nav class="drawer-nav" aria-label="All pages">
-      <div class="drawer-group"><span class="drawer-title">Main</span>${NAV_PRIMARY.map((item) => navLink(item, active)).join('')}</div>
-      <div class="drawer-group"><span class="drawer-title">Explore KindMeet</span>${NAV_MORE.map((item) => navLink(item, active)).join('')}</div>
-      <div class="drawer-group"><span class="drawer-title">Account</span>
-        <a class="nav-link" href="dashboard.html">My Dashboard</a>
-        <a class="nav-link" href="login.html">Login</a>
-        <a class="nav-link" href="register.html">Sign Up</a>
-        <a class="nav-link" href="settings.html">Settings</a>
-        ${getSession() ? `<button class="nav-link drawer-signout" type="button" data-signout>${icon('logout', 16)} Sign out</button>` : ''}
-      </div>
+    <nav class="drawer-nav" aria-label="KindMeet sections">
+      ${NAV_SECTIONS.map((section) => `<section class="drawer-section"><h2 class="drawer-title">${section.title}</h2><div class="drawer-group">${section.items.map((item) => sidebarItem(item, active)).join('')}</div></section>`).join('')}
+      ${getSession() ? `<button class="sidebar-link sidebar-signout" type="button" data-signout>${icon('logout', 17)}<span class="sidebar-link-label">Sign Out</span></button>` : ''}
     </nav>
     <button class="btn btn-soft full install-btn" type="button" data-install hidden>${icon('download', 16)} Install app</button>
   </aside>`;
@@ -397,7 +446,7 @@ function footerMarkup() {
 function layout(content, active = '', admin = false) {
   document.body.dataset.active = active;
   if (admin) return `${headerMarkup(active, true)}<main class="page" id="main">${content}</main>${footerMarkup()}</div>`;
-  return `${headerMarkup(active)}<main class="page" id="main">${content}</main>${footerMarkup()}<div id="gate-root" hidden></div></div>`;
+  return `${headerMarkup(active)}<main class="page" id="main">${content}</main>${footerMarkup()}<div id="gate-root" hidden></div><div id="language-suggestion-root" hidden></div></div>`;
 }
 
 /* ------------------------------------------------------------------ */
@@ -414,16 +463,20 @@ function openDrawer(open) {
   const drawer = document.getElementById('drawer');
   const backdrop = document.getElementById('drawer-backdrop');
   const toggle = document.getElementById('menu-toggle');
-  if (!drawer) return;
-  drawer.hidden = !open;
-  backdrop.hidden = !open;
+  if (!drawer || !backdrop || !toggle) return;
+  clearTimeout(drawer._closeTimer);
   toggle.setAttribute('aria-expanded', String(open));
+  drawer.setAttribute('aria-hidden', String(!open));
   document.body.classList.toggle('no-scroll', open);
   if (open) {
+    drawer.hidden = false;
+    backdrop.hidden = false;
     requestAnimationFrame(() => drawer.classList.add('open'));
     drawer.querySelector('a, button')?.focus({ preventScroll: true });
   } else {
     drawer.classList.remove('open');
+    toggle.focus({ preventScroll: true });
+    drawer._closeTimer = setTimeout(() => { drawer.hidden = true; backdrop.hidden = true; }, 340);
   }
 }
 
@@ -431,7 +484,8 @@ function bindShellEvents() {
   document.addEventListener('click', (event) => {
     if (event.target.closest('#menu-toggle')) return openDrawer(true);
     if (event.target.closest('#drawer-close') || event.target.closest('#drawer-backdrop')) return openDrawer(false);
-    if (event.target.closest('[data-signout]')) { signOut().then(() => refreshHeader()); }
+    if (event.target.closest('[data-drawer-link]')) openDrawer(false);
+    if (event.target.closest('[data-signout]')) { openDrawer(false); signOut().then(() => location.reload()); }
     const details = document.querySelector('details.nav-more[open]');
     if (details && !details.contains(event.target)) details.removeAttribute('open');
   });
@@ -495,6 +549,29 @@ function registerServiceWorker() {
 function initShell(admin = false) {
   if (!admin) {
     bindGateEvents();
+    const suggestionRoot = document.getElementById('language-suggestion-root');
+    if (window.KINDMEET_I18N && suggestionRoot) {
+      window.KINDMEET_I18N.onSuggestion = (content) => {
+        suggestionRoot.innerHTML = `<div class="language-modal-backdrop"></div><section class="language-modal" role="dialog" aria-modal="true" aria-labelledby="language-suggestion-title"><span class="eyebrow">${escapeHtml(content.title)}</span><h2 id="language-suggestion-title"></h2><p class="muted language-suggestion-note"></p><div class="language-modal-actions"><button type="button" class="btn btn-primary" data-language-accept>${escapeHtml(content.accept)}</button><button type="button" class="btn btn-outline" data-language-keep>${escapeHtml(content.keep)}</button><a class="btn btn-soft" href="settings.html" data-language-choose>${escapeHtml(content.choose)}</a></div></section>`;
+        suggestionRoot.querySelector('h2').textContent = content.message;
+        suggestionRoot.querySelector('.language-suggestion-note').textContent = content.note;
+        suggestionRoot.hidden = false;
+        suggestionRoot.querySelector('[data-language-accept]')?.focus();
+        suggestionRoot.onclick = async (event) => {
+          if (event.target.closest('[data-language-accept]')) {
+            await window.KINDMEET_I18N.setLanguage(content.language);
+            window.KINDMEET_I18N.dismissCountry(content.country);
+            suggestionRoot.hidden = true;
+          } else if (event.target.closest('[data-language-keep], .language-modal-backdrop')) {
+            window.KINDMEET_I18N.dismissCountry(content.country);
+            suggestionRoot.hidden = true;
+          } else if (event.target.closest('[data-language-choose]')) {
+            window.KINDMEET_I18N.dismissCountry(content.country);
+            suggestionRoot.hidden = true;
+          }
+        };
+      };
+    }
     document.getElementById('gate-root')?.setAttribute('aria-hidden', 'false');
   }
   bindShellEvents();

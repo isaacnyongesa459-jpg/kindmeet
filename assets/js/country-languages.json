@@ -1,0 +1,20 @@
+[
+  {"code":"KE","name":"Kenya","flag":"🇰🇪","official":["en","sw"],"common":["ki","luo","kik","kam"]},
+  {"code":"TZ","name":"Tanzania","flag":"🇹🇿","official":["sw","en"],"common":["ar","suk"]},
+  {"code":"UG","name":"Uganda","flag":"🇺🇬","official":["en","sw"],"common":["lg","ach","nyn"]},
+  {"code":"RW","name":"Rwanda","flag":"🇷🇼","official":["rw","en","fr","sw"],"common":["rw","fr"]},
+  {"code":"NG","name":"Nigeria","flag":"🇳🇬","official":["en"],"common":["ha","yo","ig"]},
+  {"code":"ZA","name":"South Africa","flag":"🇿🇦","official":["en","zu","xh","af"],"common":["zu","xh","af"]},
+  {"code":"FR","name":"France","flag":"🇫🇷","official":["fr"],"common":["ar","en","pt"]},
+  {"code":"GB","name":"United Kingdom","flag":"🇬🇧","official":["en"],"common":["pl","ur","pa"]},
+  {"code":"US","name":"United States","flag":"🇺🇸","official":["en"],"common":["es","zh","fr"]},
+  {"code":"CA","name":"Canada","flag":"🇨🇦","official":["en","fr"],"common":["pa","es","zh"]},
+  {"code":"BE","name":"Belgium","flag":"🇧🇪","official":["nl","fr","de"],"common":["en","ar"]},
+  {"code":"CH","name":"Switzerland","flag":"🇨🇭","official":["de","fr","it","rm"],"common":["en","pt"]},
+  {"code":"DE","name":"Germany","flag":"🇩🇪","official":["de"],"common":["tr","en","ar"]},
+  {"code":"ES","name":"Spain","flag":"🇪🇸","official":["es"],"common":["ca","gl","eu","en"]},
+  {"code":"BR","name":"Brazil","flag":"🇧🇷","official":["pt"],"common":["es","en"]},
+  {"code":"IN","name":"India","flag":"🇮🇳","official":["hi","en"],"common":["bn","te","mr","ta","ur"]},
+  {"code":"SA","name":"Saudi Arabia","flag":"🇸🇦","official":["ar"],"common":["en","ur"]},
+  {"code":"AE","name":"United Arab Emirates","flag":"🇦🇪","official":["ar"],"common":["en","hi","ur"]}
+]

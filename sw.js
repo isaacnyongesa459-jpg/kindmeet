@@ -6,12 +6,13 @@
  * Works from any base path (GitHub Pages project sites included) because all
  * URLs are resolved relative to the service worker's own location.
  */
-const VERSION = 'kindmeet-v3';
+const VERSION = 'kindmeet-v5';
 const url = (path) => new URL(path, self.location).toString();
 
 const CORE = [
   './', 'index.html', 'offline.html', 'manifest.webmanifest',
   'assets/css/styles.css', 'assets/css/site.css',
+  'assets/js/i18n.js', 'assets/js/country-languages.json', 'locales/en.json', 'locales/sw.json',
   'assets/js/config.js', 'assets/js/data.js', 'assets/js/ui.js', 'assets/js/app.js',
   'assets/icons/icon-192.png', 'assets/icons/icon-512.png', 'assets/icons/apple-touch-icon.png', 'assets/icons/favicon-64.png',
   'assets/images/hero.webp', 'assets/images/profiles/p1.webp',

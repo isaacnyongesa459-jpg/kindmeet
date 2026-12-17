@@ -428,9 +428,30 @@ function dashboard() {
 }
 
 function settingsPage() {
-  if (!isSignedIn()) return lockedPage('Settings', 'Manage your profile, privacy and account.', 'settings');
   const s = getSession();
+  const languagePanel = `<section class="card panel language-panel" id="language" aria-labelledby="language-heading">
+      <h2 id="language-heading" data-i18n="language.settingsTitle">Language</h2>
+      <p class="muted" data-i18n="language.settingsDescription">Choose the language you prefer. English is the default; other translations are currently a preview and some content may remain in English.</p>
+      <label class="form-label" for="language-select" data-i18n="language.selectLabel">Display language</label>
+      <select class="select" id="language-select" aria-describedby="language-status"><option value="en">English — complete</option><option value="sw">Kiswahili — preview</option></select>
+      <p class="muted small" id="language-status" data-i18n="language.preview">Preview — some screens remain in English</p>
+    </section>`;
+  const preferencesPanel = `<section class="card panel preferences-panel" aria-labelledby="preferences-heading">
+      <h2 id="preferences-heading">Country, Currency &amp; Appearance</h2>
+      <p class="muted">These preferences are saved in this browser for this demo. They do not change your device location or send notifications.</p>
+      <div class="settings-grid">
+        <label class="field" id="country-region"><span>Country &amp; region</span><select class="select" id="region-select"><option value="">Choose a region</option><option value="KE">Kenya</option><option value="NG">Nigeria</option><option value="ZA">South Africa</option><option value="FR">France</option><option value="CA">Canada</option><option value="IN">India</option><option value="TZ">Tanzania</option><option value="GB">United Kingdom</option><option value="US">United States</option></select></label>
+        <label class="field" id="currency"><span>Preferred currency (demo prices stay in USD)</span><select class="select" id="currency-select"><option value="USD">USD — US Dollar</option><option value="KES">KES — Kenyan Shilling</option><option value="NGN">NGN — Nigerian Naira</option><option value="ZAR">ZAR — South African Rand</option><option value="EUR">EUR — Euro</option><option value="CAD">CAD — Canadian Dollar</option><option value="INR">INR — Indian Rupee</option><option value="TZS">TZS — Tanzanian Shilling</option><option value="GBP">GBP — British Pound</option></select></label>
+        <label class="field" id="appearance"><span>Appearance</span><select class="select" id="theme-select"><option value="light">Light — KindMeet cream</option><option value="dark">Dark</option></select></label>
+      </div>
+      <p class="notice" role="status" id="settings-save-status">Preferences are stored on this device only.</p>
+    </section>
+    <section class="card panel preferences-panel" id="notifications" aria-labelledby="notification-heading"><h2 id="notification-heading">Notification preferences</h2><p class="muted">Demo preferences only; push, email and SMS notifications are not connected.</p>
+      ${[['Email updates','email'],['Product tips','tips'],['Match alerts','matches']].map(([label,key]) => `<label class="toggle-row"><span>${label}</span><input type="checkbox" class="switch" data-local-setting="notify-${key}"></label>`).join('')}
+    </section>`;
+  if (!s) return layout(`<main class="page" id="main">${pageHero('Settings', 'Settings', 'Manage your preferences.')}${languagePanel}${preferencesPanel}<section class="card panel"><h2>Account settings</h2><p class="muted">Sign in or create an account to manage profile and privacy settings.</p><a class="btn btn-primary" href="login.html">Log in</a> <a class="btn btn-outline" href="register.html">Create account</a></section></main>`, 'settings');
   return layout(`<main class="page" id="main">${pageHero('Settings', 'Edit your profile', 'Update your details and choose how others see you.')}
+    ${languagePanel}${preferencesPanel}
     ${s.demo ? demoBanner('Demo settings are stored in this browser only.') : ''}
     <div class="settings-grid">
       <form class="card panel" id="profile-form">
@@ -443,9 +464,9 @@ function settingsPage() {
         <button class="btn btn-primary" type="submit">Save changes</button>
         <div data-status class="notice" role="status"></div>
       </form>
-      <div class="card panel">
+      <div class="card panel" id="privacy-preferences">
         <h2>Privacy &amp; safety</h2>
-        ${[['Show my location', true], ['Allow messages from non-matches', false], ['Show me in Discover', true]].map(([label, on]) => `<label class="toggle-row"><span>${label}</span><input type="checkbox" class="switch" ${on ? 'checked' : ''} data-pref></label>`).join('')}
+        ${[['Show my location', 'show-location', true], ['Allow messages from non-matches', 'allow-nonmatches', false], ['Show me in Discover', 'discoverable', true]].map(([label, key, fallback]) => `<label class="toggle-row"><span>${label}</span><input type="checkbox" class="switch" ${store.get(`kindmeet_pref_${key}`, fallback) ? 'checked' : ''} data-pref="${key}"></label>`).join('')}
         <a class="btn btn-soft full" href="verification.html">${icon('shield', 16)} Verify my profile</a>
         <a class="btn btn-outline full" href="safety.html">Safety centre</a>
         <button class="btn btn-danger full" type="button" data-action="signout">Sign out</button>
@@ -982,7 +1003,85 @@ const render = {
 
 (async () => {
   await restoreSession();
-  document.getElementById('app').innerHTML = (render[page] || home)();
+  const renderCurrentPage = () => {
+    document.getElementById('app').innerHTML = (render[page] || home)();
+    const translator = window.KINDMEET_I18N;
+    if (translator) document.querySelectorAll('[data-i18n]').forEach((node) => {
+      const value = translator.t(node.dataset.i18n);
+      const attribute = node.dataset.i18nAttr;
+      if (attribute) node.setAttribute(attribute, value);
+      else node.textContent = value;
+    });
+    const languageSelect = document.getElementById('language-select');
+    if (languageSelect) languageSelect.value = window.KINDMEET_I18N?.current || 'en';
+    const preferenceValue = (key, fallback) => { try { return localStorage.getItem(key) || fallback; } catch { return fallback; } };
+    const regionSelect = document.getElementById('region-select');
+    if (regionSelect) regionSelect.value = preferenceValue('kindmeet_region', '');
+    const currencySelect = document.getElementById('currency-select');
+    if (currencySelect) currencySelect.value = preferenceValue('kindmeet_currency', 'USD');
+    const themeSelect = document.getElementById('theme-select');
+    const theme = preferenceValue('kindmeet_theme', 'light');
+    document.documentElement.dataset.theme = theme;
+    if (themeSelect) themeSelect.value = theme;
+    document.querySelectorAll('[data-local-setting]').forEach((input) => { input.checked = preferenceValue(`kindmeet_${input.dataset.localSetting}`, '0') === '1'; });
+    document.querySelectorAll('[data-pref]').forEach((input) => { input.checked = preferenceValue(`kindmeet_pref_${input.dataset.pref}`, input.checked ? '1' : '0') === '1'; });
+    const feature = query('feature');
+    const featureNotes = {
+      'smart-matches': ['Smart Matches', 'Compatibility scoring and AI-generated matchmaking are not connected yet. This link opens the existing matches preview.'],
+      'recently-active': ['Recently Active', 'Activity ranking is not connected. Browse the current sample profiles; presence labels are sample data.'],
+      'profile-views': ['Profile views', 'Profile-view tracking is not enabled. The list below is a clearly labeled demo preview, not a real view history.'],
+      'voice-calls': ['Voice Calls', 'Voice calling is not connected. No call will be started from this preview.'],
+      'video-calls': ['Video Calls', 'Video calling is not connected. No camera or microphone is accessed.'],
+      'message-requests': ['Message Requests', 'A separate request inbox is not connected. Current conversations remain available in Messages.'],
+      'interest-groups': ['Interest Groups', 'Group membership and posts are not connected. This is an informational preview.'],
+      'travel-mode': ['Travel Mode', 'Travel destination selection and location-based search are not connected.'],
+      'nearby-singles': ['Nearby Singles', 'Nearby ranking requires a location-aware backend. No device location is requested.'],
+      'global-dating': ['Global Dating', 'International sample profiles are available; global preference matching is not connected.'],
+      'stories': ['Stories', 'Stories and ephemeral media are not implemented. No media is uploaded or shared.'],
+      'boost': ['Profile Boost', 'Profile boosting is a product preview. No ranking boost is applied.'],
+      'super-likes': ['Super Likes', 'Super Likes are available in the local demo swipe experience; no paid entitlement is applied.'],
+      'advanced-filters': ['Advanced Filters', 'The available demo filters are shown. Premium filter entitlements are not connected.'],
+      'featured-businesses': ['Featured Businesses', 'This is the sample KindMeet store directory; paid placement is not enabled.'],
+      'special-offers': ['Special Offers', 'Listings are samples. No voucher or merchant redemption is connected.'],
+      'dating-gifts': ['Dating Gifts', 'Gift purchases are not available; no payment is taken.'],
+      'report-user': ['Report a User', 'Reporting submission is not connected in this interface. For immediate safety concerns, contact the Safety Centre.'],
+      'blocked-users': ['Blocked Users', 'A block-management list is not connected in this interface.'],
+      'media': ['My Photos & Videos', 'Photo/video management and uploads are not connected in this interface.']
+    };
+    if (feature && featureNotes[feature]) {
+      const [title, detail] = featureNotes[feature];
+      const main = document.querySelector('#app main#main');
+      if (main) main.insertAdjacentHTML('afterbegin', `<aside class="navigation-preview" role="status"><span class="tag">PREVIEW</span><b>${escapeHtml(title)}</b><span>${escapeHtml(detail)}</span></aside>`);
+    }
+    if (location.hash) setTimeout(() => { try { document.getElementById(decodeURIComponent(location.hash.slice(1)))?.scrollIntoView({ block: 'start', behavior: 'smooth' }); } catch {} }, 0);
+  };
+  window.KINDMEET_RENDER_PAGE = renderCurrentPage;
+  renderCurrentPage();
+  window.addEventListener('kindmeet:language', renderCurrentPage);
+  document.getElementById('app').addEventListener('change', async (event) => {
+    const el = event.target;
+    if (el.id === 'language-select') {
+      const ok = await window.KINDMEET_I18N?.setLanguage(el.value);
+      if (!ok) { el.value = 'en'; toast(window.KINDMEET_I18N?.t('language.notSupported') || 'Language unavailable.', 'info'); }
+      else toast(el.value === 'en' ? 'English selected.' : 'Kiswahili preview selected. Some content remains in English.', 'success');
+      return;
+    }
+    const keys = { 'region-select': 'kindmeet_region', 'currency-select': 'kindmeet_currency', 'theme-select': 'kindmeet_theme' };
+    if (keys[el.id]) {
+      try { localStorage.setItem(keys[el.id], el.value); } catch {}
+      if (el.id === 'theme-select') document.documentElement.dataset.theme = el.value;
+      const status = document.getElementById('settings-save-status');
+      if (status) status.textContent = 'Saved on this device only. This demo does not change billing or send notifications.';
+      return;
+    }
+    if (el.matches('[data-local-setting]')) {
+      try { localStorage.setItem(`kindmeet_${el.dataset.localSetting}`, el.checked ? '1' : '0'); } catch {}
+      return;
+    }
+    if (el.matches('[data-pref]')) {
+      try { localStorage.setItem(`kindmeet_pref_${el.dataset.pref}`, el.checked ? '1' : '0'); } catch {}
+    }
+  });
   document.body.classList.add('page-ready');
   initShell(page === 'admin');
   refreshHeader();
