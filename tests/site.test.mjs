@@ -160,3 +160,18 @@ test('country and appearance settings persist as local-only preferences with hon
   assert.match(app, /currency \(demo prices stay in USD\)/i);
   assert.match(read('assets/css/site.css'), /data-theme="dark"/);
 });
+
+test('upgrade layer is shipped on every page and precached', () => {
+  for (const [file] of PAGES) {
+    const html = read(file);
+    assert.match(html, /assets\/css\/upgrade\.css/, `${file} upgrade.css`);
+    assert.match(html, /assets\/js\/upgrade\.js/, `${file} upgrade.js`);
+  }
+  const sw = read('sw.js');
+  assert.match(sw, /assets\/css\/upgrade\.css/);
+  assert.match(sw, /assets\/js\/upgrade\.js/);
+  const upgrade = read('assets/js/upgrade.js');
+  assert.match(upgrade, /Quick exit/, 'quick-exit safety control present');
+  assert.match(upgrade, /kindmeet_browse_tools/, 'browse power tools persist locally');
+  assert.ok(!/fetch\(/.test(upgrade), 'upgrade layer sends no data anywhere');
+});

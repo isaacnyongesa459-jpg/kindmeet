@@ -5,6 +5,7 @@ import helmet from 'helmet';
 import morgan from 'morgan';
 import rateLimit from 'express-rate-limit';
 import { createServer } from 'node:http';
+import { randomUUID } from 'node:crypto';
 import { Server } from 'socket.io';
 import jwt from 'jsonwebtoken';
 import { env } from './config/env.js';
@@ -20,12 +21,23 @@ const server = createServer(app);
 const allowedOrigins = env.FRONTEND_ORIGIN.split(',').map((origin) => origin.trim());
 
 app.set('trust proxy', 1);
+app.disable('x-powered-by');
+// Correlate logs and client bug reports without exposing internals.
+app.use((req, res, next) => {
+  const requestId = req.get('x-request-id') || randomUUID();
+  req.requestId = requestId;
+  res.set('X-Request-Id', requestId);
+  next();
+});
 app.use(helmet());
 app.use(cors({ origin: allowedOrigins, credentials: true }));
 app.use(express.json({ limit: '1mb' }));
 app.use(cookieParser());
 app.use(morgan(env.NODE_ENV === 'production' ? 'combined' : 'dev'));
 app.use('/api/auth', rateLimit({ windowMs: 15 * 60 * 1000, limit: 30, standardHeaders: 'draft-7', legacyHeaders: false }));
+
+// Liveness: process is up (no database dependency) — use for platform probes.
+app.get('/api/health/live', (req, res) => res.json({ ok: true, service: 'kindmeet-api', status: 'live' }));
 
 app.get('/api/health', async (req, res) => {
   try {

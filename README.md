@@ -113,3 +113,16 @@ Render should use `backend` as the root directory, `npm install` as the build co
 ## Production blockers still required
 
 Before calling KindMeet production-ready, configure and test: email and phone verification; private object storage and media scanning; provider-hosted KYC such as Sumsub; a merchant-eligible international payment provider with signed idempotent webhooks, refunds, and entitlement checks; transactional email/SMS/push; managed WebRTC calling; moderation queues and admin MFA/RBAC; data export/retention/deletion; bot/risk controls; observability; backups and restore drills; and country-by-country legal, payment, KYC, tax, and age-policy review. See [`docs/DEPLOYMENT.md`](docs/DEPLOYMENT.md) and [`docs/API.md`](docs/API.md).
+
+## Advanced upgrade layer (2026)
+
+`assets/css/upgrade.css` + `assets/js/upgrade.js` add a progressive-enhancement
+layer on every page: Ctrl/Cmd+K command-palette search across pages, demo
+profiles, events and stores; browse power tools (sort by verified/online/age,
+verified-only and online-only toggles, persisted locally); a Discover progress
+bar; profile sharing; reveal motion with reduced-motion support; and an
+always-visible **Quick exit** safety button. The homepage gains Safety-first
+and interest-entry sections. The API gains `X-Request-Id` correlation, a
+database-independent `/api/health/live` liveness probe, and disables
+`x-powered-by`. No new dependencies, and the upgrade layer makes no network
+requests of its own.

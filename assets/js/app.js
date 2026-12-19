@@ -165,6 +165,21 @@ function home() {
     <ol class="steps">${howItWorksSteps.map((s) => `<li><span class="step-no">${s.step}</span><h3>${s.title}</h3><p class="muted">${s.text}</p></li>`).join('')}</ol>
   </section>
 
+
+  <section class="section">
+    <div class="section-head"><div><div class="eyebrow">Safety first</div><h2>Date with confidence</h2><p class="muted">Kindness is the product. These commitments shape every KindMeet feature — and a Quick exit button is always on screen.</p></div><a class="btn btn-outline" href="safety.html">Visit the Safety Centre ${icon('arrow', 16)}</a></div>
+    <div class="km-safety">
+      <article>${icon('shield', 24)}<h3>Verification, honestly labelled</h3><p>Badges only appear where checks support them, and demo profiles are always marked as demo.</p><a href="verification.html">How verification works →</a></article>
+      <article>${icon('lock', 24)}<h3>Privacy by default</h3><p>Browse as a guest, control your visibility, and share personal details only when you choose to.</p><a href="privacy.html">Read our privacy policy →</a></article>
+      <article>${icon('calendar', 24)}<h3>Meet in the real world, safely</h3><p>First dates belong in public places — partner venues and group events make that easy.</p><a href="events.html">Explore events →</a></article>
+    </div>
+  </section>
+
+  <section class="section">
+    <div class="section-head"><div><div class="eyebrow">Start with an interest</div><h2>What are you into?</h2><p class="muted">Jump straight into demo profiles who share your interests.</p></div></div>
+    <div class="km-intentions">${ALL_INTERESTS.slice(0, 12).map((i) => `<a href="browse.html?interest=${encodeURIComponent(i)}">${escapeHtml(i)}</a>`).join('')}</div>
+  </section>
+
   <section class="cta-band">
     <div><h2>Ready when you are.</h2><p>Keep browsing as a guest, or create a free profile and start connecting.</p></div>
     <div class="cta-actions"><a class="btn btn-light" href="register.html">Create free profile</a><a class="btn btn-ghost-light" href="login.html">Log in</a></div>
