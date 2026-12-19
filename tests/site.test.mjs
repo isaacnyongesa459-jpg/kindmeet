@@ -175,3 +175,37 @@ test('upgrade layer is shipped on every page and precached', () => {
   assert.match(upgrade, /kindmeet_browse_tools/, 'browse power tools persist locally');
   assert.ok(!/fetch\(/.test(upgrade), 'upgrade layer sends no data anywhere');
 });
+
+test('premium redesign layer is shipped on every page and precached', () => {
+  for (const [file] of PAGES) {
+    const html = read(file);
+    assert.match(html, /assets\/css\/redesign\.css/, `${file} redesign.css`);
+    assert.match(html, /assets\/js\/redesign\.js/, `${file} redesign.js`);
+    assert.ok(
+      html.indexOf('assets/css/redesign.css') > html.indexOf('assets/css/upgrade.css'),
+      `${file} redesign.css loads last so it defines the final identity`
+    );
+    assert.match(html, /name="theme-color" content="#f5f4fa"/, `${file} theme-color matches redesign`);
+  }
+  const admin = read('admin/index.html');
+  assert.match(admin, /\.\.\/assets\/css\/redesign\.css/, 'admin redesign.css');
+  assert.match(admin, /\.\.\/assets\/js\/redesign\.js/, 'admin redesign.js');
+  const sw = read('sw.js');
+  assert.match(sw, /kindmeet-v7/, 'service worker cache bumped for redesign');
+  assert.match(sw, /assets\/css\/redesign\.css/, 'redesign.css precached');
+  assert.match(sw, /assets\/js\/redesign\.js/, 'redesign.js precached');
+  const manifest = JSON.parse(read('manifest.webmanifest'));
+  assert.equal(manifest.theme_color, '#2a1b6b', 'manifest theme matches redesign');
+  assert.equal(manifest.background_color, '#f5f4fa', 'manifest background matches redesign');
+  const redesign = read('assets/js/redesign.js');
+  assert.ok(!/fetch\(/.test(redesign), 'redesign layer sends no data anywhere');
+  assert.match(redesign, /aria-invalid/, 'accessible validation states present');
+  const css = read('assets/css/redesign.css');
+  assert.match(css, /--km-iris: #5a3df0/, 'iris identity token present');
+  assert.match(css, /prefers-reduced-motion/, 'reduced-motion support present');
+  assert.match(css, /data-theme="dark"/, 'dark theme support present');
+  // Demo honesty survives the redesign: badge on cards, labelled hero.
+  const app = read('assets/js/app.js');
+  assert.match(app, /badge-demo">Demo</, 'demo badge on profile cards');
+  assert.match(app, /Demo preview/, 'hero labels the demo preview');
+});

@@ -126,3 +126,25 @@ and interest-entry sections. The API gains `X-Request-Id` correlation, a
 database-independent `/api/health/live` liveness probe, and disables
 `x-powered-by`. No new dependencies, and the upgrade layer makes no network
 requests of its own.
+
+## Premium redesign (2026)
+
+`assets/css/redesign.css` + `assets/js/redesign.js` implement a complete
+visual redesign with a fresh identity — **Iris & Rose on porcelain lavender**
+(deep iris `#2a1b6b`, iris `#5a3df0`, rose `#d92b5c`, teal for trust cues) —
+replacing the former cream/coral/plum palette across all 25 pages. It is a
+design system layered last via `scripts/generate-pages.mjs`: floating glass
+navigation, aurora-gradient hero with floating demo-labelled profile cards,
+gradient buttons, premium profile/deck/dashboard/plan cards, restyled forms
+with focus rings, validation states and password visibility toggles, glass
+modals/toasts/command palette, skeleton shimmer, empty states, page
+transitions, card tilt micro-interactions, dark-theme support, and
+reduced-motion support. Manifest and meta theme colours match the new
+identity, and the service worker cache is `kindmeet-v7`.
+
+This is a visual/UX redesign only: all existing functionality, backend
+integrations, authentication and application logic are preserved, demo
+content remains clearly labelled (including a Demo badge on every profile
+card), and payments/KYC/calls remain **not production-ready** as listed
+above. No new dependencies or external fonts were added, and the redesign
+layer makes no network requests of its own.

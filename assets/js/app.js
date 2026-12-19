@@ -92,7 +92,7 @@ function profileCard(profile, { compact = false } = {}) {
   return `<article class="card profile-card" data-profile-id="${profile.id}">
     <a class="profile-image${photo ? '' : ' no-photo'}" href="profile.html?id=${encodeURIComponent(profile.id)}" style="${style}" aria-label="View profile of ${name}">
       ${photo ? '' : `<span class="photo-fallback">${icon('user', 40)}</span>`}
-      <span class="photo-badges">${p.online ? '<span class="dot-online">Online</span>' : ''}${p.verified ? `<span class="badge-verified">${icon('shield', 12)} Verified</span>` : ''}</span>
+      <span class="photo-badges"><span class="badge-demo">Demo</span>${p.online ? '<span class="dot-online">Online</span>' : ''}${p.verified ? `<span class="badge-verified">${icon('shield', 12)} Verified</span>` : ''}</span>
       <div class="profile-info"><h3>${name}</h3><span>${icon('map', 13)} ${escapeHtml([p.city, p.country].filter(Boolean).join(', ') || 'Location hidden')}</span></div>
     </a>
     <button class="fav-btn${fav ? ' on' : ''}" type="button" data-action="favourite" data-id="${profile.id}" aria-pressed="${fav}" aria-label="Save to favourites">${icon('bookmark', 18)}</button>
@@ -117,23 +117,30 @@ const artBlock = (art, label = '') => `<div class="art ${art}" role="img" aria-l
 
 function home() {
   const featured = demoProfiles.slice(0, 6).map((p) => profileCard(p, { compact: true })).join('');
+  const floater = demoProfiles[2]?.profile;
   return layout(`<main class="page" id="main">
   <section class="hero">
     <div class="hero-copy">
-      <div class="eyebrow">A softer way to date</div>
+      <div class="eyebrow">A softer way to date · Demo preview</div>
       <h1>Find your<br><em>kind</em> of love.</h1>
-      <p>KindMeet is a thoughtful space for adults who want more than a swipe. Browse real profiles, share what you are looking for, and meet people through real, secure services.</p>
+      <p>KindMeet is a thoughtful space for adults who want more than a swipe. Explore sample profiles, share what you are looking for, and see how meeting with intention could feel — free, as a guest.</p>
       <div class="hero-actions">
         <a class="btn btn-primary btn-lg" href="browse.html">Browse profiles — free ${icon('arrow', 18)}</a>
         <a class="btn btn-outline btn-lg" href="how-it-works.html">How it works</a>
       </div>
       <div class="hero-note">${icon('info', 14)} Explore everything without an account. Sign in only when you want to connect.</div>
+      <div class="hero-trust" aria-label="KindMeet commitments">
+        <span>${icon('shield', 15)} Honestly labelled demo</span>
+        <span>${icon('lock', 15)} Privacy by default</span>
+        <span>${icon('heart', 15)} Real intentions first</span>
+      </div>
     </div>
-    <div class="hero-art">
-      <div class="spark one">✦</div>
-      <div class="spark two">♡</div>
+    <div class="hero-art" aria-hidden="false">
+      <div class="spark one" aria-hidden="true">✦</div>
+      <div class="spark two" aria-hidden="true">♡</div>
       <div class="portrait main"><img src="assets/images/hero.webp" alt="A couple laughing together at a rooftop café at sunset" width="900" height="1125" fetchpriority="high"></div>
-      <div class="portrait small"><img src="assets/images/profiles/p1.webp" alt="Smiling woman in a yellow sweater" width="900" height="1200" loading="lazy"></div>
+      <div class="portrait small"><img src="assets/images/profiles/p1.webp" alt="Smiling woman in a yellow sweater (demo photo)" width="900" height="1200" loading="lazy"></div>
+      ${floater ? `<div class="km-float-card"><img src="${floater.photo}" alt="" width="46" height="46" loading="lazy"><span><b>${escapeHtml(floater.displayName)}</b><small>${escapeHtml(floater.city)}, ${escapeHtml(floater.country)}</small></span><span class="badge-demo">Demo</span></div>` : ''}
       <div class="match-pop">${icon('heart', 16)}<span><b>Amara</b> and <b>David</b> matched (demo)</span></div>
     </div>
   </section>
@@ -457,7 +464,7 @@ function settingsPage() {
       <div class="settings-grid">
         <label class="field" id="country-region"><span>Country &amp; region</span><select class="select" id="region-select"><option value="">Choose a region</option><option value="KE">Kenya</option><option value="NG">Nigeria</option><option value="ZA">South Africa</option><option value="FR">France</option><option value="CA">Canada</option><option value="IN">India</option><option value="TZ">Tanzania</option><option value="GB">United Kingdom</option><option value="US">United States</option></select></label>
         <label class="field" id="currency"><span>Preferred currency (demo prices stay in USD)</span><select class="select" id="currency-select"><option value="USD">USD — US Dollar</option><option value="KES">KES — Kenyan Shilling</option><option value="NGN">NGN — Nigerian Naira</option><option value="ZAR">ZAR — South African Rand</option><option value="EUR">EUR — Euro</option><option value="CAD">CAD — Canadian Dollar</option><option value="INR">INR — Indian Rupee</option><option value="TZS">TZS — Tanzanian Shilling</option><option value="GBP">GBP — British Pound</option></select></label>
-        <label class="field" id="appearance"><span>Appearance</span><select class="select" id="theme-select"><option value="light">Light — KindMeet cream</option><option value="dark">Dark</option></select></label>
+        <label class="field" id="appearance"><span>Appearance</span><select class="select" id="theme-select"><option value="light">Light — KindMeet iris</option><option value="dark">Dark</option></select></label>
       </div>
       <p class="notice" role="status" id="settings-save-status">Preferences are stored on this device only.</p>
     </section>
@@ -695,9 +702,9 @@ function auth(type) {
       <h1>${register ? 'Make room for<br>something real.' : 'Good to see<br>you again.'}</h1>
       <p class="muted">${register ? 'Create a free account. Adults 18+ only. Your credentials are stored securely by the KindMeet backend.' : 'Sign in to like, message, save favourites and manage your plan.'}</p>
       <form id="auth-form" novalidate>
-        <label class="form-label">Email address</label><input class="input" name="email" type="email" autocomplete="email" required>
-        <label class="form-label">Password</label><input class="input" name="password" type="password" minlength="12" autocomplete="${register ? 'new-password' : 'current-password'}" required>${register ? '<span class="field-hint">At least 12 characters.</span>' : ''}
-        ${register ? '<label class="form-label">Display name</label><input class="input" name="displayName" minlength="2" maxlength="80" required><label class="form-label">Date of birth</label><input class="input" name="birthDate" type="date" required><label class="form-label">Country</label><input class="input" name="country" required><label class="form-label">City</label><input class="input" name="city" required><label class="consent"><input type="checkbox" name="consentToTerms" required> I am 18 or older and agree to the <a href="terms.html">terms</a> and <a href="privacy.html">privacy policy</a>.</label>' : ''}
+        <label class="form-label" for="auth-email">Email address</label><input class="input" id="auth-email" name="email" type="email" autocomplete="email" placeholder="you@example.com" required>
+        <label class="form-label" for="auth-password">Password</label><input class="input" id="auth-password" name="password" type="password" minlength="12" autocomplete="${register ? 'new-password' : 'current-password'}" placeholder="Your password" required>${register ? '<span class="field-hint">At least 12 characters.</span>' : ''}
+        ${register ? '<label class="form-label" for="auth-name">Display name</label><input class="input" id="auth-name" name="displayName" autocomplete="name" placeholder="How you would like to be known" minlength="2" maxlength="80" required><label class="form-label" for="auth-dob">Date of birth</label><input class="input" id="auth-dob" name="birthDate" type="date" autocomplete="bday" required><label class="form-label" for="auth-country">Country</label><input class="input" id="auth-country" name="country" autocomplete="country-name" placeholder="Kenya" required><label class="form-label" for="auth-city">City</label><input class="input" id="auth-city" name="city" autocomplete="address-level2" placeholder="Nairobi" required><label class="consent"><input type="checkbox" name="consentToTerms" required> I am 18 or older and agree to the <a href="terms.html">terms</a> and <a href="privacy.html">privacy policy</a>.</label>' : ''}
         <input type="hidden" name="next" value="${escapeHtml(next)}">
         <button class="btn btn-primary full btn-lg" type="submit" data-label="${register ? 'Create my profile →' : 'Sign in →'}">${register ? 'Create my profile →' : 'Sign in →'}</button>
         <button class="btn btn-outline full" type="button" id="demo-login">${icon('sparkles', 16)} Continue in demo mode</button>
