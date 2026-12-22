@@ -8,16 +8,24 @@ After the backend is live, set the public Render URL in `assets/js/config.js`. T
 
 ## Backend on Render
 
-Create a Render Web Service with `backend` as the root directory. Use `npm install` as the build command and `npm start` as the start command. Use `npx prisma migrate deploy` as the pre-deploy command. Attach a managed PostgreSQL database and set `DATABASE_URL` to the private connection string.
+The repository root contains a `render.yaml` Blueprint for the `kindmeet-api` web service (`rootDir: backend`, build `npm install && npx prisma generate`, start `npm start`, health check `/api/health/live`). The service will not boot — and every URL will time out — until the environment variables below are set, because the API validates them at startup and exits with a message naming the missing variables.
 
-Required runtime values are documented in `backend/.env.example`:
+Exact steps:
 
-- `DATABASE_URL`
-- `JWT_ACCESS_SECRET` and `JWT_REFRESH_SECRET` — distinct random values of at least 32 characters
-- `FRONTEND_ORIGIN` — the origin only, for example `https://isaacnyongesa459-jpg.github.io`
-- Provider values only when their corresponding feature is being enabled
+1. In Render, create a **PostgreSQL** database (New → PostgreSQL), in the same region as the web service. Wait until it is available, then copy its **Internal Database URL**.
+2. Create or open the **kindmeet-api** web service (New → Blueprint → select this repository to use `render.yaml`, or open the existing service). Confirm: Root Directory `backend`, Build Command `npm install && npx prisma generate`, Start Command `npm start`, Health Check Path `/api/health/live`.
+3. Open **kindmeet-api → Environment** and set:
+   - `DATABASE_URL` — the Internal Database URL from step 1
+   - `JWT_ACCESS_SECRET` — a distinct random value of at least 32 characters
+   - `JWT_REFRESH_SECRET` — a different random value of at least 32 characters
+   - `FRONTEND_ORIGIN` — `https://isaacnyongesa459-jpg.github.io`
+   - `NODE_ENV` — `production` (already set by the Blueprint)
+   Never paste these values into GitHub, frontend files, or chat.
+4. Run database migrations once before first use: open **kindmeet-api → Shell** (or set a pre-deploy command) and run `npx prisma migrate deploy` from the `backend` root directory. The initial migration is checked in at `backend/prisma/migrations/20261214011500_initial/migration.sql`.
+5. Press **Manual Deploy → Deploy latest commit** and watch the logs. A healthy boot logs `KindMeet API listening on <PORT>`. If it instead lists missing environment variable names, fix those names in step 3 and redeploy.
+6. Verify: `https://kindmeet-api.onrender.com/api/health/live` returns `{"ok":true,...}` and `https://kindmeet-api.onrender.com/api/health` returns `"database":"connected"`. Note the free tier sleeps, so the first request after idle can take ~30–60 seconds.
 
-The initial migration is checked in at `backend/prisma/migrations/20261214011500_initial/migration.sql`. Run migrations against staging first, then production, and verify a backup/restore path before enabling public registration.
+Required runtime values are also documented in `backend/.env.example`. Provider values are only needed when their corresponding feature is being enabled. Run migrations against staging first, then production, and verify a backup/restore path before enabling public registration.
 
 ## Security and provider gates
 

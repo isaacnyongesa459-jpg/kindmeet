@@ -11,7 +11,7 @@ const schema = z.object({
   COOKIE_DOMAIN: z.string().optional(),
 });
 
-export const env = schema.parse({
+const result = schema.safeParse({
   NODE_ENV: process.env.NODE_ENV,
   PORT: process.env.PORT,
   DATABASE_URL: process.env.DATABASE_URL,
@@ -20,3 +20,18 @@ export const env = schema.parse({
   FRONTEND_ORIGIN: process.env.FRONTEND_ORIGIN,
   COOKIE_DOMAIN: process.env.COOKIE_DOMAIN,
 });
+
+if (!result.success) {
+  const problems = [...new Set(result.error.issues.map((issue) => issue.path.join('.') || 'environment'))];
+  console.error(
+    [
+      'KindMeet API cannot start: missing or invalid environment variables:',
+      ...problems.map((name) => `  - ${name}`),
+      'Set them in Render → kindmeet-api → Environment (see docs/DEPLOYMENT.md).',
+      'DATABASE_URL comes from your Render PostgreSQL database; JWT secrets must each be at least 32 characters; FRONTEND_ORIGIN must be a valid URL such as https://isaacnyongesa459-jpg.github.io',
+    ].join('\n'),
+  );
+  process.exit(1);
+}
+
+export const env = result.data;
