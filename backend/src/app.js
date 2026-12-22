@@ -76,7 +76,7 @@ io.on('connection', (socket) => {
 app.use(notFound);
 app.use(errorHandler);
 
-const serverInstance = server.listen(env.PORT, () => console.log(`KindMeet API listening on ${env.PORT}`));
+const serverInstance = server.listen(env.PORT, '0.0.0.0', () => console.log(`KindMeet API listening on 0.0.0.0:${env.PORT}`));
 async function shutdown(signal) { console.log(`${signal} received; shutting down`); serverInstance.close(async () => { await disconnectDatabase(); process.exit(0); }); }
 process.on('SIGTERM', () => shutdown('SIGTERM'));
 process.on('SIGINT', () => shutdown('SIGINT'));

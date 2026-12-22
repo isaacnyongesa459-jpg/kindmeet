@@ -18,11 +18,11 @@ Exact steps:
    - `DATABASE_URL` — the Internal Database URL from step 1
    - `JWT_ACCESS_SECRET` — a distinct random value of at least 32 characters
    - `JWT_REFRESH_SECRET` — a different random value of at least 32 characters
-   - `FRONTEND_ORIGIN` — `https://isaacnyongesa459-jpg.github.io`
+   - `FRONTEND_ORIGIN` — optional; defaults to `https://isaacnyongesa459-jpg.github.io` (comma-separated list allowed)
    - `NODE_ENV` — `production` (already set by the Blueprint)
    Never paste these values into GitHub, frontend files, or chat.
-4. Run database migrations once before first use: open **kindmeet-api → Shell** (or set a pre-deploy command) and run `npx prisma migrate deploy` from the `backend` root directory. The initial migration is checked in at `backend/prisma/migrations/20261214011500_initial/migration.sql`.
-5. Press **Manual Deploy → Deploy latest commit** and watch the logs. A healthy boot logs `KindMeet API listening on <PORT>`. If it instead lists missing environment variable names, fix those names in step 3 and redeploy.
+4. No Pre-Deploy Command is needed (unavailable on Render Free): `npm start` runs `backend/scripts/start.mjs`, which validates the environment, runs `prisma migrate deploy` (idempotent — applied migrations are skipped), and only then starts the server. If migrations fail it exits safely without accepting requests. Keep the existing **kindmeet-api** service; do not delete or recreate it.
+5. Press **Manual Deploy → Deploy latest commit** and watch the logs. A healthy boot logs `Database migrations are up to date.` then `KindMeet API listening on 0.0.0.0:<PORT>`. If it instead lists missing environment variable names, fix those names in step 3 and redeploy. Local development only: `SKIP_MIGRATIONS=1 npm start` skips migrations; never set it on Render.
 6. Verify: `https://kindmeet-api.onrender.com/api/health/live` returns `{"ok":true,...}` and `https://kindmeet-api.onrender.com/api/health` returns `"database":"connected"`. Note the free tier sleeps, so the first request after idle can take ~30–60 seconds.
 
 Required runtime values are also documented in `backend/.env.example`. Provider values are only needed when their corresponding feature is being enabled. Run migrations against staging first, then production, and verify a backup/restore path before enabling public registration.
