@@ -21,7 +21,8 @@ Visitors can explore the whole public site without an account. Nothing redirects
 
 | Area | Pages |
 | --- | --- |
-| Main navigation | Home (`index.html`), Discover, Browse Profiles, Matches (demo preview), Events |
+| Main navigation | Home (`index.html`), Discover, Party & Games (demo, `games.html`), Browse Profiles, Matches (demo preview), Events |
+| Mobile bottom navigation | Home, Discover, Games, Messages, Profile |
 | "More" menu | How It Works, Membership Plans, Premium Features, Local Stores, About Us, Contact Us, FAQ, Privacy Policy, Terms and Conditions |
 | Auth | Login, Sign Up |
 | Members only (sign-in gate) | Dashboard, Likes, Messages, Settings, profile editing |
@@ -148,3 +149,14 @@ content remains clearly labelled (including a Demo badge on every profile
 card), and payments/KYC/calls remain **not production-ready** as listed
 above. No new dependencies or external fonts were added, and the redesign
 layer makes no network requests of its own.
+
+## Party Rooms & Multiplayer Games (demo)
+
+`games.html` adds demo party rooms and playable games (Ludo, chess, trivia,
+memory cards, word scramble, number challenge) integrated with the existing
+demo wallet, profiles, matches and messaging. Rooms, voice controls,
+participants, gifts and rewards are simulated in the browser
+(`localStorage`); no audio is transmitted and no real money moves. See
+[docs/PARTY_GAMES.md](docs/PARTY_GAMES.md) for the production architecture
+(Supabase realtime, ZEGOCLOUD voice, Cloudinary media, server-side reward
+verification) and the environment variables it requires.

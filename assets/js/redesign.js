@@ -1,6 +1,6 @@
 /* KindMeet — premium redesign behaviours.
  * Progressive enhancement only: password visibility toggles, accessible
- * validation states, subtle card tilt, and theme-colour sync.
+ * validation states and theme-colour sync.
  * No network requests, no data collection, no auth/logic changes. */
 (() => {
   "use strict";
@@ -14,7 +14,7 @@
     if (!themeMeta) return;
     themeMeta.setAttribute(
       "content",
-      document.documentElement.dataset.theme === "dark" ? "#100e1c" : "#f5f4fa"
+      document.documentElement.dataset.theme === "dark" ? "#121214" : "#fafafa"
     );
   };
   syncThemeColor();
@@ -68,38 +68,9 @@
     });
   }
 
-  /* Subtle 3D tilt on cards for fine pointers; disabled for reduced motion. */
-  function mountTilt() {
-    if (reduceMotion || !finePointer) return;
-    document
-      .querySelectorAll(".profile-card:not([data-km-tilt]), .explore-tile:not([data-km-tilt])")
-      .forEach((card) => {
-        card.dataset.kmTilt = "1";
-        let frame = 0;
-        card.addEventListener("pointermove", (event) => {
-          cancelAnimationFrame(frame);
-          frame = requestAnimationFrame(() => {
-            const rect = card.getBoundingClientRect();
-            const x = (event.clientX - rect.left) / rect.width - 0.5;
-            const y = (event.clientY - rect.top) / rect.height - 0.5;
-            card.style.setProperty("--km-ry", `${(x * 5).toFixed(2)}deg`);
-            card.style.setProperty("--km-rx", `${(-y * 5).toFixed(2)}deg`);
-            card.classList.add("km-tilt");
-          });
-        });
-        card.addEventListener("pointerleave", () => {
-          cancelAnimationFrame(frame);
-          card.classList.remove("km-tilt");
-          card.style.removeProperty("--km-rx");
-          card.style.removeProperty("--km-ry");
-        });
-      });
-  }
-
   function enhance() {
     mountPasswordToggles();
     mountValidationStates();
-    mountTilt();
   }
   enhance();
   let queued = false;

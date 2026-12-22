@@ -12,6 +12,7 @@
 const NAV_PRIMARY = [
   { page: 'home', href: 'index.html', label: 'Home' },
   { page: 'discover', href: 'discover.html', label: 'Discover' },
+  { page: 'games', href: 'games.html', label: 'Games', badge: 'Demo' },
   { page: 'browse', href: 'browse.html', label: 'Browse Profiles' },
   { page: 'matches', href: 'matches.html', label: 'Matches', badge: 'Demo' },
   { page: 'events', href: 'events.html', label: 'Events' },
@@ -21,6 +22,10 @@ const NAV_MORE = [
   { page: 'how', href: 'how-it-works.html', label: 'How It Works' },
   { page: 'membership', href: 'membership.html', label: 'Membership Plans' },
   { page: 'premium', href: 'premium.html', label: 'Premium Features' },
+  { page: 'wallet', href: 'wallet.html', label: 'Wallet', badge: 'Demo' },
+  { page: 'notifications', href: 'notifications.html', label: 'Notifications' },
+  { page: 'security', href: 'security.html', label: 'Security' },
+  { page: 'help', href: 'help.html', label: 'Help' },
   { page: 'stores', href: 'stores.html', label: 'Local Stores' },
   { page: 'about', href: 'about.html', label: 'About Us' },
   { page: 'contact', href: 'contact.html', label: 'Contact Us' },
@@ -37,6 +42,7 @@ const NAV_SECTIONS = [
     ['Recently Active','browse.html?feature=recently-active','clock','Demo'], ['Who Viewed My Profile','likes.html?feature=profile-views','eyeoff','Preview'],
   ]},
   { title: 'Connect & Communicate', items: [
+    ['Party & Games','games.html','dice','Demo'],
     ['Messages','messages.html','message'], ['Voice Calls','messages.html?feature=voice-calls','phone','Not connected'],
     ['Video Calls','messages.html?feature=video-calls','video','Not connected'], ['Message Requests','messages.html?feature=message-requests','mail','Preview'],
     ['Conversations','messages.html','message'],
@@ -49,20 +55,23 @@ const NAV_SECTIONS = [
   { title: 'Premium Experience', items: [
     ['KindMeet Premium','premium.html','crown'], ['Membership Plans','membership.html','crown'], ['Boost My Profile','premium.html?feature=boost','zap','Demo'],
     ['Super Likes','discover.html?feature=super-likes','star','Demo'], ['See Who Likes Me','likes.html','heart'], ['Advanced Filters','browse.html?feature=advanced-filters','sliders','Preview'],
-    ['Premium Benefits','premium.html','sparkles'],
+    ['Premium Benefits','premium.html','sparkles'], ['Demo Wallet','wallet.html','wallet','Demo'],
+    ['Earnings','earnings.html','coins','Demo'], ['Referrals','referrals.html','gift','Demo'],
   ]},
   { title: 'KindMeet Marketplace', items: [
     ['Local Stores','stores.html','coffee','Demo'], ['Featured Businesses','stores.html?feature=featured-businesses','star','Demo'],
     ['Special Offers','stores.html?feature=special-offers','gift','Demo'], ['Dating Gifts','stores.html?feature=dating-gifts','gift','Preview'],
   ]},
   { title: 'Safety & Trust', items: [
-    ['Verified Profiles','verification.html','shield','Preview'], ['Safety Centre','safety.html','shield'], ['Report a User','safety.html?feature=report-user','info','Not connected'],
-    ['Blocked Users','safety.html?feature=blocked-users','lock','Not connected'], ['Privacy Centre','privacy.html','eyeoff'], ['Dating Safety Tips','safety.html','info'],
+    ['Verified Profiles','verification.html','shield','Preview'], ['Safety Centre','safety.html','shield'], ['Security Centre','security.html','lock'],
+    ['Report a User','security.html#report','info','Demo'], ['Blocked Users','security.html#blocked','lock','Demo'],
+    ['Privacy Centre','privacy.html','eyeoff'], ['Dating Safety Tips','safety.html','info'],
   ]},
   { title: 'Account', items: [
     ['My Dashboard','dashboard.html','user'], ['My Profile','profile.html','user'], ['Edit Profile','settings.html','settings'],
     ['Profile Verification','verification.html','shield','Preview'], ['My Photos & Videos','profile.html?feature=media','user','Not connected'],
-    ['Subscription Management','membership.html','crown','Demo'], ['Settings','settings.html','settings'],
+    ['Subscription Management','membership.html','crown','Demo'], ['Notifications','notifications.html','bell'],
+    ['Demo Wallet','wallet.html','wallet','Demo'], ['Settings','settings.html','settings'],
   ]},
   { title: 'Preferences', items: [
     ['Language','settings.html#language-select','globe'], ['Country & Region','settings.html#country-region','map','Preview'], ['Currency','settings.html#currency','gift','Preview'],
@@ -70,7 +79,7 @@ const NAV_SECTIONS = [
   ]},
   { title: 'Support', items: [
     ['How It Works','how-it-works.html','info'], ['About KindMeet','about.html','heart'], ['Contact Us','contact.html','mail'],
-    ['Help Centre','faq.html','info'], ['FAQ','faq.html','info'], ['Privacy Policy','privacy.html','lock'], ['Terms & Conditions','terms.html','info'],
+    ['Help Centre','help.html','info'], ['FAQ','faq.html','info'], ['Security','security.html','shield'], ['Privacy Policy','privacy.html','lock'], ['Terms & Conditions','terms.html','info'],
   ]},
 ];
 
@@ -79,6 +88,7 @@ const NAV_FOOTER_GROUPS = [
     title: 'Explore',
     links: [
       { href: 'discover.html', label: 'Discover' },
+      { href: 'games.html', label: 'Party & Games (demo)' },
       { href: 'browse.html', label: 'Browse Profiles' },
       { href: 'matches.html', label: 'Matches preview' },
       { href: 'events.html', label: 'Events' },
@@ -91,6 +101,7 @@ const NAV_FOOTER_GROUPS = [
       { href: 'about.html', label: 'About Us' },
       { href: 'how-it-works.html', label: 'How It Works' },
       { href: 'contact.html', label: 'Contact Us' },
+      { href: 'help.html', label: 'Help Centre' },
       { href: 'faq.html', label: 'FAQ' },
       { href: 'community.html', label: 'Communities' },
     ],
@@ -100,7 +111,10 @@ const NAV_FOOTER_GROUPS = [
     links: [
       { href: 'membership.html', label: 'Membership Plans' },
       { href: 'premium.html', label: 'Premium Features' },
+      { href: 'wallet.html', label: 'Demo Wallet' },
+      { href: 'notifications.html', label: 'Notifications' },
       { href: 'safety.html', label: 'Safety Centre' },
+      { href: 'security.html', label: 'Security Centre' },
       { href: 'verification.html', label: 'Verification' },
       { href: 'login.html', label: 'Log in' },
     ],
@@ -140,7 +154,31 @@ const PAGE_TITLES = {
   safety: 'Safety Centre',
   verification: 'Verification',
   community: 'Communities',
+  wallet: 'Wallet',
+  earnings: 'Earnings',
+  referrals: 'Referrals',
+  notifications: 'Notifications',
+  security: 'Security Centre',
+  help: 'Help Centre',
+  games: 'Party & Games',
 };
+
+/* Mobile bottom navigation: Home, Discover, Games, Messages, Profile. */
+const NAV_BOTTOM = [
+  { page: 'home', href: 'index.html', label: 'Home', glyph: 'heart' },
+  { page: 'discover', href: 'discover.html', label: 'Discover', glyph: 'sparkles' },
+  { page: 'games', href: 'games.html', label: 'Games', glyph: 'dice' },
+  { page: 'messages', href: 'messages.html', label: 'Messages', glyph: 'message' },
+  { page: 'profile', href: 'profile.html', label: 'Profile', glyph: 'user' },
+];
+const BOTTOM_ACTIVE = { dashboard: 'profile', settings: 'profile', matches: 'messages', likes: 'discover', browse: 'discover' };
+
+function bottomNavMarkup(active) {
+  const current = BOTTOM_ACTIVE[active] || active;
+  return `<nav class="km-bottom-nav" aria-label="Primary">
+    ${NAV_BOTTOM.map((item) => `<a href="${item.href}"${item.page === current ? ' class="active" aria-current="page"' : ''}>${icon(item.glyph, 21)}<span>${item.label}</span></a>`).join('')}
+  </nav>`;
+}
 
 /* ------------------------------------------------------------------ */
 /* Inline icons (stroke SVG, lucide-style)                              */
@@ -187,6 +225,10 @@ const ICON_PATHS = {
   coffee: '<path d="M17 8h1a4 4 0 1 1 0 8h-1M3 8h14v9a4 4 0 0 1-4 4H7a4 4 0 0 1-4-4ZM6 2v2M10 2v2M14 2v2"/>',
   crown: '<path d="m2 6 4 4 6-6 6 6 4-4v12H2Z"/>',
   refresh: '<path d="M3 12a9 9 0 0 1 15-6.7L21 8M21 3v5h-5M21 12a9 9 0 0 1-15 6.7L3 16M3 21v-5h5"/>',
+  wallet: '<path d="M21 12V7H5a2 2 0 0 1 0-4h14v4"/><path d="M3 5v14a2 2 0 0 0 2 2h16v-5"/><path d="M18 12a2 2 0 0 0 0 4h4v-4Z"/>',
+  bell: '<path d="M6 8a6 6 0 0 1 12 0c0 7 3 9 3 9H3s3-2 3-9"/><path d="M10.3 21a1.94 1.94 0 0 0 3.4 0"/>',
+  coins: '<circle cx="8" cy="8" r="6"/><path d="M18.09 10.37A6 6 0 1 1 10.34 18"/><path d="M7 6h1v4"/><path d="m16.71 13.88.7.71-2.82 2.82"/>',
+  dice: '<rect x="3" y="3" width="18" height="18" rx="4"/><circle cx="8.5" cy="8.5" r="1.4" fill="currentColor" stroke="none"/><circle cx="15.5" cy="15.5" r="1.4" fill="currentColor" stroke="none"/><circle cx="15.5" cy="8.5" r="1.4" fill="currentColor" stroke="none"/><circle cx="8.5" cy="15.5" r="1.4" fill="currentColor" stroke="none"/>',
 };
 
 function icon(name, size = 18, cls = '') {
@@ -446,7 +488,7 @@ function footerMarkup() {
 function layout(content, active = '', admin = false) {
   document.body.dataset.active = active;
   if (admin) return `${headerMarkup(active, true)}<main class="page" id="main">${content}</main>${footerMarkup()}</div>`;
-  return `${headerMarkup(active)}<main class="page" id="main">${content}</main>${footerMarkup()}<div id="gate-root" hidden></div><div id="language-suggestion-root" hidden></div></div>`;
+  return `${headerMarkup(active)}<main class="page" id="main">${content}</main>${footerMarkup()}${bottomNavMarkup(active)}<div id="gate-root" hidden></div><div id="language-suggestion-root" hidden></div></div>`;
 }
 
 /* ------------------------------------------------------------------ */

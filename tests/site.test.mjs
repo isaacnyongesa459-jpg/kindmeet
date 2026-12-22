@@ -13,7 +13,7 @@ import { PAGES } from '../scripts/generate-pages.mjs';
 const root = join(dirname(fileURLToPath(import.meta.url)), '..');
 const read = (file) => readFileSync(join(root, file), 'utf8');
 
-const uiCode = `${read('assets/js/ui.js')}\n;({ NAV_PRIMARY, NAV_MORE, NAV_FOOTER_GROUPS, PAGE_TITLES, NAV_SECTIONS, ICON_PATHS })`;
+const uiCode = `${read('assets/js/ui.js')}\n;({ NAV_PRIMARY, NAV_MORE, NAV_FOOTER_GROUPS, PAGE_TITLES, NAV_SECTIONS, ICON_PATHS, NAV_BOTTOM })`;
 const NAV = vm.runInNewContext(uiCode, { document: {}, window: {} });
 
 const REQUIRED_NAV = [
@@ -185,27 +185,124 @@ test('premium redesign layer is shipped on every page and precached', () => {
       html.indexOf('assets/css/redesign.css') > html.indexOf('assets/css/upgrade.css'),
       `${file} redesign.css loads last so it defines the final identity`
     );
-    assert.match(html, /name="theme-color" content="#f5f4fa"/, `${file} theme-color matches redesign`);
+    assert.match(html, /name="theme-color" content="#fafafa"/, `${file} theme-color matches refined layer`);
+    assert.match(html, /assets\/css\/refined\.css/, `${file} refined.css`);
+    assert.ok(html.indexOf('assets/css/refined.css') > html.indexOf('assets/css/premium.css'), `${file} refined.css loads last`);
   }
   const admin = read('admin/index.html');
   assert.match(admin, /\.\.\/assets\/css\/redesign\.css/, 'admin redesign.css');
   assert.match(admin, /\.\.\/assets\/js\/redesign\.js/, 'admin redesign.js');
   const sw = read('sw.js');
-  assert.match(sw, /kindmeet-v7/, 'service worker cache bumped for redesign');
+  assert.match(sw, /kindmeet-v10/, 'service worker cache bumped for party layer');
+  assert.match(sw, /assets\/css\/refined\.css/, 'refined.css precached');
   assert.match(sw, /assets\/css\/redesign\.css/, 'redesign.css precached');
   assert.match(sw, /assets\/js\/redesign\.js/, 'redesign.js precached');
   const manifest = JSON.parse(read('manifest.webmanifest'));
-  assert.equal(manifest.theme_color, '#2a1b6b', 'manifest theme matches redesign');
-  assert.equal(manifest.background_color, '#f5f4fa', 'manifest background matches redesign');
+  assert.equal(manifest.theme_color, '#18181b', 'manifest theme matches refined layer');
+  assert.equal(manifest.background_color, '#fafafa', 'manifest background matches refined layer');
   const redesign = read('assets/js/redesign.js');
   assert.ok(!/fetch\(/.test(redesign), 'redesign layer sends no data anywhere');
   assert.match(redesign, /aria-invalid/, 'accessible validation states present');
   const css = read('assets/css/redesign.css');
   assert.match(css, /--km-iris: #5a3df0/, 'iris identity token present');
+  const refined = read('assets/css/refined.css');
+  assert.match(refined, /--km-bg: #fafafa/, 'neutral background token');
+  assert.match(refined, /--km-gradient: #9f1239/, 'gradients replaced by flat accent');
+  assert.match(refined, /animation: none !important/, 'decorative animation removed');
+  assert.ok(!/linear-gradient\(120deg/.test(refined), 'no colourful gradient in refined layer');
+  assert.ok(!/mountTilt/.test(redesign), 'card tilt removed');
   assert.match(css, /prefers-reduced-motion/, 'reduced-motion support present');
   assert.match(css, /data-theme="dark"/, 'dark theme support present');
   // Demo honesty survives the redesign: badge on cards, labelled hero.
   const app = read('assets/js/app.js');
   assert.match(app, /badge-demo">Demo</, 'demo badge on profile cards');
   assert.match(app, /Demo preview/, 'hero labels the demo preview');
+});
+
+test('premium demo layer ships wallet/earnings/referrals/notifications/security/help, honestly labelled', () => {
+  for (const [file] of PAGES) {
+    const html = read(file);
+    assert.match(html, /assets\/css\/premium\.css/, `${file} premium.css`);
+    assert.match(html, /assets\/js\/premium\.js/, `${file} premium.js`);
+    assert.ok(html.indexOf('assets/js/premium.js') > html.indexOf('assets/js/app.js'), `${file} premium.js loads after app.js`);
+  }
+  for (const file of ['wallet.html', 'earnings.html', 'referrals.html', 'notifications.html', 'security.html', 'help.html']) {
+    assert.ok(PAGES.some(([f]) => f === file), `${file} generated`);
+    assert.ok(existsSync(join(root, file)), file);
+  }
+  const sw = read('sw.js');
+  assert.match(sw, /assets\/css\/premium\.css/, 'premium.css precached');
+  assert.match(sw, /assets\/js\/premium\.js/, 'premium.js precached');
+  for (const file of ['wallet.html', 'notifications.html', 'security.html', 'help.html']) {
+    assert.match(sw, new RegExp(file.replace('.', '\\.')), `${file} prefetched`);
+  }
+  const premium = read('assets/js/premium.js');
+  assert.ok(!/fetch\(/.test(premium), 'premium layer sends no data anywhere');
+  assert.match(premium, /kindmeet_wallet_v1/, 'demo wallet persists locally');
+  assert.match(premium, /kindmeet_notifications_v1/, 'notifications persist locally');
+  assert.match(premium, /kindmeet_security_v1/, 'security state persists locally');
+  assert.match(premium, /Demo only|DEMO ONLY|demo only/, 'demo labelling present');
+  for (const method of ['M-Pesa', 'Airtel Money', 'Visa', 'Mastercard']) assert.match(premium, new RegExp(method), method);
+  assert.match(premium, /never ask for a phone number, card number, PIN/i, 'no real credential collection');
+  assert.ok(!/name="(card|pin|cvv)"/i.test(premium), 'no card/PIN fields');
+  assert.match(premium, /123456/, 'demo verification code labelled');
+  assert.match(premium, /beforeinstallprompt/, 'install prompt handled');
+  assert.match(premium, /Français/, 'French preview option');
+  assert.match(premium, /العربية/, 'Arabic preview option');
+  assert.match(premium, /km-compat-badge/, 'compatibility badges');
+  assert.match(premium, /km-scam-banner/, 'scam-warning banner in messages');
+  assert.match(premium, /Password strength/, 'password strength meter');
+  assert.match(premium, /MutationObserver/, 'premium pages render after app boot');
+  // Nav exposes the new pages and every nav target exists.
+  const labels = [...NAV.NAV_PRIMARY, ...NAV.NAV_MORE].map((l) => l.label);
+  for (const label of ['Wallet', 'Notifications', 'Security', 'Help']) assert.ok(labels.includes(label), `nav ${label}`);
+  const manifest = JSON.parse(read('manifest.webmanifest'));
+  assert.ok(manifest.shortcuts.some((s) => s.url.includes('wallet.html')), 'wallet shortcut');
+  assert.ok(manifest.shortcuts.some((s) => s.url.includes('notifications.html')), 'notifications shortcut');
+});
+
+test('party rooms and games layer ships, is demo-labelled and reuses the wallet', () => {
+  for (const [file] of PAGES) {
+    const html = read(file);
+    assert.match(html, /assets\/css\/party\.css/, `${file} party.css`);
+    assert.match(html, /assets\/js\/party\.js/, `${file} party.js`);
+    assert.ok(html.indexOf('assets/js/party.js') > html.indexOf('assets/js/premium.js'), `${file} party.js loads after premium.js`);
+  }
+  assert.ok(PAGES.some(([f, k]) => f === 'games.html' && k === 'games'), 'games page generated');
+  assert.ok(existsSync(join(root, 'games.html')), 'games.html exists');
+  // Bottom navigation: Home, Discover, Games, Messages, Profile.
+  assert.equal(NAV.NAV_BOTTOM.map((i) => i.label).join(','), 'Home,Discover,Games,Messages,Profile');
+  for (const item of NAV.NAV_BOTTOM) {
+    assert.ok(existsSync(join(root, item.href)), `${item.label} -> ${item.href}`);
+    assert.ok(NAV.ICON_PATHS[item.glyph], `bottom nav icon ${item.glyph}`);
+  }
+  assert.match(read('assets/js/ui.js'), /km-bottom-nav/, 'bottom nav rendered in shell');
+  assert.ok([...NAV.NAV_PRIMARY].some((l) => l.label === 'Games' && l.href === 'games.html'), 'primary nav Games');
+  const sw = read('sw.js');
+  assert.match(sw, /assets\/css\/party\.css/, 'party.css precached');
+  assert.match(sw, /assets\/js\/party\.js/, 'party.js precached');
+  assert.match(sw, /games\.html/, 'games.html prefetched');
+  const manifest = JSON.parse(read('manifest.webmanifest'));
+  assert.ok(manifest.shortcuts.some((s) => s.url.includes('games.html')), 'games shortcut');
+  const party = read('assets/js/party.js');
+  assert.ok(!/fetch\(/.test(party), 'party layer sends no data anywhere');
+  assert.match(party, /kindmeet_party_v1/, 'party state persists locally');
+  assert.match(party, /kindmeet_wallet_v1/, 'reuses existing demo wallet, no duplicate wallet');
+  assert.match(party, /Demo only|DEMO/, 'demo labelling present');
+  assert.match(party, /no audio is sent or received/i, 'no fake real-voice claim');
+  assert.match(party, /18\+ only/, 'age restriction notice');
+  for (const game of ['ludo', 'chess', 'trivia', 'cards', 'word', 'number']) {
+    assert.match(party, new RegExp(`id: "${game}"`), `game ${game}`);
+  }
+  assert.match(party, /chessLegal/, 'chess legal-move engine');
+  assert.match(party, /ludoMovable/, 'ludo move rules');
+  assert.match(party, /claimedRewards/, 'duplicate-reward protection');
+  assert.match(party, /community guidelines/i, 'community guidelines');
+  assert.ok(!/SUPABASE_SERVICE_ROLE|ZEGOCLOUD_SERVER_SECRET|CLOUDINARY_API_SECRET/.test(party), 'no secrets in frontend');
+  const docs = read('docs/PARTY_GAMES.md');
+  for (const term of ['Supabase', 'ZEGOCLOUD', 'Cloudinary', 'SUPABASE_SERVICE_ROLE_KEY', 'ZEGOCLOUD_SERVER_SECRET']) {
+    assert.match(docs, new RegExp(term), `docs ${term}`);
+  }
+  const app = read('assets/js/app.js');
+  assert.match(app, /games: \(\) => layout/, 'render map covers games');
 });

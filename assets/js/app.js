@@ -117,15 +117,14 @@ const artBlock = (art, label = '') => `<div class="art ${art}" role="img" aria-l
 
 function home() {
   const featured = demoProfiles.slice(0, 6).map((p) => profileCard(p, { compact: true })).join('');
-  const floater = demoProfiles[2]?.profile;
   return layout(`<main class="page" id="main">
   <section class="hero">
     <div class="hero-copy">
-      <div class="eyebrow">A softer way to date · Demo preview</div>
-      <h1>Find your<br><em>kind</em> of love.</h1>
-      <p>KindMeet is a thoughtful space for adults who want more than a swipe. Explore sample profiles, share what you are looking for, and see how meeting with intention could feel — free, as a guest.</p>
+      <div class="eyebrow">KindMeet · Demo preview</div>
+      <h1>Meet people who are<br>looking for the same thing.</h1>
+      <p>Browse sample profiles, say what you are looking for, and start a conversation when there is a mutual match. You can look around free, without an account.</p>
       <div class="hero-actions">
-        <a class="btn btn-primary btn-lg" href="browse.html">Browse profiles — free ${icon('arrow', 18)}</a>
+        <a class="btn btn-primary btn-lg" href="browse.html">Browse profiles ${icon('arrow', 18)}</a>
         <a class="btn btn-outline btn-lg" href="how-it-works.html">How it works</a>
       </div>
       <div class="hero-note">${icon('info', 14)} Explore everything without an account. Sign in only when you want to connect.</div>
@@ -136,12 +135,8 @@ function home() {
       </div>
     </div>
     <div class="hero-art" aria-hidden="false">
-      <div class="spark one" aria-hidden="true">✦</div>
-      <div class="spark two" aria-hidden="true">♡</div>
       <div class="portrait main"><img src="assets/images/hero.webp" alt="A couple laughing together at a rooftop café at sunset" width="900" height="1125" fetchpriority="high"></div>
       <div class="portrait small"><img src="assets/images/profiles/p1.webp" alt="Smiling woman in a yellow sweater (demo photo)" width="900" height="1200" loading="lazy"></div>
-      ${floater ? `<div class="km-float-card"><img src="${floater.photo}" alt="" width="46" height="46" loading="lazy"><span><b>${escapeHtml(floater.displayName)}</b><small>${escapeHtml(floater.city)}, ${escapeHtml(floater.country)}</small></span><span class="badge-demo">Demo</span></div>` : ''}
-      <div class="match-pop">${icon('heart', 16)}<span><b>Amara</b> and <b>David</b> matched (demo)</span></div>
     </div>
   </section>
 
@@ -1021,6 +1016,17 @@ const render = {
   verification: () => infoPage('verification', 'Verification', 'Trust, thoughtfully', 'KYC is provider-hosted and will be enabled only after Sumsub or an equivalent provider is configured.', 'Verification gives profiles a trusted badge and protects members from impersonation.'),
   safety: () => infoPage('safety', 'Safety centre', 'Kindness first', 'Blocking and reporting are server-backed in the API. Human moderation workflows are required before launch.', 'Meet in public, tell a friend where you are going, and use our partner venues for first dates.'),
   community: () => infoPage('community', 'Communities', 'Find your people', 'Community features require persistent content models and moderation workflows before launch.', 'Communities help members with shared interests meet in groups — hobbies, parenting, faith and more.'),
+  // Premium demo pages are rendered by assets/js/premium.js (loaded after this
+  // file), which replaces this placeholder inside the shared shell.
+  wallet: () => layout('<main class="page" id="main"><section data-premium-placeholder role="status"><h1>Wallet</h1><p class="muted">Loading the KindMeet demo wallet…</p></section></main>', 'wallet'),
+  earnings: () => layout('<main class="page" id="main"><section data-premium-placeholder role="status"><h1>Earnings</h1><p class="muted">Loading demo earnings…</p></section></main>', 'earnings'),
+  referrals: () => layout('<main class="page" id="main"><section data-premium-placeholder role="status"><h1>Referrals</h1><p class="muted">Loading demo referrals…</p></section></main>', 'referrals'),
+  notifications: () => layout('<main class="page" id="main"><section data-premium-placeholder role="status"><h1>Notifications</h1><p class="muted">Loading notifications…</p></section></main>', 'notifications'),
+  security: () => layout('<main class="page" id="main"><section data-premium-placeholder role="status"><h1>Security Centre</h1><p class="muted">Loading security tools…</p></section></main>', 'security'),
+  help: () => layout('<main class="page" id="main"><section data-premium-placeholder role="status"><h1>Help Centre</h1><p class="muted">Loading help…</p></section></main>', 'help'),
+  // Party Rooms & Games are rendered by assets/js/party.js (loaded after this
+  // file), which replaces this placeholder inside the shared shell.
+  games: () => layout('<main class="page" id="main"><section data-party-placeholder role="status"><h1>Party &amp; Games</h1><p class="muted">Loading demo party rooms and games…</p></section></main>', 'games'),
 };
 
 (async () => {

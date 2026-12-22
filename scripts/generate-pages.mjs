@@ -37,6 +37,13 @@ export const PAGES = [
   ['safety.html', 'safety', 'Safety Centre', 'KindMeet safety tools, tips and reporting.'],
   ['verification.html', 'verification', 'Verification', 'How KindMeet profile verification works.'],
   ['community.html', 'community', 'Communities', 'Interest-based communities on KindMeet.'],
+  ['wallet.html', 'wallet', 'Wallet', 'KindMeet demo wallet: simulated balance, coins, deposits, withdrawals and history. No real money.'],
+  ['earnings.html', 'earnings', 'Earnings', 'KindMeet demo earnings summary, sources, bonuses and history. Simulated only.'],
+  ['referrals.html', 'referrals', 'Referrals', 'Invite friends with your KindMeet demo referral code and track simulated referral earnings.'],
+  ['notifications.html', 'notifications', 'Notifications', 'Your KindMeet notifications: matches, likes, messages, system and safety updates.'],
+  ['security.html', 'security', 'Security Centre', 'KindMeet account security: demo verification, sessions, privacy, blocked users and reporting.'],
+  ['help.html', 'help', 'Help Centre', 'Searchable KindMeet help, safety guidance and contact options.'],
+  ['games.html', 'games', 'Party & Games', 'KindMeet demo party rooms and multiplayer games: join a room, meet people and play Ludo, chess, trivia and more. Simulated demo.'],
 ];
 
 function page([file, key, title, description], { prefix = '', admin = false } = {}) {
@@ -48,7 +55,7 @@ function page([file, key, title, description], { prefix = '', admin = false } = 
   <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
   <title>${admin ? 'Admin — KindMeet' : `${title} — KindMeet`}</title>
   <meta name="description" content="${description}">
-  <meta name="theme-color" content="#f5f4fa">
+  <meta name="theme-color" content="#fafafa">
   <meta name="color-scheme" content="light dark">
   <link rel="preconnect" href="https://fonts.googleapis.com">
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
@@ -70,9 +77,12 @@ function page([file, key, title, description], { prefix = '', admin = false } = 
   <link rel="stylesheet" href="${p('assets/css/site.css')}">
   <link rel="stylesheet" href="${p('assets/css/upgrade.css')}">
   <link rel="stylesheet" href="${p('assets/css/redesign.css')}">
+  <link rel="stylesheet" href="${p('assets/css/premium.css')}">
+  <link rel="stylesheet" href="${p('assets/css/refined.css')}">
+  <link rel="stylesheet" href="${p('assets/css/party.css')}">
 </head>
 <body data-page="${key}">
-  <div id="app"><main class="page" role="status" style="max-width:720px;margin:12vh auto;padding:24px;font:16px/1.6 system-ui,sans-serif;color:#1b1730"><h1 style="font-size:1.5rem">Loading KindMeet…</h1><p>If this message stays on screen, the app scripts did not start. Try refreshing, or <a href="${p('index.html')}" style="color:#5a3df0">open the home page</a>.</p><noscript><p>JavaScript is disabled. Enable JavaScript in your browser to use KindMeet.</p></noscript></main></div>
+  <div id="app"><main class="page" role="status" style="max-width:720px;margin:12vh auto;padding:24px;font:16px/1.6 system-ui,sans-serif;color:#18181b"><h1 style="font-size:1.5rem">Loading KindMeet…</h1><p>If this message stays on screen, the app scripts did not start. Try refreshing, or <a href="${p('index.html')}" style="color:#9f1239">open the home page</a>.</p><noscript><p>JavaScript is disabled. Enable JavaScript in your browser to use KindMeet.</p></noscript></main></div>
   <script src="${p('assets/js/i18n.js')}" defer></script>
   <script src="${p('assets/js/config.js')}" defer></script>
   <script src="${p('assets/js/data.js')}" defer></script>
@@ -80,6 +90,8 @@ function page([file, key, title, description], { prefix = '', admin = false } = 
   <script src="${p('assets/js/app.js')}" defer></script>
   <script src="${p('assets/js/upgrade.js')}" defer></script>
   <script src="${p('assets/js/redesign.js')}" defer></script>
+  <script src="${p('assets/js/premium.js')}" defer></script>
+  <script src="${p('assets/js/party.js')}" defer></script>
 </body>
 </html>
 `;
