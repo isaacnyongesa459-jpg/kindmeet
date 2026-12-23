@@ -199,7 +199,7 @@ test('premium redesign layer is shipped on every page and precached', () => {
   assert.match(admin, /\.\.\/assets\/css\/redesign\.css/, 'admin redesign.css');
   assert.match(admin, /\.\.\/assets\/js\/redesign\.js/, 'admin redesign.js');
   const sw = read('sw.js');
-  assert.match(sw, /kindmeet-v22/, 'service worker cache bumped for Christmas festival');
+  assert.match(sw, /kindmeet-v23/, 'service worker cache bumped for Christmas festival');
   assert.match(sw, /assets\/css\/aurora\.css/, 'aurora.css precached');
   assert.match(read('assets/js/app.js'), /delegatedForms/, 'auth form handler delegated so re-renders cannot orphan Sign Up');
   assert.match(read('assets/js/app.js'), /Please complete:/, 'validation errors shown in status area');
@@ -598,7 +598,7 @@ test('christmas festival page, headline, quick actions and API contract', () => 
   assert.equal(NAV.NAV_BOTTOM.map((i) => i.label).join(','), 'Discover,Likes,Messages,Wallet,Profile', 'bottom nav unchanged');
   // Service worker precaches the festival and is bumped.
   const sw = read('sw.js');
-  assert.match(sw, /kindmeet-v22/, 'SW bumped to v22');
+  assert.match(sw, /kindmeet-v23/, 'SW bumped to v22');
   assert.match(sw, /assets\/css\/christmas\.css/, 'christmas.css precached');
   assert.match(sw, /assets\/js\/christmas\.js/, 'christmas.js precached');
   assert.match(sw, /'christmas\.html'/, 'christmas.html precached');
@@ -616,11 +616,34 @@ test('christmas lights and snowfall CSS are festive, subtle and motion-safe', ()
   assert.match(css, /@keyframes xmas-twinkle/, 'subtle twinkle animation');
   assert.match(css, /\.xmas-snow \{[^}]*pointer-events: none;/s, 'snowfall never blocks taps');
   assert.match(css, /@keyframes xmas-snowfall/, 'snowfall animation');
-  assert.match(css, /@media \(prefers-reduced-motion: reduce\) \{[^}]*\.xmas-bulb \{ animation: none; \}[^}]*\.xmas-snow \{ display: none; \}/s,
+  assert.match(css, /@media \(prefers-reduced-motion: reduce\) \{[^}]*\.xmas-bulb[^{]*\{ animation: none; \}[^}]*\.xmas-snow \{ display: none; \}/s,
     'reduced motion disables twinkle and snowfall');
   assert.ok(!/\.km-bottom-nav/.test(css), 'christmas.css does not touch the fixed bottom nav');
   const xmas = read('assets/js/christmas.js');
   assert.match(xmas, /xmas-lights/, 'lights markup generated');
   assert.match(xmas, /mountSnow\(\)/, 'snow mounted by christmas.js');
   assert.equal((xmas.match(/mountSnow\(\);/g) || []).length, 2, 'snow only on home promo and festival page');
+});
+
+test('christmas bauble decorations are glossy, original and non-blocking', () => {
+  const css = read('assets/css/christmas.css');
+  const xmas = read('assets/js/christmas.js');
+  for (const tone of ['-red', '-green', '-gold']) {
+    assert.ok(xmas.includes('radialGradient id="${prefix}' + tone + '"'), `bauble gradient ${tone}`);
+  }
+  assert.match(xmas, /xmas-bauble/, 'bauble markup');
+  assert.match(xmas, /pineCorner/, 'pine branch corners with cones and berries');
+  assert.match(xmas, /xmas-gift-decor/, 'gift box decoration');
+  assert.match(xmas, /santaHatMarkup/, 'Santa hat on greeting avatar');
+  assert.match(xmas, /data-xmas-avatar/, 'greeting avatar slot');
+  assert.match(xmas, /\/api\/profile\/photos/, 'real profile photo in greeting');
+  assert.ok(!/safaricom|m-pesa|mpesa/i.test(xmas + css), 'no Safaricom branding copied');
+  assert.match(css, /\.xmas-decor \{[^}]*pointer-events: none;/s, 'decorations never block taps');
+  assert.match(css, /\.xmas-content \{ position: relative; z-index: 1; \}/, 'content above decorations');
+  assert.match(css, /@keyframes xmas-sway/, 'gentle bauble sway');
+  assert.match(css, /\.xmas-bauble \{[^}]*transform-origin: 50% 0;/s, 'baubles sway from their string');
+  assert.match(css, /@media \(prefers-reduced-motion: reduce\) \{[^}]*\.xmas-bauble \{ animation: none; \}/s,
+    'reduced motion stops bauble sway');
+  assert.match(css, /\.xmas-santa-hat \{[^}]*rotate\(-17deg\)/s, 'Santa hat tilted on avatar');
+  assert.ok(!/\.km-bottom-nav/.test(css), 'decorations do not touch the fixed bottom nav');
 });

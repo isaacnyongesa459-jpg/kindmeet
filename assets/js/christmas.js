@@ -97,11 +97,140 @@
   /* Festive decoration: string lights + lightweight snowfall          */
   /* ---------------------------------------------------------------- */
 
-  function lightsMarkup() {
-    const bulbs = Array.from({ length: 28 }, (_, i) =>
-      `<span class="xmas-bulb xmas-bulb-${(i % 4) + 1}" style="--xmas-delay:${(i % 7) * 0.35}s"></span>`).join('');
-    return `<div class="xmas-lights" aria-hidden="true">${bulbs}</div>`;
+  /*
+   * Real-looking Christmas decorations as inline SVG (original KindMeet
+   * artwork, no external images): glossy hanging baubles with radial
+   * shading, highlight shine, gold caps and strings, pine-branch corners
+   * with cones and berries, a swag of string lights, a ribbon gift box
+   * and a hanging star. Purely decorative: aria-hidden, pointer-events
+   * none in CSS, confined to the top band so text is never covered.
+   */
+  function pineCorner(prefix, flip) {
+    // Deterministic needle strokes fanning from the corner.
+    let needles = '';
+    for (let i = 0; i < 26; i += 1) {
+      const t = i / 25;
+      const x = 6 + t * 150;
+      const y = 4 + Math.sin(t * 1.9) * 26 + t * 34;
+      const len = 20 - t * 7;
+      const tone = ['#1d6a44', '#2e8b57', '#14532d', '#3aa06a'][i % 4];
+      needles += `<path d="M${x.toFixed(1)} ${y.toFixed(1)} l${(-len * .55).toFixed(1)} ${(len * .8).toFixed(1)} M${x.toFixed(1)} ${y.toFixed(1)} l${(len * .25).toFixed(1)} ${len.toFixed(1)} M${x.toFixed(1)} ${y.toFixed(1)} l${(len * .8).toFixed(1)} ${(len * .45).toFixed(1)}" stroke="${tone}" stroke-width="2.4" stroke-linecap="round" fill="none"/>`;
+    }
+    const berries = [[26, 30], [40, 22], [52, 36], [96, 30], [118, 44]]
+      .map(([x, y]) => `<circle cx="${x}" cy="${y}" r="4.6" fill="url(#${prefix}-berry)"/><circle cx="${x - 1.6}" cy="${y - 1.6}" r="1.5" fill="#fff" opacity=".85"/>`).join('');
+    const cone = (x, y, r) => `<g transform="translate(${x} ${y}) rotate(18)">
+      <ellipse rx="${r}" ry="${r * 1.35}" fill="url(#${prefix}-cone)"/>
+      ${[-.62, -.3, 0, .3, .62].map((k) => `<path d="M${(-r * .82).toFixed(1)} ${(k * r * 1.35).toFixed(1)} Q0 ${(k * r * 1.35 + r * .42).toFixed(1)} ${(r * .82).toFixed(1)} ${(k * r * 1.35).toFixed(1)}" stroke="#4a2c14" stroke-width="1.6" fill="none" opacity=".65"/>`).join('')}
+      <ellipse cx="${-r * .34}" cy="${-r * .5}" rx="${r * .3}" ry="${r * .55}" fill="#fff" opacity=".16"/></g>`;
+    return `<g class="xmas-pine" ${flip ? 'transform="translate(800 0) scale(-1 1)"' : ''}>
+      <path d="M0 0 H190 Q120 44 58 58 Q18 66 0 62 Z" fill="#0e3a26" opacity=".92"/>
+      ${needles}${berries}${cone(64, 46, 10)}${cone(132, 30, 8)}
+    </g>`;
   }
+
+  function bauble(prefix, { x, drop, r, tone, delay, pattern }) {
+    const cy = drop + r;
+    const deco = pattern === 'stars'
+      ? [[-.42, -.18], [.05, .28], [.44, -.3]].map(([dx, dy]) =>
+        `<path transform="translate(${(dx * r).toFixed(1)} ${(dy * r).toFixed(1)}) scale(${(r / 26).toFixed(2)})" d="M0 -6 L1.8 -1.8 L6 -1.8 L2.7 .8 L3.8 5 L0 2.4 L-3.8 5 L-2.7 .8 L-6 -1.8 L-1.8 -1.8 Z" fill="#ffe9a8" opacity=".95"/>`).join('')
+      : pattern === 'band'
+        ? `<path d="M${-r} ${-r * .12} Q0 ${r * .34} ${r} ${-r * .12} L${r} ${r * .22} Q0 ${r * .68} ${-r} ${r * .22} Z" fill="#f3d27a" opacity=".92"/>
+           <path d="M${-r} ${-r * .12} Q0 ${r * .34} ${r} ${-r * .12}" stroke="#fff3cf" stroke-width="2" fill="none"/>`
+        : [[-.5, .32], [0, .52], [.52, .3], [-.28, -.42], [.34, -.44]].map(([dx, dy]) =>
+          `<circle cx="${(dx * r).toFixed(1)}" cy="${(dy * r).toFixed(1)}" r="${(r * .1).toFixed(1)}" fill="#fff8ec" opacity=".9"/>`).join('');
+    return `<g class="xmas-bauble" style="animation-delay:${delay}s">
+      <line x1="${x}" y1="0" x2="${x}" y2="${drop}" stroke="#d9c08a" stroke-width="1.6"/>
+      <g transform="translate(${x} ${cy})">
+        <rect x="${-r * .3}" y="${-r - 7}" width="${r * .6}" height="9" rx="2.5" fill="url(#${prefix}-cap)"/>
+        <path d="M${-r * .3} ${-r - 3.4} h${r * .6}" stroke="#8a6d14" stroke-width="1.2" opacity=".7"/>
+        <circle r="${r}" fill="url(#${prefix}-${tone})"/>
+        <clipPath id="${prefix}-clip-${x}"><circle r="${r}"/></clipPath>
+        <g clip-path="url(#${prefix}-clip-${x})">${deco}
+          <ellipse cx="${-r * .38}" cy="${-r * .44}" rx="${r * .34}" ry="${r * .2}" fill="#fff" opacity=".75" transform="rotate(-32 ${-r * .38} ${-r * .44})"/>
+          <circle cx="${-r * .52}" cy="${-r * .6}" r="${r * .09}" fill="#fff"/>
+          <ellipse cx="${r * .42}" cy="${r * .62}" rx="${r * .5}" ry="${r * .3}" fill="#000" opacity=".14"/>
+        </g>
+        <circle r="${r}" fill="none" stroke="rgba(0,0,0,.18)" stroke-width="1"/>
+      </g>
+    </g>`;
+  }
+
+  function decorationsMarkup(prefix) {
+    // Bulbs along two gentle swags, like the screenshot's light string.
+    const bulbTones = ['#ff4d4d', '#ffd166', '#51d88a', '#fff3d6'];
+    let bulbs = '';
+    for (let i = 0; i < 24; i += 1) {
+      const x = 24 + i * 32.5;
+      const y = 12 + Math.abs(Math.sin((i / 23) * Math.PI * 2)) * 22;
+      const tone = bulbTones[i % 4];
+      bulbs += `<circle cx="${x.toFixed(1)}" cy="${y.toFixed(1)}" r="8.5" fill="${tone}" opacity=".22"/>
+        <circle class="xmas-light-dot" style="animation-delay:${(i % 6) * .4}s" cx="${x.toFixed(1)}" cy="${y.toFixed(1)}" r="4.4" fill="${tone}"/>
+        <circle cx="${(x - 1.5).toFixed(1)}" cy="${(y - 1.6).toFixed(1)}" r="1.4" fill="#fff"/>`;
+    }
+    const baubles = [
+      { x: 128, drop: 34, r: 21, tone: 'red', delay: 0, pattern: 'stars' },
+      { x: 196, drop: 16, r: 14, tone: 'gold', delay: .7, pattern: 'dots' },
+      { x: 604, drop: 14, r: 15, tone: 'green', delay: .4, pattern: 'band' },
+      { x: 668, drop: 40, r: 24, tone: 'red', delay: 1.1, pattern: 'band' },
+      { x: 400, drop: 8, r: 12, tone: 'gold', delay: 1.5, pattern: 'stars' },
+    ].map((b) => bauble(prefix, b)).join('');
+    return `<div class="xmas-decor" aria-hidden="true">
+    <svg class="xmas-decor-svg" viewBox="0 0 800 150" preserveAspectRatio="xMidYMin slice" focusable="false">
+      <defs>
+        <radialGradient id="${prefix}-red" cx="34%" cy="28%" r="80%">
+          <stop offset="0%" stop-color="#ff9d8a"/><stop offset="34%" stop-color="#e5323e"/>
+          <stop offset="74%" stop-color="#a31621"/><stop offset="100%" stop-color="#6d0d16"/>
+        </radialGradient>
+        <radialGradient id="${prefix}-green" cx="34%" cy="28%" r="80%">
+          <stop offset="0%" stop-color="#a7e8bd"/><stop offset="34%" stop-color="#2e9e5b"/>
+          <stop offset="74%" stop-color="#14663a"/><stop offset="100%" stop-color="#0a3d22"/>
+        </radialGradient>
+        <radialGradient id="${prefix}-gold" cx="34%" cy="28%" r="80%">
+          <stop offset="0%" stop-color="#fff0bd"/><stop offset="36%" stop-color="#e8bc4a"/>
+          <stop offset="76%" stop-color="#b8860b"/><stop offset="100%" stop-color="#7c5a06"/>
+        </radialGradient>
+        <radialGradient id="${prefix}-berry" cx="34%" cy="28%" r="80%">
+          <stop offset="0%" stop-color="#ffb3a0"/><stop offset="55%" stop-color="#d92b2b"/><stop offset="100%" stop-color="#7f1218"/>
+        </radialGradient>
+        <radialGradient id="${prefix}-cone" cx="36%" cy="26%" r="85%">
+          <stop offset="0%" stop-color="#c98d54"/><stop offset="60%" stop-color="#8a5a2b"/><stop offset="100%" stop-color="#54340f"/>
+        </radialGradient>
+        <linearGradient id="${prefix}-cap" x1="0" y1="0" x2="0" y2="1">
+          <stop offset="0%" stop-color="#ffe9a8"/><stop offset="55%" stop-color="#c9a227"/><stop offset="100%" stop-color="#8a6d14"/>
+        </linearGradient>
+        <linearGradient id="${prefix}-gift" x1="0" y1="0" x2="0" y2="1">
+          <stop offset="0%" stop-color="#e5323e"/><stop offset="100%" stop-color="#8f1220"/>
+        </linearGradient>
+      </defs>
+      <path class="xmas-lights" d="M0 6 Q200 52 400 14 Q600 -16 800 30" fill="none" stroke="rgba(217,192,138,.75)" stroke-width="1.8"/>
+      ${bulbs}
+      ${pineCorner(prefix, false)}${pineCorner(prefix, true)}
+      ${baubles}
+      <g class="xmas-bauble" style="animation-delay:.9s">
+        <line x1="330" y1="0" x2="330" y2="30" stroke="#d9c08a" stroke-width="1.6"/>
+        <path transform="translate(330 52) scale(1.7)" d="M0 -14 L3.8 -4.6 L14 -4.2 L6.2 2.2 L8.8 12 L0 6.4 L-8.8 12 L-6.2 2.2 L-14 -4.2 L-3.8 -4.6 Z"
+          fill="url(#${prefix}-gold)" stroke="#8a6d14" stroke-width=".8"/>
+        <circle cx="324" cy="44" r="2.6" fill="#fff" opacity=".9"/>
+      </g>
+      <g class="xmas-gift-decor" transform="translate(716 58) rotate(6)">
+        <rect x="-26" y="-4" width="52" height="42" rx="5" fill="url(#${prefix}-gift)"/>
+        <rect x="-30" y="-14" width="60" height="13" rx="4" fill="#c1272d"/>
+        <rect x="-5" y="-14" width="10" height="52" fill="url(#${prefix}-gold)"/>
+        <path d="M0 -14 C-20 -30 -30 -12 -12 -8 C-4 -6 0 -10 0 -14 C0 -10 4 -6 12 -8 C30 -12 20 -30 0 -14Z" fill="#e8bc4a" stroke="#8a6d14" stroke-width="1.2"/>
+        <rect x="-26" y="-4" width="15" height="42" fill="#fff" opacity=".14"/>
+      </g>
+    </svg></div>`;
+  }
+
+  const lightsMarkup = () => decorationsMarkup('xmas');
+
+  const santaHatMarkup = () => `<svg class="xmas-santa-hat" viewBox="0 0 64 48" aria-hidden="true" focusable="false">
+    <path d="M8 38 C10 16 26 4 44 6 C56 7 60 16 54 22 C48 28 40 24 42 16 C34 22 24 30 18 40 Z" fill="#c1272d"/>
+    <path d="M14 34 C20 20 32 12 44 12" stroke="#ff9d8a" stroke-width="3" fill="none" stroke-linecap="round" opacity=".8"/>
+    <rect x="4" y="36" width="46" height="10" rx="5" fill="#fff8ec"/>
+    <circle cx="56" cy="24" r="7" fill="#fff8ec"/>
+    <circle cx="53.6" cy="21.6" r="2.2" fill="#fff"/>
+  </svg>`;
 
   // Deterministic flake positions (no layout thrash, same every render).
   const FLAKES = [
@@ -157,6 +286,23 @@
     if (!countdownTimer) countdownTimer = setInterval(tickCountdowns, 1000);
   }
 
+  /* Real profile photo in the festive greeting, initial as fallback. */
+  async function hydrateAvatarPhoto(host) {
+    try {
+      const { photos } = await api('/api/profile/photos');
+      const url = (photos || []).map((photo) => photo?.publicUrl)
+        .find((value) => typeof value === 'string' && /^https:\/\//.test(value));
+      const slot = host.querySelector('[data-xmas-avatar]');
+      if (!url || !slot) return;
+      const img = document.createElement('img');
+      img.className = 'xmas-avatar-img';
+      img.alt = '';
+      img.loading = 'lazy';
+      img.src = url.replace(/["'\\()\s<>`;]/g, '');
+      slot.prepend(img);
+    } catch { /* keep the initial avatar */ }
+  }
+
   /* ---------------------------------------------------------------- */
   /* Homepage: lights strip, greeting and promo (config-gated)         */
   /* ---------------------------------------------------------------- */
@@ -172,15 +318,23 @@
     const rawName = signedIn() ? String(session?.name || '').trim() : '';
     const firstName = rawName && !rawName.includes('@') ? rawName.split(' ')[0] : '';
     const greeting = firstName ? `Merry Christmas, ${firstName} 🎄` : 'Merry Christmas 🎄';
-    host.innerHTML = `${lightsMarkup()}
+    const initial = (firstName || 'K').charAt(0).toUpperCase();
+    host.innerHTML = `
       <section class="xmas-home-promo" aria-label="KindMeet Christmas Love Festival">
-        <p class="xmas-greeting">${esc(greeting)}</p>
-        <h2>${esc(HEADLINE)}</h2>
-        <p>${esc(DESCRIPTION)}</p>
-        ${countdownMarkup(config.endsAt, 'Festival ends in')}
-        <a class="btn xmas-btn-gold" href="christmas.html">Celebrate With Us</a>
+        ${decorationsMarkup('xmas-home')}
+        <div class="xmas-content">
+          <div class="xmas-greeting-row">
+            <span class="xmas-avatar" data-xmas-avatar aria-hidden="true"><span class="xmas-avatar-initial">${esc(initial)}</span>${santaHatMarkup()}</span>
+            <p class="xmas-greeting">${esc(greeting)}</p>
+          </div>
+          <h2>${esc(HEADLINE)}</h2>
+          <p>${esc(DESCRIPTION)}</p>
+          ${countdownMarkup(config.endsAt, 'Festival ends in')}
+          <a class="btn xmas-btn-gold" href="christmas.html">Celebrate With Us</a>
+        </div>
       </section>`;
     host.hidden = false;
+    if (signedIn()) hydrateAvatarPhoto(host);
     mountSnow();
     startCountdowns();
   }
@@ -250,19 +404,23 @@
       : state === 'upcoming' ? countdownMarkup(config?.startsAt, 'Festival starts in') : '';
     const dates = config?.startsAt && config?.endsAt
       ? `<p class="xmas-hero-dates">${esc(when(config.startsAt))} – ${esc(when(config.endsAt))}</p>` : '';
-    return `<section class="xmas-hero">${lightsMarkup()}
-      <p class="xmas-eyebrow">KindMeet · Christmas 2026</p>
-      <h1>${esc(HEADLINE)}</h1>
-      <p class="xmas-hero-copy">${esc(DESCRIPTION)}</p>
-      ${dates}${countdown}
+    return `<section class="xmas-hero">${decorationsMarkup('xmas-hero')}
+      <div class="xmas-content">
+        <p class="xmas-eyebrow">KindMeet · Christmas 2026</p>
+        <h1>${esc(HEADLINE)}</h1>
+        <p class="xmas-hero-copy">${esc(DESCRIPTION)}</p>
+        ${dates}${countdown}
+      </div>
     </section>`;
   }
 
   async function renderFestival(host) {
-    host.innerHTML = `<section class="xmas-hero">${lightsMarkup()}
-      <p class="xmas-eyebrow">KindMeet · Christmas 2026</p><h1>${esc(HEADLINE)}</h1>
-      <p class="xmas-hero-copy">${esc(DESCRIPTION)}</p>
-      <p class="xmas-hero-dates" role="status">Loading the festival… the free server may take up to a minute to wake.</p></section>`;
+    host.innerHTML = `<section class="xmas-hero">${decorationsMarkup('xmas-hero')}
+      <div class="xmas-content">
+        <p class="xmas-eyebrow">KindMeet · Christmas 2026</p><h1>${esc(HEADLINE)}</h1>
+        <p class="xmas-hero-copy">${esc(DESCRIPTION)}</p>
+        <p class="xmas-hero-dates" role="status">Loading the festival… the free server may take up to a minute to wake.</p>
+      </div></section>`;
     let config;
     try {
       config = await getConfig();
