@@ -4,20 +4,20 @@
  * - Navigations AND JS/CSS: network first (revalidated), cache only as
  *   offline fallback. Serving JS stale-while-revalidate paired fresh
  *   HTML with stale scripts after rapid deploys and left users stuck on
- *   the loading screen; asset URLs are also versioned (?v=29, bump with
+ *   the loading screen; asset URLs are also versioned (?v=30, bump with
  *   ASSET_VERSION in scripts/generate-pages.mjs).
  * - Images/icons/locales: stale-while-revalidate, exact-URL match only.
  * Works from any base path (GitHub Pages project sites included) because all
  * URLs are resolved relative to the service worker's own location.
  */
-const VERSION = 'kindmeet-v29';
+const VERSION = 'kindmeet-v30';
 const url = (path) => new URL(path, self.location).toString();
 
 const CORE = [
   './', 'index.html', 'offline.html', 'manifest.webmanifest',
-  'assets/css/styles.css?v=29', 'assets/css/site.css?v=29', 'assets/css/upgrade.css?v=29', 'assets/css/redesign.css?v=29', 'assets/css/premium.css?v=29', 'assets/css/refined.css?v=29', 'assets/css/party.css?v=29', 'assets/css/aurora.css?v=29', 'assets/css/christmas.css?v=29',
-  'assets/js/i18n.js?v=29', 'assets/js/country-languages.json', 'locales/en.json', 'locales/sw.json',
-  'assets/js/config.js?v=29', 'assets/js/data.js?v=29', 'assets/js/ui.js?v=29', 'assets/js/app.js?v=29', 'assets/js/upgrade.js?v=29', 'assets/js/redesign.js?v=29', 'assets/js/premium.js?v=29', 'assets/js/party.js?v=29', 'assets/js/christmas.js?v=29',
+  'assets/css/styles.css?v=30', 'assets/css/site.css?v=30', 'assets/css/upgrade.css?v=30', 'assets/css/redesign.css?v=30', 'assets/css/premium.css?v=30', 'assets/css/refined.css?v=30', 'assets/css/party.css?v=30', 'assets/css/aurora.css?v=30', 'assets/css/christmas.css?v=30',
+  'assets/js/i18n.js?v=30', 'assets/js/country-languages.json', 'locales/en.json', 'locales/sw.json',
+  'assets/js/config.js?v=30', 'assets/js/data.js?v=30', 'assets/js/ui.js?v=30', 'assets/js/app.js?v=30', 'assets/js/upgrade.js?v=30', 'assets/js/redesign.js?v=30', 'assets/js/premium.js?v=30', 'assets/js/party.js?v=30', 'assets/js/christmas.js?v=30',
   'assets/icons/icon-192.png', 'assets/icons/icon-512.png', 'assets/icons/apple-touch-icon.png', 'assets/icons/favicon-64.png',
   'assets/images/hero.webp',
 ];

@@ -119,7 +119,13 @@
     || (error?.status === 404 ? WALLET_ERRORS.RECIPIENT_NOT_FOUND : messageFor(error));
   const humanType = (type) => String(type || 'Wallet transaction').replace(/[_-]+/g, ' ')
     .replace(/\b\w/g, (char) => char.toUpperCase());
-  const statusChip = (status) => (status ? `<span class="km-chip km-status-${esc(String(status).toLowerCase().replace(/[^a-z]+/g, '-'))}">${esc(humanType(status))}</span>` : '');
+  const statusChip = (status) => {
+    if (!status) return '';
+    const key = String(status).toLowerCase().replace(/[^a-z]+/g, '-');
+    /* Ledger status COMPLETED reads as "Successful" to members. */
+    const label = key === 'completed' ? 'Successful' : humanType(status);
+    return `<span class="km-chip km-status-${esc(key)}">${esc(label)}</span>`;
+  };
   const subscriptionExpiry = (sub) => sub?.expiresAt || sub?.currentPeriodEnd || sub?.endsAt || sub?.expiry || sub?.validUntil || '';
   const flashHtml = (flash) => (flash?.text
     ? `<div class="notice${flash.kind === 'error' ? ' error' : ''}" role="status">${esc(flash.text)}</div>` : '');
@@ -147,7 +153,66 @@
     return `<div class="card panel" role="alert"><p>${esc(messageFor(error))}</p><button class="btn btn-primary" type="button" data-km-retry>Try again</button></div>`;
   };
   const loading = '<div class="card panel" role="status"><p class="muted">Loading… The free server may take up to a minute to wake on the first request.</p></div>';
-  const publicConfig = () => (window.KindMeet?.getPublicConfig ? window.KindMeet.getPublicConfig() : api('/api/config/public'));
+  const publicConfig = (timeoutMs) => (window.KindMeet?.getPublicConfig
+    ? window.KindMeet.getPublicConfig(timeoutMs)
+    : api('/api/config/public', timeoutMs ? { timeoutMs } : {}));
+
+  /* Bounded wake-up loading for the wallet/earnings pages.
+   * Root cause of the old indefinite "Loading…": rawApi's default timeout
+   * is 90s, a 401 first detours through refreshAccessToken (itself a
+   * cold-start retry of up to 90s), and renderWallet awaited wallet +
+   * config + subscription together with no wallet-level timeout or
+   * status. A sleeping Render API could therefore leave a generic
+   * loading card up for minutes. Now the wallet fetch itself is capped:
+   * 3 attempts x 15s (timeoutMs passed through api options, plus a race
+   * so even a hanging token refresh cannot stretch an attempt) with a
+   * 2s pause between network/timeout (status 0) failures only — HTTP
+   * answers such as 401 are real answers and are never retried blindly.
+   * Worst case is ~49s, then a friendly error with a Retry button that
+   * re-runs the render in place. Never indefinite. */
+  const pause = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
+  const boundedAttempt = (promise, timeoutMs) => Promise.race([
+    promise,
+    pause(timeoutMs).then(() => {
+      const error = new Error('NETWORK_ERROR');
+      error.status = 0;
+      throw error;
+    }),
+  ]);
+  const wakeLoading = (label) => `<div class="card panel km-wake-loading" role="status" aria-live="polite">
+      <p class="km-wake-title">Loading your ${esc(label)}…</p>
+      <p class="muted" data-km-load-status>Waking secure server… attempt 1 of 3</p>
+      <p class="muted small">The secure server can sleep when idle, so the first request may take a little while.
+        KindMeet retries automatically and stops after about a minute — you will not be left loading forever.</p>
+    </div>`;
+  async function fetchWalletWithWakeRetry(host) {
+    for (let attempt = 1; attempt <= 3; attempt += 1) {
+      const status = host.querySelector('[data-km-load-status]');
+      if (status) status.textContent = `Waking secure server… attempt ${attempt} of 3`;
+      try {
+        return await boundedAttempt(api('/api/wallet', { timeoutMs: 15000 }), 15000);
+      } catch (error) {
+        if (error?.status !== 0 || attempt === 3) throw error;
+        if (status) status.textContent = `Waking secure server… attempt ${attempt + 1} of 3`;
+        await pause(2000);
+      }
+    }
+    throw Object.assign(new Error('NETWORK_ERROR'), { status: 0 });
+  }
+  function wakeErrorBox(error, label, retryAttr) {
+    if (error?.status === 401 || error?.status === 503) return errorBox(error, label);
+    const network = error?.status === 0;
+    return `<div class="card panel km-wake-error" role="alert">
+      <h3>We couldn't load your ${esc(label)} yet</h3>
+      <p class="muted">${network
+        ? 'The secure server did not respond after 3 attempts. It may still be waking up — your balance has not changed and nothing was charged. Check your connection and try again in a moment.'
+        : esc(messageFor(error))}</p>
+      <button class="btn btn-primary" type="button" ${retryAttr}>Retry</button>
+    </div>`;
+  }
+  const bindWakeRetry = (host, retryAttr, rerun) => {
+    host.querySelector(`[${retryAttr}]`)?.addEventListener('click', () => { rerun(); });
+  };
 
   /* PayPal: SDK loads only when config says configured with a client id. */
   let sdkPromise = null;
@@ -383,22 +448,80 @@
       </article>`;
     }).join('')}</div>`;
   }
+  /* Totals derived honestly from the transactions the API returned.
+   * GET /api/wallet returns only the latest 50 transactions, so these
+   * are labelled "from your history shown" — never lifetime totals.
+   * Deposits count positive DEPOSIT credits; earnings count
+   * referral/reward/earn credits (USD and coins kept separate, never
+   * converted or mixed); withdrawals are the net of withdrawal holds
+   * and refunds. Failed/cancelled/rejected rows never count. */
+  function walletTotals(txs) {
+    const bucket = () => ({ usdCents: 0, coins: 0, hasUsd: false, hasCoins: false });
+    const totals = { deposits: bucket(), earnings: bucket(), withdrawals: bucket() };
+    for (const tx of txs) {
+      const type = String(tx.type || '').toUpperCase();
+      const status = String(tx.status || '').toUpperCase();
+      if (['FAILED', 'CANCELLED', 'CANCELED', 'REJECTED'].includes(status)) continue;
+      const usd = tx.amountUsdCents == null ? null : Number(tx.amountUsdCents);
+      const coinAmount = tx.amountCoins == null ? null : Number(tx.amountCoins);
+      let target = null;
+      if (type === 'DEPOSIT') {
+        if (!(usd > 0)) continue;
+        target = totals.deposits;
+      } else if (/REFERRAL|REWARD|EARN|BONUS/.test(type)) {
+        target = totals.earnings;
+      } else if (/WITHDRAWAL/.test(type)) {
+        target = totals.withdrawals;
+      } else continue;
+      if (usd != null && Number.isFinite(usd) && usd !== 0) { target.usdCents += usd; target.hasUsd = true; }
+      if (coinAmount != null && Number.isFinite(coinAmount) && coinAmount !== 0) { target.coins += coinAmount; target.hasCoins = true; }
+    }
+    return totals;
+  }
+  function totalText(bucket, { absolute = false } = {}) {
+    const usd = absolute ? Math.abs(bucket.usdCents) : bucket.usdCents;
+    const coinAmount = absolute ? Math.abs(bucket.coins) : bucket.coins;
+    const parts = [];
+    if (bucket.hasUsd) parts.push(usdCents(usd));
+    if (bucket.hasCoins) parts.push(coins(coinAmount));
+    return parts.length ? parts.join(' · ') : usdCents(0);
+  }
+  function walletTotalsRow(wallet) {
+    const txs = listOf(wallet, 'transactions');
+    const totals = walletTotals(txs);
+    const shown = txs.length >= 50
+      ? 'from your history shown (latest 50 transactions)'
+      : 'from your history shown';
+    return `<section class="km-card km-wallet-totals" aria-label="Wallet totals ${esc(shown)}">
+      <div class="km-totals-head"><h2>Totals</h2><span class="muted small">${esc(shown)}</span></div>
+      <div class="km-totals-row">
+        <div class="km-total"><span class="km-stat-label">Total deposits</span>
+          <div class="km-total-value">${esc(totalText(totals.deposits))}</div></div>
+        <div class="km-total"><span class="km-stat-label">Total earnings</span>
+          <div class="km-total-value">${esc(totalText(totals.earnings))}</div></div>
+        <div class="km-total"><span class="km-stat-label">Total withdrawals</span>
+          <div class="km-total-value">${esc(totalText(totals.withdrawals, { absolute: true }))}</div></div>
+      </div>
+      <p class="muted small">Calculated only from the transactions shown on this page${txs.length >= 50 ? ' — older activity beyond the latest 50 is not included' : ''}. USD and coins are shown separately and are never converted.</p>
+    </section>`;
+  }
   function walletBalanceCards(wallet, walletPrefix = '') {
     const pending = wallet.pendingUsdCents;
     return `<div class="km-grid km-balances">
       <section class="km-card km-balance"><span class="km-stat-label">Available balance (USD)</span>
         <div class="km-stat-value">${esc(usdCents(wallet.balanceUsdCents))}</div>
         <p class="km-stat-sub">Spendable now: send money, buy coins or pay for premium.</p>
-        <div class="km-actions"><a class="btn btn-primary btn-sm" href="${walletPrefix}#deposit">Deposit</a>
-        <a class="btn btn-outline btn-sm" href="${walletPrefix}#send-money">Send money</a>
-        <a class="btn btn-outline btn-sm" href="earnings.html">Earnings &amp; withdrawals</a></div></section>
+        <div class="km-actions km-balance-actions"><a class="btn btn-primary btn-sm" href="${walletPrefix}#deposit">Deposit</a>
+        <a class="btn btn-outline btn-sm" href="earnings.html#withdraw">Withdraw</a>
+        <a class="btn btn-outline btn-sm" href="${walletPrefix}#send-money">Send</a></div></section>
       <section class="km-card"><span class="km-stat-label">Pending (USD)</span>
         <div class="km-stat-value">${esc(usdCents(pending))}</div>
         <p class="km-stat-sub">${pending ? 'Waiting for confirmation — not spendable until KindMeet confirms it.' : 'Nothing is waiting for confirmation.'}</p></section>
       <section class="km-card"><span class="km-stat-label">Coin balance</span>
         <div class="km-stat-value">${wallet.balanceCoins == null ? '—' : esc(coins(wallet.balanceCoins))}</div>
         <p class="km-stat-sub">Coins are separate from your USD balance.</p></section>
-    </div>`;
+    </div>
+    ${walletTotalsRow(wallet)}`;
   }
   function withdrawalRows(rows) {
     if (!rows.length) return emptyRow('No withdrawal requests yet.');
@@ -557,13 +680,17 @@
   async function renderWallet(host, flash) {
     const head = hero('Wallet', 'Your KindMeet wallet', 'One USD balance for deposits, sending money, coins and premium — plus your coin balance.');
     if (!isSignedIn()) { host.innerHTML = head + signInPanel('wallet'); return; }
-    host.innerHTML = head + loading;
+    host.innerHTML = head + wakeLoading('wallet');
     try {
-      const [wallet, config, mine] = await Promise.all([
-        api('/api/wallet'),
-        publicConfig().catch(() => ({})),
-        api('/api/subscriptions/me').catch((error) => ({ error })),
-      ]);
+      /* Config/subscription run alongside the wallet fetch with their
+         own 10s cap and honest fallbacks, so neither can block the
+         wallet display behind a sleeping server. */
+      const configPromise = boundedAttempt(publicConfig(10000), 10000).catch(() => ({}));
+      const subscriptionPromise = boundedAttempt(
+        api('/api/subscriptions/me', { timeoutMs: 10000 }), 10000,
+      ).catch((error) => ({ error }));
+      const wallet = await fetchWalletWithWakeRetry(host);
+      const [config, mine] = await Promise.all([configPromise, subscriptionPromise]);
       const limits = walletLimits(config);
       const packages = listOf(config, 'coinPackages');
       const plans = listOf(config, 'plans');
@@ -645,19 +772,30 @@
       const anchor = ['deposit', 'send-money', 'buy-coins', 'premium', 'history'].includes(location.hash.slice(1))
         ? document.getElementById(location.hash.slice(1)) : null;
       if (anchor && !flash) anchor.scrollIntoView();
-    } catch (error) { host.innerHTML = head + errorBox(error, 'wallet'); }
+    } catch (error) {
+      host.innerHTML = head + wakeErrorBox(error, 'wallet', 'data-km-wallet-retry');
+      bindWakeRetry(host, 'data-km-wallet-retry', () => renderWallet(host));
+    }
   }
 
   async function renderEarnings(host) {
     const head = hero('Earnings', 'Your earnings', 'Your USD and coin balances, referral rewards and coin withdrawals.');
     if (!isSignedIn()) { host.innerHTML = head + signInPanel('earnings'); return; }
-    host.innerHTML = head + loading;
+    host.innerHTML = head + wakeLoading('earnings');
     try {
-      const [wallet, referrals, withdrawals, config] = await Promise.all([
-        api('/api/wallet'),
-        api('/api/referrals/me').catch((error) => ({ error })),
-        api('/api/wallet/withdrawals').catch((error) => ({ error })),
-        publicConfig().catch(() => ({})),
+      /* Same bounded wake-up as the wallet: the wallet fetch retries
+         network/timeout failures only, and the supporting calls run
+         alongside it with a 10s cap and honest fallbacks. */
+      const referralsPromise = boundedAttempt(
+        api('/api/referrals/me', { timeoutMs: 10000 }), 10000,
+      ).catch((error) => ({ error }));
+      const withdrawalsPromise = boundedAttempt(
+        api('/api/wallet/withdrawals', { timeoutMs: 10000 }), 10000,
+      ).catch((error) => ({ error }));
+      const configPromise = boundedAttempt(publicConfig(10000), 10000).catch(() => ({}));
+      const wallet = await fetchWalletWithWakeRetry(host);
+      const [referrals, withdrawals, config] = await Promise.all([
+        referralsPromise, withdrawalsPromise, configPromise,
       ]);
       const limits = walletLimits(config);
       const earningTxs = listOf(wallet, 'transactions').filter((tx) => /earn|referral|reward|bonus/i.test(`${tx.type || ''} ${tx.description || ''}`));
@@ -669,14 +807,18 @@
           ${referralUsd == null ? '' : `<p class="km-stat-sub">Plus ${esc(usdCents(referralUsd))} in USD referral earnings.</p>`}
           <p class="km-stat-sub"><a href="referrals.html">Invite friends and earn</a> ·
           <a href="wallet.html#deposit">Deposit USD</a> · <a href="wallet.html#send-money">Send money</a></p></section>
-        <section class="km-card"><h2>Request a coin withdrawal</h2>
+        <section class="km-card km-anchor" id="withdraw"><h2>Request a coin withdrawal</h2>
           <p class="muted">Withdraw from ${esc(usdCents(limits.withdrawalMinUsdCents))} (${esc(limits.withdrawalMinCoins)} coins). Withdrawals pay out your coin balance. Your USD wallet balance is spent or sent from the <a href="wallet.html">wallet page</a>.</p>
           ${withdrawalForm(wallet.balanceCoins, limits)}</section>
         <section class="km-card"><h2>Withdrawal history</h2>${withdrawals.error ? errorBox(withdrawals.error, 'earnings') : withdrawalRows(listOf(withdrawals, 'withdrawals'))}</section>
         <section class="km-card"><h2>Earning transactions</h2>${transactionRows(earningTxs)}
           <p class="muted small">Full history — deposits, transfers and purchases — is on the <a href="wallet.html#history">wallet page</a>.</p></section>`;
       bindWithdrawalForm(host, () => renderEarnings(host));
-    } catch (error) { host.innerHTML = head + errorBox(error, 'earnings'); }
+      if (location.hash === '#withdraw') document.getElementById('withdraw')?.scrollIntoView();
+    } catch (error) {
+      host.innerHTML = head + wakeErrorBox(error, 'earnings', 'data-km-earnings-retry');
+      bindWakeRetry(host, 'data-km-earnings-retry', () => renderEarnings(host));
+    }
   }
 
   async function renderReferrals(host) {

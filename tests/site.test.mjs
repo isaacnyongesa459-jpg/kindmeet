@@ -42,11 +42,11 @@ test('pages show a branded loading screen with an inline boot watchdog', () => {
     assert.match(html, /km-boot-retry/, `${file} retry recovery`);
     assert.match(html, /sha256-rMRISdNHBNNznEFGFMOFG8Z\+YjtGSQD9ktBORmmfXME=/, `${file} CSP allows watchdog`);
     // Versioned assets: fresh HTML can never pair with stale cached JS/CSS.
-    assert.match(html, /assets\/js\/app\.js\?v=29/, `${file} versioned app.js`);
-    assert.match(html, /assets\/css\/aurora\.css\?v=29/, `${file} versioned aurora.css`);
+    assert.match(html, /assets\/js\/app\.js\?v=30/, `${file} versioned app.js`);
+    assert.match(html, /assets\/css\/aurora\.css\?v=30/, `${file} versioned aurora.css`);
   }
   const admin = read('admin/index.html');
-  assert.match(admin, /\.\.\/assets\/js\/app\.js\?v=29/, 'admin versioned app.js');
+  assert.match(admin, /\.\.\/assets\/js\/app\.js\?v=30/, 'admin versioned app.js');
   assert.match(admin, /sha256-dkldVgwZvaCgGk185DeAXTQmkBmt\/AhWegeVXKHkZAY=/, 'admin CSP allows watchdog');
   assert.doesNotMatch(read('assets/css/site.css'), /body:not\(\.page-ready\)\s+#app\s*\{[^}]*opacity:\s*0/s);
   assert.match(read('assets/js/app.js'), /KindMeet failed to initialize:/, 'boot failures are caught and reported');
@@ -54,7 +54,7 @@ test('pages show a branded loading screen with an inline boot watchdog', () => {
   const sw = read('sw.js');
   assert.match(sw, /networkFirstAsset/, 'JS/CSS network-first in SW');
   assert.match(sw, /cache: 'reload'/, 'precache bypasses HTTP cache');
-  assert.match(sw, /assets\/js\/app\.js\?v=29/, 'versioned app.js precached');
+  assert.match(sw, /assets\/js\/app\.js\?v=30/, 'versioned app.js precached');
 });
 
 test('navigation contains all 16 required public pages with real files', () => {
@@ -214,7 +214,7 @@ test('premium redesign layer is shipped on every page and precached', () => {
   assert.match(admin, /\.\.\/assets\/css\/redesign\.css/, 'admin redesign.css');
   assert.match(admin, /\.\.\/assets\/js\/redesign\.js/, 'admin redesign.js');
   const sw = read('sw.js');
-  assert.match(sw, /kindmeet-v29/, 'service worker cache bumped for Tap Game');
+  assert.match(sw, /kindmeet-v30/, 'service worker cache bumped');
   assert.match(sw, /assets\/css\/aurora\.css/, 'aurora.css precached');
   assert.match(read('assets/js/app.js'), /delegatedForms/, 'auth form handler delegated so re-renders cannot orphan Sign Up');
   assert.match(read('assets/js/app.js'), /Please complete:/, 'validation errors shown in status area');
@@ -300,8 +300,8 @@ test('account layer ships wallet/earnings/referrals/notifications/security/help 
 test('tap game page: server-backed KindMeet Tap Game, honest coins, Party Rooms coming-soon', () => {
   for (const [file] of PAGES) {
     const html = read(file);
-    assert.match(html, /assets\/css\/party\.css\?v=29/, `${file} party.css v29`);
-    assert.match(html, /assets\/js\/party\.js\?v=29/, `${file} party.js v29`);
+    assert.match(html, /assets\/css\/party\.css\?v=30/, `${file} party.css v30`);
+    assert.match(html, /assets\/js\/party\.js\?v=30/, `${file} party.js v30`);
     assert.ok(html.indexOf('assets/js/party.js') > html.indexOf('assets/js/premium.js'), `${file} party.js loads after premium.js`);
   }
   const gamesPage = PAGES.find(([f]) => f === 'games.html');
@@ -320,9 +320,9 @@ test('tap game page: server-backed KindMeet Tap Game, honest coins, Party Rooms 
   assert.match(read('assets/js/ui.js'), /\['Tap Game','games\.html','dice','Play'\]/, 'drawer Tap Game with Play badge');
   assert.equal(NAV.PAGE_TITLES.games, 'Tap Game', 'page title Tap Game');
   const sw = read('sw.js');
-  assert.match(sw, /kindmeet-v29/, 'SW bumped to v29 for Tap Game');
-  assert.match(sw, /assets\/css\/party\.css\?v=29/, 'party.css v29 precached');
-  assert.match(sw, /assets\/js\/party\.js\?v=29/, 'party.js v29 precached');
+  assert.match(sw, /kindmeet-v30/, 'SW bumped to v30');
+  assert.match(sw, /assets\/css\/party\.css\?v=30/, 'party.css v30 precached');
+  assert.match(sw, /assets\/js\/party\.js\?v=30/, 'party.js v30 precached');
   assert.match(sw, /games\.html/, 'games.html prefetched');
   const manifest = JSON.parse(read('manifest.webmanifest'));
   assert.ok(manifest.shortcuts.some((s) => s.url.includes('games.html') && s.name === 'Tap Game'), 'Tap Game shortcut');
@@ -739,7 +739,7 @@ test('christmas festival page, headline, quick actions and API contract', () => 
   assert.equal(NAV.NAV_BOTTOM.map((i) => i.label).join(','), 'Discover,Likes,Messages,Wallet,Profile', 'bottom nav unchanged');
   // Service worker precaches the festival and is bumped.
   const sw = read('sw.js');
-  assert.match(sw, /kindmeet-v29/, 'SW bumped to v29');
+  assert.match(sw, /kindmeet-v30/, 'SW bumped to v30');
   assert.match(sw, /assets\/css\/christmas\.css/, 'christmas.css precached');
   assert.match(sw, /assets\/js\/christmas\.js/, 'christmas.js precached');
   assert.match(sw, /'christmas\.html'/, 'christmas.html precached');
@@ -797,4 +797,73 @@ test('money limits: deposit $1, withdraw $5, coins from $0.50', async () => {
   assert.match(premium, /WITHDRAWAL_BELOW_MINIMUM/, 'withdrawal error mapped');
   assert.match(premium, /withdrawalMinCoins/, 'withdrawal min coins from config');
   assert.match(premium, /data-min-coins/, 'client withdrawal validation');
+});
+
+test('wallet loading is bounded with wake-up status, retry and honest totals', () => {
+  const premium = read('assets/js/premium.js');
+  const aurora = read('assets/css/aurora.css');
+  // Wallet fetch: 15s timeout through api options, 3 attempts, network/
+  // timeout (status 0) only, 2s pause, live attempt status — never the
+  // old unbounded Promise.all behind a generic loading card.
+  assert.match(premium, /api\('\/api\/wallet', \{ timeoutMs: 15000 \}\)/, 'wallet fetch capped at 15s');
+  assert.match(premium, /for \(let attempt = 1; attempt <= 3; attempt \+= 1\)/, 'three wallet attempts');
+  assert.match(premium, /error\?\.status !== 0 \|\| attempt === 3/, 'only network/timeout failures retried, HTTP answers are not');
+  assert.match(premium, /await pause\(2000\)/, '2s pause between attempts');
+  assert.match(premium, /Waking secure server… attempt \$\{attempt\} of 3/, 'wake-up attempt status copy');
+  assert.match(premium, /data-km-load-status/, 'loading card has a status element');
+  assert.match(premium, /you will not be left loading forever/, 'bounded loading promised honestly');
+  assert.ok(!/Promise\.all\(\[\s+api\('\/api\/wallet'\)/.test(premium), 'wallet no longer blocked in an unbounded Promise.all');
+  // Config/subscription (and earnings support calls) cannot block the
+  // wallet: 10s cap each with honest fallbacks.
+  assert.match(premium, /boundedAttempt\(publicConfig\(10000\), 10000\)\.catch\(\(\) => \(\{\}\)\)/, 'config 10s cap with {} fallback');
+  assert.match(premium, /api\('\/api\/subscriptions\/me', \{ timeoutMs: 10000 \}\)/, 'subscription 10s cap');
+  assert.match(premium, /\.catch\(\(error\) => \(\{ error \}\)\)/, 'subscription {error} fallback');
+  assert.match(premium, /api\('\/api\/referrals\/me', \{ timeoutMs: 10000 \}\)/, 'earnings referrals 10s cap');
+  assert.match(premium, /api\('\/api\/wallet\/withdrawals', \{ timeoutMs: 10000 \}\)/, 'earnings withdrawals 10s cap');
+  // Friendly bounded error with an in-place Retry that re-runs the render.
+  assert.match(premium, /did not respond after 3 attempts/, 'bounded wallet error copy');
+  assert.match(premium, /data-km-wallet-retry/, 'wallet Retry button');
+  assert.match(premium, /bindWakeRetry\(host, 'data-km-wallet-retry', \(\) => renderWallet\(host\)\)/, 'wallet Retry re-runs renderWallet');
+  assert.match(premium, /bindWakeRetry\(host, 'data-km-earnings-retry', \(\) => renderEarnings\(host\)\)/, 'earnings Retry re-runs renderEarnings');
+  assert.match(premium, /addEventListener\('click'/, 'Retry click is bound, not a page reload');
+  // Totals from the history shown (backend returns latest 50 only).
+  assert.match(premium, /from your history shown \(latest 50 transactions\)/, 'totals labelled from history shown');
+  assert.match(premium, /Total deposits/, 'total deposits shown');
+  assert.match(premium, /Total earnings/, 'total earnings shown');
+  assert.match(premium, /Total withdrawals/, 'total withdrawals shown');
+  assert.match(premium, /type === 'DEPOSIT'/, 'deposits from DEPOSIT type');
+  assert.match(premium, /if \(!\(usd > 0\)\) continue/, 'only positive deposits count');
+  assert.match(premium, /\/REFERRAL\|REWARD\|EARN\|BONUS\//, 'earnings from referral/reward/earn types');
+  assert.match(premium, /\/WITHDRAWAL\//, 'withdrawals from withdrawal types');
+  assert.match(premium, /key === 'completed' \? 'Successful'/, 'completed status displays as Successful');
+  assert.match(aurora, /\.km-status-completed/, 'Successful chip styled');
+  // Premium fintech balance card with Deposit / Withdraw / Send actions.
+  assert.match(premium, /km-balance-actions/, 'balance actions row');
+  assert.match(premium, /#deposit">Deposit<\/a>/, 'Deposit action');
+  assert.match(premium, /earnings\.html#withdraw">Withdraw<\/a>/, 'Withdraw action links to earnings');
+  assert.match(premium, /#send-money">Send<\/a>/, 'Send action');
+  assert.match(aurora, /\.km-balance \{[^}]*linear-gradient\(135deg, #3d1a33 0%, #6b2d52 55%, #b93d52/s, 'plum-to-rose balance gradient');
+  assert.match(aurora, /\.km-totals-row/, 'totals row styled');
+  assert.match(aurora, /\.km-wake-loading/, 'wake loading styled');
+});
+
+test('footer safety link replaces duplicate email; quick exit clears footer and nav', () => {
+  const ui = read('assets/js/ui.js');
+  const aurora = read('assets/css/aurora.css');
+  const footer = ui.slice(ui.indexOf('function footerMarkup()'), ui.indexOf('function layout('));
+  assert.match(footer, /icon\('shield', 15\)\} <a href="\$\{KM_BASE\}safety\.html">Your Safety &amp; Privacy<\/a>/, 'shield safety link to safety.html');
+  assert.equal((footer.match(/Kindmeet\.love@gmail\.com/g) || []).length, 2, 'footer email appears once (mailto + label), not duplicated');
+  assert.ok(!/icon\('shield'[^<]*<a href="mailto:/.test(footer), 'no shield email line in footer');
+  assert.match(aurora, /\.footer \.footer-social \{[^}]*justify-content: flex-start; align-items: center;/s, 'footer social row aligned with brand column');
+  // Quick exit: desktop bottom-left, mobile above bottom nav + safe area,
+  // below the bottom nav in stacking order, footer clearance padding.
+  assert.match(aurora, /\.km-quick-exit \{\s+left: 20px; bottom: 20px; z-index: 60;/, 'quick exit desktop 20px/20px below bottom nav z-index');
+  assert.match(aurora, /\.km-quick-exit \{ left: 16px; bottom: calc\(96px \+ env\(safe-area-inset-bottom\)\); \}/, 'quick exit mobile above bottom nav + safe area');
+  assert.match(aurora, /\.footer \{ padding-bottom: calc\(90px \+ env\(safe-area-inset-bottom\)\); \}/, 'footer mobile bottom clearance');
+  assert.match(aurora, /calc\(84px \+ env\(safe-area-inset-bottom\)\)/, 'footer desktop bottom clearance');
+  // Asset version and service worker bumped together.
+  assert.match(read('scripts/generate-pages.mjs'), /ASSET_VERSION = '30'/, 'ASSET_VERSION 30');
+  assert.match(read('sw.js'), /kindmeet-v30/, 'SW v30');
+  assert.match(read('wallet.html'), /assets\/js\/premium\.js\?v=30/, 'wallet page versioned premium.js');
+  assert.match(read('earnings.html'), /assets\/css\/aurora\.css\?v=30/, 'earnings page versioned aurora.css');
 });

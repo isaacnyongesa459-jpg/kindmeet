@@ -563,7 +563,7 @@ function footerMarkup() {
         <a class="brand" href="${KM_BASE}index.html">${BRAND}</a>
         <p class="muted">A softer way to date. Meet people with real intentions, in a space built on kindness and privacy.</p>
         <p class="footer-contact">${icon('mail', 15)} <a href="mailto:Kindmeet.love@gmail.com">Kindmeet.love@gmail.com</a></p>
-        <p class="footer-contact">${icon('shield', 15)} <a href="mailto:Kindmeet.love@gmail.com">Kindmeet.love@gmail.com</a></p>
+        <p class="footer-contact footer-safety">${icon('shield', 15)} <a href="${KM_BASE}safety.html">Your Safety &amp; Privacy</a></p>
         <button class="btn btn-soft install-btn" type="button" data-install hidden>${icon('download', 16)} Install the app</button>
         ${socialIconsMarkup()}
       </div>

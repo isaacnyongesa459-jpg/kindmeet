@@ -485,7 +485,11 @@ body.km-scrolled .topbar { box-shadow: var(--km-shadow); }
   background: var(--km-gradient-deep); color: #f3e6ee;
   border-top: 1px solid color-mix(in srgb, var(--km-gold) 45%, transparent);
   border-radius: 36px 36px 0 0;
-  padding: clamp(48px, 6vw, 72px) clamp(18px, 4vw, 44px) 28px;
+  /* Bottom clearance so the fixed Quick exit (bottom 20px, ~48px tall
+     on desktop) never covers the footer social row or footer-bottom
+     when scrolled to the very end of the page. */
+  padding: clamp(48px, 6vw, 72px) clamp(18px, 4vw, 44px)
+    calc(84px + env(safe-area-inset-bottom));
 }
 .footer-top {
   max-width: 1240px; margin: auto; display: grid;
@@ -496,8 +500,17 @@ body.km-scrolled .topbar { box-shadow: var(--km-shadow); }
 .footer .muted { color: #cbb3c4; }
 .footer-brand p { max-width: 320px; font-size: 14.5px; }
 .footer-contact { display: flex; align-items: center; gap: 9px; font-size: 14.5px; margin: 10px 0; }
-.footer-contact .icon { color: var(--km-gold); }
+.footer-contact .icon { color: var(--km-gold); flex: 0 0 auto; }
+.footer-contact a { min-height: 24px; display: inline-flex; align-items: center; overflow-wrap: anywhere; }
 .footer-contact a:hover { color: #fff; text-decoration: underline; text-underline-offset: 3px; }
+.footer-safety a { font-weight: 650; color: #fff; }
+/* Footer social row: left-aligned with the brand column, even spacing,
+   and room below so it clears the floating Quick exit at page end. */
+.footer .footer-social {
+  justify-content: flex-start; align-items: center;
+  gap: 10px; margin-top: 18px; margin-bottom: 6px;
+}
+.footer .footer-social-link { flex: 0 0 44px; }
 .footer .install-btn {
   margin-top: 16px; min-height: 44px;
   background: rgba(255, 255, 255, .1); color: #fff;
@@ -1506,12 +1519,72 @@ input[type="checkbox"], input[type="radio"] { accent-color: var(--km-rose); }
 .km-card { padding: 22px; }
 .km-card h2, .km-card h3 { margin-top: 0; }
 .km-balances .km-card { display: grid; align-content: start; gap: 4px; }
+/* Premium fintech balance card: deep plum-to-rose gradient, ivory type,
+   one soft gold glow. Deposit / Withdraw / Send sit on the card. */
 .km-balance {
-  background: linear-gradient(135deg, var(--km-cream-soft),
-    var(--km-rose-soft) 72%, var(--km-iris-soft));
-  border-color: color-mix(in srgb, var(--km-gold) 45%, var(--km-line));
-  box-shadow: var(--km-shadow-sm);
+  position: relative; overflow: hidden; isolation: isolate;
+  background: linear-gradient(135deg, #3d1a33 0%, #6b2d52 55%, #b93d52 118%);
+  color: #fff;
+  border: 1px solid color-mix(in srgb, var(--km-gold) 48%, transparent);
+  box-shadow: var(--km-shadow-glow);
+  padding: clamp(22px, 3vw, 30px);
 }
+.km-balance::after {
+  content: ''; position: absolute; z-index: -1; pointer-events: none;
+  width: 260px; height: 260px; border-radius: 50%;
+  right: -90px; top: -130px;
+  background: radial-gradient(circle, rgba(232, 201, 138, .38), transparent 68%);
+}
+.km-balance .km-stat-label { color: #f0d9a8; }
+.km-balance .km-stat-value {
+  color: #fff; font-size: clamp(2.3rem, 5vw, 3.2rem); line-height: 1.05;
+}
+.km-balance .km-stat-sub { color: #f3e6ee; }
+.km-balance-actions { gap: 10px; margin-top: 16px; }
+.km-balance-actions .btn { flex: 1 1 auto; }
+.km-balance .btn-primary {
+  background: #fffdf8; color: #3d1a33; box-shadow: var(--km-shadow);
+}
+.km-balance .btn-primary:hover { color: #3d1a33; background: #fff; }
+.km-balance .btn-outline {
+  background: rgba(255, 255, 255, .13); color: #fff;
+  border-color: rgba(255, 255, 255, .42); box-shadow: none;
+  backdrop-filter: blur(6px); -webkit-backdrop-filter: blur(6px);
+}
+.km-balance .btn-outline:hover {
+  background: rgba(255, 255, 255, .24); color: #fff;
+  border-color: rgba(255, 255, 255, .65);
+}
+@media (min-width: 901px) {
+  .km-balances { grid-template-columns: minmax(0, 1.65fr) minmax(0, 1fr) minmax(0, 1fr); }
+}
+/* Wallet totals (from the history shown) + bounded wake-up states */
+.km-wallet-totals { margin-top: 16px; }
+.km-totals-head {
+  display: flex; flex-wrap: wrap; align-items: baseline;
+  justify-content: space-between; gap: 6px 14px; margin-bottom: 14px;
+}
+.km-totals-head h2 { margin: 0; font-size: 24px; }
+.km-totals-row {
+  display: grid; gap: 12px;
+  grid-template-columns: repeat(auto-fit, minmax(min(170px, 100%), 1fr));
+}
+.km-total {
+  padding: 16px 18px; border-radius: var(--km-radius-sm);
+  background: var(--km-surface-2); border: 1px solid var(--km-line);
+  min-width: 0;
+}
+.km-total-value {
+  font-family: var(--km-display); font-size: clamp(1.35rem, 3vw, 1.7rem);
+  font-weight: 700; line-height: 1.15; color: var(--km-iris-deep);
+  overflow-wrap: anywhere; margin-top: 4px;
+}
+.km-wallet-totals > p { margin: 12px 0 0; }
+.km-wake-loading, .km-wake-error { display: grid; gap: 6px; justify-items: start; }
+.km-wake-title { margin: 0; font-weight: 700; font-size: 1.05rem; }
+.km-wake-loading p, .km-wake-error p { margin: 0; }
+.km-wake-error h3 { margin: 0; }
+.km-wake-error .btn { margin-top: 10px; }
 .km-stat-label {
   font-size: .78rem; font-weight: 700; letter-spacing: .12em;
   text-transform: uppercase; color: var(--km-muted);
@@ -1532,6 +1605,17 @@ input[type="checkbox"], input[type="radio"] { accent-color: var(--km-rose); }
 .km-chip.cream { background: var(--km-amber-soft); color: var(--km-amber); }
 .km-chip.ok { background: var(--km-teal-soft); color: var(--km-teal); }
 .km-chip.pending { background: var(--km-amber-soft); color: var(--km-amber); }
+.km-status-completed, .km-status-successful, .km-status-paid,
+.km-status-active, .km-status-approved {
+  background: var(--km-teal-soft); color: var(--km-teal);
+}
+.km-status-pending, .km-status-processing, .km-status-created {
+  background: var(--km-amber-soft); color: var(--km-amber);
+}
+.km-status-failed, .km-status-cancelled, .km-status-canceled,
+.km-status-rejected, .km-status-refunded {
+  background: var(--km-danger-soft); color: var(--km-danger);
+}
 .km-actions { display: flex; flex-wrap: wrap; gap: 10px; margin-top: 14px; }
 .km-earn { display: grid; gap: 8px; align-content: start; }
 .km-earn .km-reward { font-weight: 800; color: var(--km-rose); }
@@ -1986,8 +2070,12 @@ input[type="checkbox"], input[type="radio"] { accent-color: var(--km-rose); }
   background: var(--km-surface-2); border: 1px solid var(--km-line);
   border-radius: 6px; padding: 2px 7px; font-family: inherit;
 }
+/* Quick exit: fixed bottom-left, above page content but below the
+   mobile bottom nav (z-index 9999) and modals, so it stays reachable
+   without ever covering navigation. Footer bottom padding (above and
+   in the mobile block) keeps footer social icons clear of it. */
 .km-quick-exit {
-  left: 18px; bottom: 18px; z-index: 70; min-height: 48px;
+  left: 20px; bottom: 20px; z-index: 60; min-height: 48px;
   border-radius: 999px; padding: 13px 21px; cursor: pointer;
   background: var(--km-gradient-deep); color: #fff;
   font: 750 14.5px var(--km-font);
@@ -2163,8 +2251,12 @@ body[data-page="admin"] .km-bottom-nav { display: none !important; }
   /* Drawer sits under the fixed nav; keep its last links clear of it. */
   .drawer { padding-bottom: calc(90px + env(safe-area-inset-bottom)); }
   body[data-page="admin"] { padding-bottom: 0; }
-  .km-quick-exit { bottom: calc(88px + env(safe-area-inset-bottom)); }
-  body[data-page="admin"] .km-quick-exit { bottom: 12px; }
+  /* Above the bottom nav + safe area, left side; footer padding-bottom
+     clearance keeps the social row / footer-bottom clear of the button
+     when scrolled to the end (body padding alone was not enough). */
+  .km-quick-exit { left: 16px; bottom: calc(96px + env(safe-area-inset-bottom)); }
+  .footer { padding-bottom: calc(90px + env(safe-area-inset-bottom)); }
+  body[data-page="admin"] .km-quick-exit { bottom: calc(20px + env(safe-area-inset-bottom)); }
   #toast-host { bottom: calc(92px + env(safe-area-inset-bottom)); }
   .km-toast { bottom: calc(92px + env(safe-area-inset-bottom)); }
 }
@@ -2211,6 +2303,10 @@ body[data-page="admin"] .km-bottom-nav { display: none !important; }
   .cta-band { padding: 32px 24px; border-radius: 26px; }
   .km-hero { padding: 24px 20px; border-radius: 24px; }
   .km-card { padding: 18px; }
+  .km-balance { padding: 22px 20px; }
+  .km-balance-actions .btn { flex: 1 1 30%; padding-inline: 10px; }
+  .km-totals-row { grid-template-columns: minmax(0, 1fr); }
+  .footer .footer-social { gap: 9px; }
   .km-notif { flex-wrap: wrap; }
   .km-amount-input { max-width: none; }
   .km-inline .btn { flex: 1 1 auto; }

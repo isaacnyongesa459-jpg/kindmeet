@@ -256,9 +256,10 @@ const avatarHtml = (profile, size = 64) => profile.profile.photo
 
 /* Public config (features, PayPal, coin packages, plans), cached per page. */
 let publicConfigPromise = null;
-function getPublicConfig() {
+function getPublicConfig(timeoutMs) {
   if (!publicConfigPromise) {
-    publicConfigPromise = api('/api/config/public').catch((error) => { publicConfigPromise = null; throw error; });
+    publicConfigPromise = api('/api/config/public', timeoutMs ? { timeoutMs } : {})
+      .catch((error) => { publicConfigPromise = null; throw error; });
   }
   return publicConfigPromise;
 }
