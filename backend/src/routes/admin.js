@@ -15,6 +15,12 @@ import {
 import {
   festivalConfigSchema, getFestivalConfig, updateFestivalConfig,
 } from '../services/christmas.js';
+import {
+  gameConfigSchema, gameSuspendSchema, getGameConfig, updateGameConfig,
+  listGameSubmissions, approveSubmission, rejectSubmission,
+  setGameSuspended, getGameStats,
+} from '../services/game.js';
+import { gameError } from './game.js';
 
 export const adminRouter = express.Router();
 adminRouter.use(requireAuth);
@@ -323,3 +329,59 @@ adminRouter.put(
     } catch (error) { return next(error); }
   },
 );
+
+// Tap Game admin (game coins are separate from the wallet; approvals
+// credit GameProfile/GameLedger only). Behind the router-level ADMIN guard.
+adminRouter.get('/game/config', async (req, res, next) => {
+  try {
+    return res.json({ config: await getGameConfig(prisma) });
+  } catch (error) { return gameError(res, error) || next(error); }
+});
+
+adminRouter.put('/game/config', validate(gameConfigSchema), async (req, res, next) => {
+  try {
+    return res.json({ config: await updateGameConfig(prisma, req.body) });
+  } catch (error) { return gameError(res, error) || next(error); }
+});
+
+adminRouter.get('/game/submissions', async (req, res, next) => {
+  try {
+    const submissions = await listGameSubmissions(prisma, {
+      status: typeof req.query.status === 'string' ? req.query.status : undefined,
+    });
+    return res.json({ submissions });
+  } catch (error) { return gameError(res, error) || next(error); }
+});
+
+adminRouter.post('/game/submissions/:id/approve', async (req, res, next) => {
+  try {
+    return res.json(await approveSubmission(prisma, {
+      submissionId: req.params.id, adminId: req.auth.sub,
+    }));
+  } catch (error) { return gameError(res, error) || next(error); }
+});
+
+adminRouter.post('/game/submissions/:id/reject', async (req, res, next) => {
+  try {
+    return res.json(await rejectSubmission(prisma, {
+      submissionId: req.params.id, adminId: req.auth.sub,
+    }));
+  } catch (error) { return gameError(res, error) || next(error); }
+});
+
+adminRouter.post(
+  '/game/users/:id/suspend', validate(gameSuspendSchema),
+  async (req, res, next) => {
+    try {
+      return res.json(await setGameSuspended(prisma, {
+        userId: req.params.id, suspended: req.body.suspended,
+      }));
+    } catch (error) { return gameError(res, error) || next(error); }
+  },
+);
+
+adminRouter.get('/game/stats', async (req, res, next) => {
+  try {
+    return res.json(await getGameStats(prisma));
+  } catch (error) { return gameError(res, error) || next(error); }
+});

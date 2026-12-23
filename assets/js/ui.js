@@ -15,7 +15,7 @@ const NAV_PRIMARY = [
   { page: 'browse', href: 'browse.html', label: 'Browse Profiles' },
   { page: 'matches', href: 'matches.html', label: 'Matches' },
   { page: 'events', href: 'events.html', label: 'Events' },
-  { page: 'games', href: 'games.html', label: 'Games', badge: 'Soon' },
+  { page: 'games', href: 'games.html', label: 'Games', badge: 'Play' },
 ];
 
 const NAV_MORE = [
@@ -42,7 +42,7 @@ const NAV_SECTIONS = [
     ['Likes Received','likes.html','heart'], ['My Matches','matches.html','users'],
   ]},
   { title: 'Connect & Communicate', items: [
-    ['Party & Games','games.html','dice','Soon'],
+    ['Tap Game','games.html','dice','Play'],
     ['Messages','messages.html','message'], ['Voice Calls','messages.html?feature=voice-calls','phone','Not connected'],
     ['Video Calls','messages.html?feature=video-calls','video','Not connected'],
     ['Conversations','messages.html','message'],
@@ -86,7 +86,7 @@ const NAV_FOOTER_GROUPS = [
     links: [
       { href: 'discover.html', label: 'Discover' },
       { href: 'christmas.html', label: '🎄 Christmas Festival' },
-      { href: 'games.html', label: 'Party & Games' },
+      { href: 'games.html', label: 'Tap Game' },
       { href: 'browse.html', label: 'Browse Profiles' },
       { href: 'matches.html', label: 'Matches' },
       { href: 'events.html', label: 'Events' },
@@ -158,7 +158,7 @@ const PAGE_TITLES = {
   notifications: 'Notifications',
   security: 'Security Centre',
   help: 'Help Centre',
-  games: 'Party & Games',
+  games: 'Tap Game',
   christmas: 'Christmas Love Festival',
 };
 

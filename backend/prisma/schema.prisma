@@ -132,6 +132,10 @@ model User {
   receivedGifts  GiftTransaction[]  @relation("receivedGifts")
   christmasWishes ChristmasWish[]
   dailyRewardClaims DailyRewardClaim[]
+  // Tap Game (game coins are separate from the wallet).
+  gameProfile    GameProfile?
+  gameLedger     GameLedger[]
+  gameTaskSubmissions GameTaskSubmission[]
 }
 
 model Wallet {
@@ -475,4 +479,86 @@ model FestivalConfig {
   endDate          DateTime?
   dailyRewardCoins Int       @default(25)
   updatedAt        DateTime  @updatedAt
+}
+
+// Tap Game: game coins live here and in GameLedger only — never in the
+// wallet. One profile per user; dailyDateKey/dailyEarned track the UTC
+// day's tap earnings against the daily limit, lastClaimDate the daily
+// reward streak, lastAutoAt the offline auto-earnings clock.
+model GameProfile {
+  id              String    @id @default(cuid())
+  userId          String    @unique
+  user            User      @relation(fields: [userId], references: [id], onDelete: Cascade)
+  balance         Int       @default(0)
+  totalEarned     Int       @default(0)
+  perTapLevel     Int       @default(0)
+  autoLevel       Int       @default(0)
+  dailyLimitLevel Int       @default(0)
+  multiplierLevel Int       @default(0)
+  streak          Int       @default(0)
+  lastClaimDate   String?
+  dailyDateKey    String?
+  dailyEarned     Int       @default(0)
+  lastAutoAt      DateTime?
+  suspended       Boolean   @default(false)
+  createdAt       DateTime  @default(now())
+  updatedAt       DateTime  @updatedAt
+
+  @@index([balance])
+  @@index([totalEarned])
+}
+
+// Signed game-coin movements. `ref` is unique and namespaced in code
+// (tap:/upgrade:/daily:/auto:/task-approve:), so a retried or racing
+// operation can never credit or debit twice.
+model GameLedger {
+  id           String   @id @default(cuid())
+  userId       String
+  user         User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+  type         String
+  amount       Int
+  balanceAfter Int
+  ref          String   @unique
+  metadata     Json?
+  createdAt    DateTime @default(now())
+
+  @@index([userId, createdAt])
+  @@index([type, createdAt])
+}
+
+// Follow tasks use dateKey "once"; daily tasks the UTC date. Rewards are
+// paid only on admin approval (status PENDING -> APPROVED), never on
+// submit. A REJECTED submission may be resubmitted (back to PENDING).
+model GameTaskSubmission {
+  id           String    @id @default(cuid())
+  userId       String
+  user         User      @relation(fields: [userId], references: [id], onDelete: Cascade)
+  taskId       String
+  dateKey      String
+  proof        String
+  status       String    @default("PENDING")
+  reward       Int
+  reviewedById String?
+  reviewedAt   DateTime?
+  createdAt    DateTime  @default(now())
+  updatedAt    DateTime  @updatedAt
+
+  @@unique([userId, taskId, dateKey])
+  @@index([status, createdAt])
+  @@index([userId, createdAt])
+}
+
+// Singleton row (id = 1). leagueThresholds/dailyRewards are JSON arrays
+// of 7 ints when set; code falls back to the built-in defaults.
+model GameConfig {
+  id               Int      @id @default(1)
+  enabled          Boolean  @default(true)
+  basePerTap       Int      @default(2)
+  dailyTapLimit    Int      @default(2000)
+  followTaskReward Int      @default(500)
+  dailyTaskReward  Int      @default(100)
+  referralBonus    Int      @default(500)
+  leagueThresholds Json?
+  dailyRewards     Json?
+  updatedAt        DateTime @updatedAt
 }

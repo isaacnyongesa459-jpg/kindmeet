@@ -21,6 +21,7 @@ import { notificationsRouter } from './routes/notifications.js';
 import { accountRouter } from './routes/account.js';
 import { adminRouter } from './routes/admin.js';
 import { christmasRouter } from './routes/christmas.js';
+import { gameRouter } from './routes/game.js';
 import { publicConfig, walletLimitsFromEnv } from './config/catalog.js';
 import { paypalConfigFromEnv, isPayPalConfigured } from './services/paypal.js';
 import { cloudinaryConfigFromEnv, isCloudinaryConfigured } from './services/cloudinary.js';
@@ -104,6 +105,9 @@ app.use('/api/notifications', notificationsRouter);
 app.use('/api/account', accountRouter);
 app.use('/api/admin', adminRouter);
 app.use('/api/christmas', christmasRouter);
+// Tap batches (up to 50 taps each) get their own generous bucket.
+app.use('/api/game/tap', limiter(300));
+app.use('/api/game', gameRouter);
 
 const io = new Server(server, { cors: { origin: allowedOrigins, credentials: true } });
 app.set('io', io);

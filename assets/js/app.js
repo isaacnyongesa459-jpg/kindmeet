@@ -912,7 +912,7 @@ function dashboard() {
       <a href="likes.html">${icon('heart', 20)}<b>Likes</b><small>See who liked you</small></a>
       <a href="messages.html">${icon('message', 20)}<b>Messages</b><small>Chat with your matches</small></a>
       <a href="wallet.html">${icon('wallet', 20)}<b>Wallet</b><small>Balance, coins and plans</small></a>
-      <a href="games.html">${icon('heart', 20)}<b>Love Tap</b><small>Play the tap game</small></a>
+      <a href="games.html">${icon('heart', 20)}<b>Tap Game</b><small>Tap, earn game coins and climb the leagues</small></a>
     </nav>
     <div id="dashboard-data">${loadingPanel('Loading your dashboard…')}</div>
     ${socialStripMarkup()}
@@ -1484,9 +1484,9 @@ const render = {
   notifications: () => layout('<main class="page" id="main"><section data-premium-placeholder role="status"><h1>Notifications</h1><p class="muted">Loading notifications…</p></section></main>', 'notifications'),
   security: () => layout('<main class="page" id="main"><section data-premium-placeholder role="status"><h1>Security Centre</h1><p class="muted">Loading security tools…</p></section></main>', 'security'),
   help: () => layout('<main class="page" id="main"><section data-premium-placeholder role="status"><h1>Help Centre</h1><p class="muted">Loading help…</p></section></main>', 'help'),
-  // Party Rooms & Games are rendered by assets/js/party.js (loaded after this
+  // The Tap Game (and Party Rooms coming-soon) is rendered by assets/js/party.js (loaded after this
   // file), which replaces this placeholder inside the shared shell.
-  games: () => layout('<main class="page" id="main"><section data-party-placeholder role="status"><h1>Party &amp; Games</h1><p class="muted">Loading Party &amp; Games…</p></section></main>', 'games'),
+  games: () => layout('<main class="page" id="main"><section data-party-placeholder role="status"><h1>KindMeet Tap Game</h1><p class="muted">Loading the Tap Game…</p></section></main>', 'games'),
   // Christmas Love Festival is rendered by assets/js/christmas.js (loaded
   // after this file), which replaces this placeholder inside the shell.
   christmas: () => layout('<main class="page" id="main"><section data-christmas-placeholder role="status"><h1>KindMeet Christmas Love Festival 2026 ❤️</h1><p class="muted">Loading the Christmas festival…</p></section></main>', 'christmas'),

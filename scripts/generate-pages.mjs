@@ -43,7 +43,7 @@ export const PAGES = [
   ['notifications.html', 'notifications', 'Notifications', 'Your KindMeet notifications: matches, likes, messages, system and safety updates.'],
   ['security.html', 'security', 'Security Centre', 'KindMeet account security: change your password, blocked members and account deletion.'],
   ['help.html', 'help', 'Help Centre', 'Searchable KindMeet help, safety guidance and contact options.'],
-  ['games.html', 'games', 'Party & Games', 'KindMeet Party & Games — voice rooms and multiplayer games, coming soon.'],
+  ['games.html', 'games', 'Tap Game', 'KindMeet Tap Game — tap the gold coin, earn game coins, complete tasks and climb the leagues. Meet Kind. Love Kind. Earn Rewards.'],
   ['christmas.html', 'christmas', 'Christmas Love Festival', 'KindMeet Christmas Love Festival 2026 — send Christmas gifts, claim daily rewards and share wishes with real members.'],
 ];
 
@@ -52,7 +52,7 @@ export const PAGES = [
  * JS/CSS (GitHub Pages serves max-age=600 and the old SW served JS
  * stale-while-revalidate — that mismatch left users on the loading
  * fallback after rapid deploys). */
-export const ASSET_VERSION = '25';
+export const ASSET_VERSION = '26';
 
 /* Inline boot watchdog: runs even if every external script fails. After
  * 8s without a render it swaps the loading screen for a friendly error

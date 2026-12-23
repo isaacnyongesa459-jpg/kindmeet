@@ -42,11 +42,11 @@ test('pages show a branded loading screen with an inline boot watchdog', () => {
     assert.match(html, /km-boot-retry/, `${file} retry recovery`);
     assert.match(html, /sha256-rMRISdNHBNNznEFGFMOFG8Z\+YjtGSQD9ktBORmmfXME=/, `${file} CSP allows watchdog`);
     // Versioned assets: fresh HTML can never pair with stale cached JS/CSS.
-    assert.match(html, /assets\/js\/app\.js\?v=25/, `${file} versioned app.js`);
-    assert.match(html, /assets\/css\/aurora\.css\?v=25/, `${file} versioned aurora.css`);
+    assert.match(html, /assets\/js\/app\.js\?v=26/, `${file} versioned app.js`);
+    assert.match(html, /assets\/css\/aurora\.css\?v=26/, `${file} versioned aurora.css`);
   }
   const admin = read('admin/index.html');
-  assert.match(admin, /\.\.\/assets\/js\/app\.js\?v=25/, 'admin versioned app.js');
+  assert.match(admin, /\.\.\/assets\/js\/app\.js\?v=26/, 'admin versioned app.js');
   assert.match(admin, /sha256-dkldVgwZvaCgGk185DeAXTQmkBmt\/AhWegeVXKHkZAY=/, 'admin CSP allows watchdog');
   assert.doesNotMatch(read('assets/css/site.css'), /body:not\(\.page-ready\)\s+#app\s*\{[^}]*opacity:\s*0/s);
   assert.match(read('assets/js/app.js'), /KindMeet failed to initialize:/, 'boot failures are caught and reported');
@@ -54,7 +54,7 @@ test('pages show a branded loading screen with an inline boot watchdog', () => {
   const sw = read('sw.js');
   assert.match(sw, /networkFirstAsset/, 'JS/CSS network-first in SW');
   assert.match(sw, /cache: 'reload'/, 'precache bypasses HTTP cache');
-  assert.match(sw, /assets\/js\/app\.js\?v=25/, 'versioned app.js precached');
+  assert.match(sw, /assets\/js\/app\.js\?v=26/, 'versioned app.js precached');
 });
 
 test('navigation contains all 16 required public pages with real files', () => {
@@ -214,7 +214,7 @@ test('premium redesign layer is shipped on every page and precached', () => {
   assert.match(admin, /\.\.\/assets\/css\/redesign\.css/, 'admin redesign.css');
   assert.match(admin, /\.\.\/assets\/js\/redesign\.js/, 'admin redesign.js');
   const sw = read('sw.js');
-  assert.match(sw, /kindmeet-v25/, 'service worker cache bumped for Love Tap game');
+  assert.match(sw, /kindmeet-v26/, 'service worker cache bumped for Tap Game');
   assert.match(sw, /assets\/css\/aurora\.css/, 'aurora.css precached');
   assert.match(read('assets/js/app.js'), /delegatedForms/, 'auth form handler delegated so re-renders cannot orphan Sign Up');
   assert.match(read('assets/js/app.js'), /Please complete:/, 'validation errors shown in status area');
@@ -297,45 +297,149 @@ test('account layer ships wallet/earnings/referrals/notifications/security/help 
   assert.ok(manifest.shortcuts.some((s) => s.url.includes('notifications.html')), 'notifications shortcut');
 });
 
-test('party and games page: real Love Tap game, honest Party Rooms coming-soon, no invented people', () => {
+test('tap game page: server-backed KindMeet Tap Game, honest coins, Party Rooms coming-soon', () => {
   for (const [file] of PAGES) {
     const html = read(file);
-    assert.match(html, /assets\/css\/party\.css/, `${file} party.css`);
-    assert.match(html, /assets\/js\/party\.js/, `${file} party.js`);
+    assert.match(html, /assets\/css\/party\.css\?v=26/, `${file} party.css v26`);
+    assert.match(html, /assets\/js\/party\.js\?v=26/, `${file} party.js v26`);
     assert.ok(html.indexOf('assets/js/party.js') > html.indexOf('assets/js/premium.js'), `${file} party.js loads after premium.js`);
   }
-  assert.ok(PAGES.some(([f, k]) => f === 'games.html' && k === 'games'), 'games page generated');
+  const gamesPage = PAGES.find(([f]) => f === 'games.html');
+  assert.ok(gamesPage && gamesPage[1] === 'games' && gamesPage[2] === 'Tap Game', 'games page generated as Tap Game');
+  assert.match(read('games.html'), /<title>Tap Game — KindMeet<\/title>/, 'games.html title is Tap Game');
+  assert.match(read('games.html'), /Meet Kind\. Love Kind\. Earn Rewards\./, 'games.html description carries the tagline');
   assert.equal(NAV.NAV_BOTTOM.map((i) => i.label).join(','), 'Discover,Likes,Messages,Wallet,Profile');
   for (const item of NAV.NAV_BOTTOM) {
     assert.ok(existsSync(join(root, item.href)), `${item.label} -> ${item.href}`);
     assert.ok(NAV.ICON_PATHS[item.glyph], `bottom nav icon ${item.glyph}`);
   }
   assert.match(read('assets/js/ui.js'), /km-bottom-nav/, 'bottom nav rendered in shell');
-  assert.ok([...NAV.NAV_PRIMARY].some((l) => l.label === 'Games' && l.href === 'games.html'), 'primary nav Games');
+  const gamesNav = [...NAV.NAV_PRIMARY].find((l) => l.label === 'Games' && l.href === 'games.html');
+  assert.ok(gamesNav, 'primary nav Games');
+  assert.equal(gamesNav.badge, 'Play', 'Games badge is Play, not Soon');
+  assert.match(read('assets/js/ui.js'), /\['Tap Game','games\.html','dice','Play'\]/, 'drawer Tap Game with Play badge');
+  assert.equal(NAV.PAGE_TITLES.games, 'Tap Game', 'page title Tap Game');
   const sw = read('sw.js');
-  assert.match(sw, /assets\/css\/party\.css/, 'party.css precached');
-  assert.match(sw, /assets\/js\/party\.js/, 'party.js precached');
+  assert.match(sw, /kindmeet-v26/, 'SW bumped to v26 for Tap Game');
+  assert.match(sw, /assets\/css\/party\.css\?v=26/, 'party.css v26 precached');
+  assert.match(sw, /assets\/js\/party\.js\?v=26/, 'party.js v26 precached');
   assert.match(sw, /games\.html/, 'games.html prefetched');
   const manifest = JSON.parse(read('manifest.webmanifest'));
-  assert.ok(manifest.shortcuts.some((s) => s.url.includes('games.html')), 'games shortcut');
+  assert.ok(manifest.shortcuts.some((s) => s.url.includes('games.html') && s.name === 'Tap Game'), 'Tap Game shortcut');
+
   const party = read('assets/js/party.js');
-  assert.match(party, /Party Rooms — coming soon/, 'party rooms coming-soon state kept below the game');
-  assert.match(party, /no coins are needed or charged/i, 'no charge claim');
-  assert.ok(!/fetch\(|api\(/.test(party), 'no invented rooms are fetched or faked');
-  assert.ok(!/ludo|chess|trivia|opponent|leaderboard/i.test(party), 'no invented opponents or fake multiplayer');
-  // Love Tap: real on-device single-player game, honest points.
-  assert.match(party, /Love Tap/, 'Love Tap game present');
-  assert.match(party, /ROUND_SECONDS = 30/, '30-second rounds');
-  assert.match(party, /data-tap-heart/, 'tappable heart');
-  assert.match(party, /data-tap-start/, 'start/restart control');
-  assert.match(party, /multiplier/, 'combo multiplier');
-  assert.match(party, /tap-float/, 'floating points animation');
-  assert.match(party, /kindmeet_love_tap_best/, 'best score kept on device');
-  assert.match(party, /Points are game points only\. They do not become wallet coins, cash or earnings/, 'honest points copy, no coin crediting');
+  // Placeholder pattern with error isolation, shared API client and escaping.
+  assert.match(read('assets/js/app.js'), /data-party-placeholder/, 'app.js renders the party placeholder');
+  assert.match(party, /document\.body\?\.dataset\.page !== 'games'/, 'page check');
+  assert.match(party, /new MutationObserver\(schedule\)\.observe\(appRoot, \{ childList: true \}\)/, 'MutationObserver mount');
+  assert.match(party, /kindmeet:rendered/, 'rendered-event mount');
+  assert.match(party, /KindMeet Tap Game module failed/, 'error isolation so the loading screen never regresses');
+  assert.match(party, /window\.KindMeet\.api/, 'uses window.KindMeet.api');
+  assert.match(party, /window\.KindMeet\?\.escapeHtml/, 'uses KindMeet escapeHtml');
+  assert.match(party, /kindmeet_session/, 'session check reads kindmeet_session');
+  assert.ok(!/localStorage\.setItem/.test(party), 'no local game balance or invented state persisted');
+
+  // Full API contract.
+  for (const endpoint of [
+    '/api/game/state', '/api/game/tap', '/api/game/auto/claim', '/api/game/upgrades/',
+    '/api/game/tasks', '/submit', '/api/game/daily/claim', '/api/game/leaderboard', '/api/game/friends',
+  ]) assert.ok(party.includes(endpoint), `endpoint ${endpoint}`);
+  for (const code of [
+    'GAME_DISABLED', 'GAME_SUSPENDED', 'DAILY_LIMIT_REACHED', 'INSUFFICIENT_GAME_COINS',
+    'ALREADY_CLAIMED', 'TASK_ALREADY_SUBMITTED', 'NETWORK_ERROR', 'AUTH_REQUIRED',
+  ]) assert.ok(party.includes(code), `error code ${code} handled`);
+
+  // Tagline, honest coin copy and guest preview with no fake stats.
+  assert.ok(party.includes('Meet Kind. Love Kind. Earn Rewards.'), 'exact tagline');
+  assert.ok(party.includes('Game coins are for the game only — they cannot be withdrawn or converted to money. Your KindMeet wallet (USD/PayPal) is separate.'), 'exact honest coin copy');
+  assert.match(party, /Log in to start tapping/, 'guest preview heading');
+  assert.match(party, /href="login\.html\?next=games\.html">Log in/, 'guest log in CTA returns to games');
+  assert.match(party, /href="register\.html\?next=games\.html">Sign up free/, 'guest sign up CTA returns to games');
+  assert.match(party, /Party Rooms — coming soon/, 'party rooms coming-soon kept below the game');
+  assert.match(party, /no coins are needed or charged/i, 'no charge claim for party rooms');
+
+  // Header, stats and league progress.
+  for (const label of ['PER TAP', 'NEXT LEAGUE', 'PROFIT/HOUR']) assert.ok(party.includes(label), `stat ${label}`);
+  assert.match(party, /data-tg-balance/, 'total game coins in header');
+  assert.match(party, /tg-league-badge/, 'league badge');
+  assert.match(party, /progressPercent/, 'league progress from API');
+  assert.match(party, /pendingAuto/, 'pending auto coins surfaced');
+  assert.match(party, /claim-auto/, 'auto claim button');
+
+  // Coin tapping: optimistic, batched, idempotent, reconciled.
+  assert.match(party, /data-tg-coin/, 'big tappable gold coin');
+  assert.match(party, /tg-coin-heart/, 'KindMeet heart on the coin');
+  assert.match(party, /tg-float/, 'floating +N reward');
+  assert.match(party, /tg-coin-pop/, 'coin pop animation');
+  assert.match(party, /navigator\.vibrate\?\.\(10\)/, 'guarded vibration');
+  assert.match(party, /Math\.min\(50, tapSync\.unsynced\)/, 'tap batches capped at 50');
+  assert.match(party, /unsynced >= 20/, 'batch syncs at 20 taps');
+  assert.match(party, /scheduleFlush\(2000\)/, 'batch syncs every 2 seconds');
+  assert.match(party, /\{ count: batch\.count, idempotencyKey: batch\.key \}/, 'tap batch carries its idempotency key');
+  assert.match(party, /Same batch, same idempotency key/, 'network retry reuses the same batch and key');
+  assert.match(party, /crypto\?\.randomUUID/, 'UUID idempotency keys');
+  assert.match(party, /result\?\.balance/, 'balance reconciled with the server');
+
+  // Six bottom game tabs with working panels.
+  for (const tab of ['tap', 'upgrades', 'tasks', 'friends', 'daily', 'league']) {
+    assert.ok(party.includes(`['${tab}',`), `tab ${tab}`);
+    assert.ok(party.includes(`${tab}:`), `panel renderer ${tab}`);
+  }
+  assert.match(party, /role="tablist"/, 'tablist semantics');
+  assert.match(party, /data-tg-panel/, 'tab panels preserved in the DOM');
+
+  // Upgrades.
+  assert.match(party, /Not enough game coins yet/, 'unaffordable upgrade explained');
+  assert.match(party, /Max level/, 'maxed upgrade state');
+  assert.match(party, /ensureSynced/, 'taps sync before spending game coins');
+
+  // Tasks: 500 follow / 100 daily (600 total), proof reviewed by an admin.
+  assert.match(party, /500 game coins per approved follow task/, 'follow tasks pay 500');
+  assert.match(party, /100 game coins per approved daily task/, 'daily tasks pay 100');
+  assert.match(party, /dailyTotal/, 'daily total computed from task rewards (600 for six tasks)');
+  assert.match(party, /dateKey/, 'daily tasks carry today\'s date key');
+  assert.match(party, /Screenshot image URL or your username\/handle/, 'proof input guidance');
+  assert.match(party, /never auto-awarded/, 'tasks are never auto-awarded');
+  assert.match(party, /admin reviews every submission/i, 'admin review stated');
+  assert.match(party, /target="_blank" rel="noopener noreferrer"/, 'task links open safely');
+  assert.match(party, /platformBadge/, 'platform icons on task cards');
+  for (const status of ['PENDING', 'APPROVED', 'REJECTED']) assert.ok(party.includes(status), `task status ${status}`);
+  // Exact official social URLs as task-link fallbacks, matching ui.js.
+  const ui = read('assets/js/ui.js');
+  for (const url of [
+    'https://www.instagram.com/kindmeet.love?lqvp=MWZwcDVraXoxcXl1dQ==',
+    'https://www.facebook.com/share/1FTSiqbqwh/',
+    'https://t.me/kindmeetlove',
+    'https://whatsapp.com/channel/0029VbDz7PX05MUVtqxl6F3q',
+    'https://www.tiktok.com/@kindmeet.love?_r=1&_t=ZS-9CTb6UzFzUn',
+    'https://x.com/kindmeetlove',
+  ]) {
+    assert.ok(party.includes(url), `exact social URL in party.js ${url}`);
+    assert.ok(ui.includes(url), `exact social URL in ui.js ${url}`);
+  }
+
+  // Friends, daily rewards and league.
+  assert.match(party, /navigator\.share/, 'guarded native share');
+  assert.match(party, /navigator\.clipboard\?\.writeText/, 'guarded clipboard copy');
+  assert.match(party, /genuine referral/, 'referral bonus is for genuine referrals only');
+  assert.match(party, /\[25, 35, 50, 60, 75, 100, 200\]/, '7-day rewards 25 to 200');
+  assert.match(party, /claimedToday/, 'claimed-today state');
+  assert.match(party, /Date\.UTC\(now\.getUTCFullYear\(\), now\.getUTCMonth\(\), now\.getUTCDate\(\) \+ 1\)/, 'countdown to UTC midnight');
+  assert.match(party, /boardPeriod/, 'weekly/all-time leaderboard toggle');
+  assert.match(party, /isMe/, 'own leaderboard row highlighted');
+  assert.match(party, /All leagues/, 'all leagues listed');
+
+  // Styles: dark purple/navy + gold, sticky tabs above the site bottom nav,
+  // no horizontal overflow, reduced motion respected.
   const partyCss = read('assets/css/party.css');
-  assert.match(partyCss, /\.tap-arena\{[^}]*touch-action:none/, 'mobile touch-friendly arena');
-  assert.match(partyCss, /prefers-reduced-motion:reduce\)\{\.tap-heart/, 'reduced-motion respected');
-  assert.match(read('assets/js/app.js'), /href="games\.html">\$\{icon\('heart', 20\)\}<b>Love Tap<\/b>/, 'dashboard links to Love Tap');
+  assert.match(partyCss, /--tg-bg:#120e24/, 'deep navy background');
+  assert.match(partyCss, /--tg-gold:#f5c542/, 'gold coin accent');
+  assert.match(partyCss, /\.tg-coin\{[^}]*touch-action:manipulation/, 'mobile touch-friendly coin');
+  assert.match(partyCss, /\.tg-tabs\{[^}]*position:sticky;bottom:calc\(84px \+ env\(safe-area-inset-bottom\)\)/, 'game tabs sticky above site bottom nav');
+  assert.match(partyCss, /\.tg-tabs\{[^}]*grid-template-columns:repeat\(6,minmax\(0,1fr\)\)/, 'six game tabs');
+  assert.match(partyCss, /overflow-x:clip/, 'no horizontal overflow');
+  assert.match(partyCss, /prefers-reduced-motion:reduce\)\{[\s\S]*?\.tg-coin-pop\{animation:none\}/, 'reduced motion respected');
+  assert.match(read('assets/js/app.js'), /href="games\.html">\$\{icon\('heart', 20\)\}<b>Tap Game<\/b>/, 'dashboard links to Tap Game');
   assert.match(read('assets/js/christmas.js'), /'Christmas Games', 'games\.html'/, 'Christmas quick action opens games');
   assert.match(read('assets/js/app.js'), /games: \(\) => layout/, 'render map covers games');
 });
@@ -626,7 +730,7 @@ test('christmas festival page, headline, quick actions and API contract', () => 
   assert.equal(NAV.NAV_BOTTOM.map((i) => i.label).join(','), 'Discover,Likes,Messages,Wallet,Profile', 'bottom nav unchanged');
   // Service worker precaches the festival and is bumped.
   const sw = read('sw.js');
-  assert.match(sw, /kindmeet-v25/, 'SW bumped to v25');
+  assert.match(sw, /kindmeet-v26/, 'SW bumped to v26');
   assert.match(sw, /assets\/css\/christmas\.css/, 'christmas.css precached');
   assert.match(sw, /assets\/js\/christmas\.js/, 'christmas.js precached');
   assert.match(sw, /'christmas\.html'/, 'christmas.html precached');
