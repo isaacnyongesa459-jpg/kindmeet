@@ -1,3 +1,6 @@
+databases:
+  - name: kindmeet-db
+    plan: free
 services:
   - type: web
     name: kindmeet-api
@@ -11,7 +14,9 @@ services:
       - key: NODE_ENV
         value: production
       - key: DATABASE_URL
-        sync: false
+        fromDatabase:
+          name: kindmeet-db
+          property: connectionString
       - key: JWT_ACCESS_SECRET
         sync: false
       - key: JWT_REFRESH_SECRET
