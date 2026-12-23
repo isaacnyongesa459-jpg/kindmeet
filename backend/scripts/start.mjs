@@ -5,12 +5,10 @@
 // 3. Only then start the HTTP server. If migrations fail, exit non-zero and
 //    never accept requests against an unmigrated database.
 // Set SKIP_MIGRATIONS=1 for local development only.
-import { execFile } from 'node:child_process';
-import { promisify } from 'node:util';
+import { spawn } from 'node:child_process';
 import { fileURLToPath } from 'node:url';
 import path from 'node:path';
 
-const execFileAsync = promisify(execFile);
 const backendRoot = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 
 // Importing env.js runs validation; on failure it prints the missing variable
@@ -22,11 +20,18 @@ if (process.env.SKIP_MIGRATIONS === '1') {
 } else {
   console.log('Running database migrations (prisma migrate deploy)…');
   try {
-    await execFileAsync('npx', ['prisma', 'migrate', 'deploy'], {
-      cwd: backendRoot,
-      stdio: 'inherit',
-      env: process.env,
-      timeout: 5 * 60 * 1000,
+    await new Promise((resolve, reject) => {
+      const child = spawn('npx', ['prisma', 'migrate', 'deploy'], {
+        cwd: backendRoot,
+        stdio: 'inherit',
+        env: process.env,
+        timeout: 5 * 60 * 1000,
+      });
+      child.on('error', reject);
+      child.on('close', (code) => {
+        if (code === 0) resolve();
+        else { const e = new Error(`prisma migrate deploy exited with code ${code}`); e.code = code; reject(e); }
+      });
     });
     console.log('Database migrations are up to date.');
   } catch (error) {
