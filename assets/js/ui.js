@@ -12,10 +12,10 @@
 const NAV_PRIMARY = [
   { page: 'home', href: 'index.html', label: 'Home' },
   { page: 'discover', href: 'discover.html', label: 'Discover' },
-  { page: 'games', href: 'games.html', label: 'Games', badge: 'Soon' },
   { page: 'browse', href: 'browse.html', label: 'Browse Profiles' },
   { page: 'matches', href: 'matches.html', label: 'Matches' },
   { page: 'events', href: 'events.html', label: 'Events' },
+  { page: 'games', href: 'games.html', label: 'Games', badge: 'Soon' },
 ];
 
 const NAV_MORE = [
@@ -159,15 +159,22 @@ const PAGE_TITLES = {
   games: 'Party & Games',
 };
 
-/* Mobile bottom navigation: Home, Discover, Games, Messages, Profile. */
+/* Mobile bottom navigation: Discover, Likes, Messages, Wallet, Profile.
+ * Games stays reachable from the desktop primary nav, drawer and footer. */
 const NAV_BOTTOM = [
-  { page: 'home', href: 'index.html', label: 'Home', glyph: 'heart' },
   { page: 'discover', href: 'discover.html', label: 'Discover', glyph: 'sparkles' },
-  { page: 'games', href: 'games.html', label: 'Games', glyph: 'dice' },
+  { page: 'likes', href: 'likes.html', label: 'Likes', glyph: 'heart' },
   { page: 'messages', href: 'messages.html', label: 'Messages', glyph: 'message' },
+  { page: 'wallet', href: 'wallet.html', label: 'Wallet', glyph: 'wallet' },
   { page: 'profile', href: 'profile.html', label: 'Profile', glyph: 'user' },
 ];
-const BOTTOM_ACTIVE = { dashboard: 'profile', settings: 'profile', matches: 'messages', likes: 'discover', browse: 'discover' };
+/* Pages without their own bottom-nav tab highlight their closest tab. */
+const BOTTOM_ACTIVE = {
+  home: 'discover', browse: 'discover', games: 'discover',
+  matches: 'messages',
+  dashboard: 'profile', settings: 'profile',
+  earnings: 'wallet', referrals: 'wallet', premium: 'wallet', membership: 'wallet',
+};
 
 function bottomNavMarkup(active) {
   const current = BOTTOM_ACTIVE[active] || active;

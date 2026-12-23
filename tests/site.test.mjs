@@ -191,7 +191,7 @@ test('premium redesign layer is shipped on every page and precached', () => {
       html.indexOf('assets/css/redesign.css') > html.indexOf('assets/css/upgrade.css'),
       `${file} redesign.css loads last so it defines the final identity`
     );
-    assert.match(html, /name="theme-color" content="#fafafa"/, `${file} theme-color matches refined layer`);
+    assert.match(html, /name="theme-color" content="#faf6ef"/, `${file} theme-color matches refined layer`);
     assert.match(html, /assets\/css\/refined\.css/, `${file} refined.css`);
     assert.ok(html.indexOf('assets/css/refined.css') > html.indexOf('assets/css/premium.css'), `${file} refined.css loads last`);
   }
@@ -199,15 +199,16 @@ test('premium redesign layer is shipped on every page and precached', () => {
   assert.match(admin, /\.\.\/assets\/css\/redesign\.css/, 'admin redesign.css');
   assert.match(admin, /\.\.\/assets\/js\/redesign\.js/, 'admin redesign.js');
   const sw = read('sw.js');
-  assert.match(sw, /kindmeet-v16/, 'service worker cache bumped for unified USD wallet');
+  assert.match(sw, /kindmeet-v17/, 'service worker cache bumped for aurora redesign');
+  assert.match(sw, /assets\/css\/aurora\.css/, 'aurora.css precached');
   assert.match(read('assets/js/app.js'), /delegatedForms/, 'auth form handler delegated so re-renders cannot orphan Sign Up');
   assert.match(read('assets/js/app.js'), /Please complete:/, 'validation errors shown in status area');
   assert.match(sw, /assets\/css\/refined\.css/, 'refined.css precached');
   assert.match(sw, /assets\/css\/redesign\.css/, 'redesign.css precached');
   assert.match(sw, /assets\/js\/redesign\.js/, 'redesign.js precached');
   const manifest = JSON.parse(read('manifest.webmanifest'));
-  assert.equal(manifest.theme_color, '#18181b', 'manifest theme matches refined layer');
-  assert.equal(manifest.background_color, '#fafafa', 'manifest background matches refined layer');
+  assert.equal(manifest.theme_color, '#2b1a2e', 'manifest theme matches refined layer');
+  assert.equal(manifest.background_color, '#faf6ef', 'manifest background matches refined layer');
   const redesign = read('assets/js/redesign.js');
   assert.ok(!/fetch\(/.test(redesign), 'redesign layer sends no data anywhere');
   assert.match(redesign, /aria-invalid/, 'accessible validation states present');
@@ -219,6 +220,19 @@ test('premium redesign layer is shipped on every page and precached', () => {
   assert.match(refined, /animation: none !important/, 'decorative animation removed');
   assert.ok(!/linear-gradient\(120deg/.test(refined), 'no colourful gradient in refined layer');
   assert.ok(!/mountTilt/.test(redesign), 'card tilt removed');
+  const aurora = read('assets/css/aurora.css');
+  assert.match(aurora, /--km-bg: #faf6ef/, 'aurora warm ivory identity');
+  assert.match(aurora, /Playfair Display/, 'aurora serif display type');
+  assert.match(aurora, /data-theme="dark"/, 'aurora dark theme');
+  assert.match(aurora, /prefers-reduced-motion/, 'aurora reduced motion');
+  assert.match(aurora, /\.km-bottom-nav/, 'aurora bottom nav');
+  assert.match(aurora, /\.hero-card/, 'aurora hero cards');
+  assert.match(aurora, /\.auth-steps/, 'aurora auth steps');
+  assert.match(aurora, /\.compare-table/, 'aurora plan comparison');
+  for (const [file] of PAGES) {
+    const html = read(file);
+    assert.ok(html.indexOf('assets/css/aurora.css') > html.indexOf('assets/css/party.css'), `${file} aurora.css loads last`);
+  }
   assert.match(css, /prefers-reduced-motion/, 'reduced-motion support present');
   assert.match(css, /data-theme="dark"/, 'dark theme support present');
   const app = read('assets/js/app.js');
@@ -276,7 +290,7 @@ test('party and games page is an honest coming-soon page with no invented people
     assert.ok(html.indexOf('assets/js/party.js') > html.indexOf('assets/js/premium.js'), `${file} party.js loads after premium.js`);
   }
   assert.ok(PAGES.some(([f, k]) => f === 'games.html' && k === 'games'), 'games page generated');
-  assert.equal(NAV.NAV_BOTTOM.map((i) => i.label).join(','), 'Home,Discover,Games,Messages,Profile');
+  assert.equal(NAV.NAV_BOTTOM.map((i) => i.label).join(','), 'Discover,Likes,Messages,Wallet,Profile');
   for (const item of NAV.NAV_BOTTOM) {
     assert.ok(existsSync(join(root, item.href)), `${item.label} -> ${item.href}`);
     assert.ok(NAV.ICON_PATHS[item.glyph], `bottom nav icon ${item.glyph}`);

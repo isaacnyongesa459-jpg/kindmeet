@@ -310,9 +310,9 @@ function home() {
   return layout(`<main class="page" id="main">
   <section class="hero">
     <div class="hero-copy">
-      <div class="eyebrow">KindMeet</div>
+      <div class="eyebrow">KindMeet · Dating with intention</div>
       <h1>Meet people who are<br>looking for the same thing.</h1>
-      <p>Say what you are looking for, discover real members, and start a conversation when there is a mutual match.</p>
+      <p class="hero-lede">Say what you are looking for, discover real members, and start a conversation only when the interest is mutual. No public profiles, no pressure — just a calmer way to meet someone.</p>
       <div class="hero-actions">
         <a class="btn btn-primary btn-lg" href="${isSignedIn() ? 'discover.html' : 'register.html'}">${isSignedIn() ? 'Discover members' : 'Create free profile'} ${icon('arrow', 18)}</a>
         <a class="btn btn-outline btn-lg" href="how-it-works.html">How it works</a>
@@ -326,6 +326,14 @@ function home() {
     </div>
     <div class="hero-art">
       <div class="portrait main"><img src="assets/images/hero.webp" alt="A couple laughing together at a rooftop café at sunset" width="900" height="1125" fetchpriority="high"></div>
+      <div class="hero-card" aria-label="How KindMeet keeps dating kind">
+        <span class="hero-card-icon">${icon('shield', 20)}</span>
+        <span class="hero-card-copy"><b>Private by default</b><small>Profiles are visible only to signed-in members, and chat opens only on a mutual match.</small></span>
+      </div>
+      <div class="hero-card hero-card-alt" aria-label="KindMeet intentions">
+        <span class="hero-card-icon">${icon('heart', 20)}</span>
+        <span class="hero-card-copy"><b>Intentions up front</b><small>Everyone says what they are looking for, so you meet people on the same page.</small></span>
+      </div>
     </div>
   </section>
 
@@ -872,8 +880,8 @@ async function hydrateDashboard() {
   host.innerHTML = `
     <div class="stat-grid">${stats.map(([label, value]) => `<div class="card stat"><span>${label}</span><b>${escapeHtml(value ?? '—')}</b></div>`).join('')}</div>
     <div class="dash-grid">
-      <section class="card panel"><div class="panel-head"><h2>Your profile</h2>${completeness != null ? `<span class="tag">${completeness}% complete</span>` : ''}</div>
-        ${completeness != null ? `<div class="progress"><span style="width:${completeness}%"></span></div><p class="muted small">A complete profile helps the right people find you.</p>` : '<p class="muted">Profile details could not be loaded right now.</p>'}
+      <section class="card panel profile-completion"><div class="panel-head"><h2>Your profile</h2>${completeness != null ? `<span class="tag">${completeness}% complete</span>` : ''}</div>
+        ${completeness != null ? `<div class="progress" role="progressbar" aria-label="Profile completion" aria-valuemin="0" aria-valuemax="100" aria-valuenow="${completeness}"><span style="width:${completeness}%"></span></div><p class="muted small">${completeness === 100 ? 'Your profile is complete. A complete profile helps the right people find you.' : `Still to add: ${[['displayName', 'display name'], ['city', 'city'], ['country', 'country'], ['intention', 'what you are looking for'], ['bio', 'bio']].filter(([field]) => !profile[field]).map(([, label]) => label).join(', ')}. A complete profile helps the right people find you.`}</p>` : '<p class="muted">Profile details could not be loaded right now.</p>'}
         <div class="inline-actions"><a class="btn btn-soft" href="settings.html">${icon('settings', 16)} Edit profile</a><a class="btn btn-outline" href="profile.html">View profile</a></div></section>
       <section class="card panel"><div class="panel-head"><h2>Recent matches</h2><a class="btn btn-soft btn-sm" href="matches.html">See all</a></div>
         ${recentMatches.length ? `<div class="mini-matches">${recentMatches.map((match) => {
@@ -896,6 +904,12 @@ function dashboard() {
   return layout(`<main class="page" id="main">
     <section class="dash-hero"><div><div class="eyebrow">Welcome back</div><h1>Hi, ${escapeHtml((session.name || 'there').split(' ')[0])}.</h1><p class="muted">Here is what is happening on KindMeet today.</p></div>
       <div class="dash-avatar">${escapeHtml((session.name || 'M').charAt(0).toUpperCase())}</div></section>
+    <nav class="km-quick-links dash-quick-links" aria-label="Dashboard quick links">
+      <a href="discover.html">${icon('sparkles', 20)}<b>Discover</b><small>Meet new members</small></a>
+      <a href="likes.html">${icon('heart', 20)}<b>Likes</b><small>See who liked you</small></a>
+      <a href="messages.html">${icon('message', 20)}<b>Messages</b><small>Chat with your matches</small></a>
+      <a href="wallet.html">${icon('wallet', 20)}<b>Wallet</b><small>Balance, coins and plans</small></a>
+    </nav>
     <div id="dashboard-data">${loadingPanel('Loading your dashboard…')}</div>
   </main>`, 'dashboard');
 }
@@ -986,11 +1000,38 @@ function howItWorks() {
   </main>`, 'how');
 }
 
+/* Honest Free vs Premium comparison. Exact prices and limits come from the
+ * live plan cards above (server config, rendered by premium.js); this table
+ * only summarises what each tier includes, with no invented limits. */
+function planComparison() {
+  const yes = `<span class="compare-yes">${icon('check', 16)} Included</span>`;
+  const rows = [
+    ['Discover and browse member profiles', yes, yes],
+    ['Match and message when interest is mutual', yes, yes],
+    ['See who liked your profile', yes, yes],
+    ['Daily likes', 'Standard limit', 'Higher limit'],
+    ['Super Likes to stand out', 'Standard', 'More'],
+    ['Advanced filters in Browse', yes, yes],
+    ['Profile Boost', '—', 'When enabled for your plan'],
+    ['Pay from your USD wallet or with PayPal', '—', yes],
+    ['Cancel anytime, active until period end', '—', yes],
+  ];
+  return `<section class="section card panel plan-compare" aria-labelledby="plan-compare-title">
+    <div class="panel-head"><h2 id="plan-compare-title">Free vs Premium</h2><span class="tag">No card needed to start</span></div>
+    <div class="compare-table-wrap"><table class="compare-table">
+      <thead><tr><th scope="col">Feature</th><th scope="col">Free</th><th scope="col">Premium</th></tr></thead>
+      <tbody>${rows.map(([feature, free, premium]) => `<tr><th scope="row">${feature}</th><td>${free}</td><td>${premium}</td></tr>`).join('')}</tbody>
+    </table></div>
+    <p class="muted small">Exact prices, durations and limits are shown on the plan cards above and confirmed on the server before any charge. If checkout is unavailable, nothing is charged and the free plan keeps working.</p>
+  </section>`;
+}
+
 function membership() {
   return layout(`<main class="page" id="main">
     ${pageHero('Membership plans', 'Choose how<br>you want to date.', 'Start free and upgrade whenever you are ready. Pay for a plan from your USD wallet balance, or directly with PayPal.')}
     <section class="card panel" id="subscription-panel"><h2>Your subscription</h2><p class="muted">Loading your subscription…</p></section>
     <div class="plans" id="plans">${loadingPanel('Loading membership plans…')}</div>
+    ${planComparison()}
     <section class="section card panel faq-panel"><h2>Membership FAQ</h2>
       ${[['Can I cancel anytime?', 'Yes. Cancel above; your plan stays active until the end of the current period.'], ['How does paying from my wallet work?', 'Deposit USD into your KindMeet wallet with PayPal, then pay for plans and coins from that balance. You confirm every purchase before your wallet is charged, and KindMeet confirms it on the server.'], ['Is my payment secure?', 'Deposits and direct purchases run through PayPal. KindMeet confirms every payment on the server after PayPal completes — never from the browser alone.'], ['What if checkout is unavailable?', 'If PayPal is not configured yet, checkout is shown as unavailable and nothing is charged. The free plan keeps working.']].map(([q, a]) => `<details class="faq"><summary>${q}</summary><p class="muted">${a}</p></details>`).join('')}
     </section>
@@ -1003,6 +1044,7 @@ function premium() {
     <div class="feature-grid">${premiumFeatures.map((f) => `<article class="card feature"><div class="feature-icon">${icon(f.icon, 24)}</div><h3>${f.title}</h3><p class="muted">${f.text}</p><a class="linklike" href="membership.html">See plans →</a></article>`).join('')}</div>
     <section class="card panel" id="subscription-panel"><h2>Your subscription</h2><p class="muted">Loading your subscription…</p></section>
     <div class="plans" id="plans">${loadingPanel('Loading membership plans…')}</div>
+    ${planComparison()}
   </main>`, 'premium');
 }
 
@@ -1126,6 +1168,13 @@ function auth(type) {
       <div class="eyebrow">${register ? 'Your story starts here' : 'Welcome back'}</div>
       <h1>${register ? 'Make room for<br>something real.' : 'Good to see<br>you again.'}</h1>
       <p class="muted">${register ? 'Create a free account. Adults 18+ only. Your credentials are stored securely by the KindMeet backend.' : 'Sign in to discover members, match, message and manage your plan.'}</p>
+      ${register
+        ? `<ol class="auth-steps" aria-label="Getting started">
+        <li class="is-active" aria-current="step"><span class="auth-step-no">1</span><span>Account</span></li>
+        <li><span class="auth-step-no">2</span><span>Profile</span></li>
+        <li><span class="auth-step-no">3</span><span>Discover</span></li>
+      </ol>`
+        : `<p class="auth-welcome">${icon('heart', 16)} Welcome back — your matches, likes and messages are right where you left them.</p>`}
       <form id="auth-form" novalidate>
         <label class="form-label" for="auth-email">Email address</label><input class="input" id="auth-email" name="email" type="email" autocomplete="email" placeholder="you@example.com" required>
         <label class="form-label" for="auth-password">Password</label><input class="input" id="auth-password" name="password" type="password" minlength="12" autocomplete="${register ? 'new-password' : 'current-password'}" placeholder="Your password" required>${register ? '<span class="field-hint">At least 12 characters.</span>' : ''}
@@ -1134,6 +1183,7 @@ function auth(type) {
         <button class="btn btn-primary full btn-lg" type="submit" data-label="${register ? 'Create my profile →' : 'Sign in →'}">${register ? 'Create my profile →' : 'Sign in →'}</button>
         <div data-status class="notice" role="status">${connected() ? 'Connected to the KindMeet API.' : 'The KindMeet API is not configured, so sign-in is unavailable right now.'}</div>
       </form>
+      ${register ? '' : '<p class="muted small auth-forgot">Forgot your password? Self-service password reset is not available yet — email <a href="mailto:support@kindmeet.app">support@kindmeet.app</a> and we will help you recover your account.</p>'}
       <p class="muted auth-switch">${register ? 'Already a member?' : 'New to KindMeet?'} <a href="${register ? 'login' : 'register'}.html${nextQuery}">${register ? 'Sign in' : 'Create a free account'}</a></p>
       <p class="muted small">Not ready to sign up? <a href="browse.html">Keep browsing as a guest →</a></p>
     </section>

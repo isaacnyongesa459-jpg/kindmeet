@@ -57,7 +57,7 @@ function page([file, key, title, description], { prefix = '', admin = false } = 
   <meta name="referrer" content="strict-origin-when-cross-origin">
   <title>${admin ? 'Admin — KindMeet' : `${title} — KindMeet`}</title>
   <meta name="description" content="${description}">
-  <meta name="theme-color" content="#fafafa">
+  <meta name="theme-color" content="#faf6ef">
   <meta name="color-scheme" content="light dark">
   <link rel="preconnect" href="https://fonts.googleapis.com">
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
@@ -83,6 +83,7 @@ function page([file, key, title, description], { prefix = '', admin = false } = 
   <link rel="stylesheet" href="${p('assets/css/premium.css')}">
   <link rel="stylesheet" href="${p('assets/css/refined.css')}">
   <link rel="stylesheet" href="${p('assets/css/party.css')}">
+  <link rel="stylesheet" href="${p('assets/css/aurora.css')}">
 </head>
 <body data-page="${key}">
   <div id="app"><main class="page" role="status" style="max-width:720px;margin:12vh auto;padding:24px;font:16px/1.6 system-ui,sans-serif;color:#18181b"><h1 style="font-size:1.5rem">Loading KindMeet…</h1><p>If this message stays on screen, the app scripts did not start. Try refreshing, or <a href="${p('index.html')}" style="color:#9f1239">open the home page</a>.</p><noscript><p>JavaScript is disabled. Enable JavaScript in your browser to use KindMeet.</p></noscript></main></div>
