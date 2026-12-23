@@ -257,7 +257,9 @@ h3, h4 {
   from { opacity: 0; transform: translateY(10px) scale(.985); }
   to { opacity: 1; transform: none; }
 }
-body.page-ready #app { animation: aurora-fade-up .45s var(--km-ease) both !important; }
+/* Opacity only: a transform on #app would break position:fixed bottom nav */
+body.page-ready #app { animation: aurora-fade .45s var(--km-ease) both !important; }
+@keyframes aurora-fade { from { opacity: 0; } to { opacity: 1; } }
 .km-reveal {
   opacity: 0;
   transform: translateY(14px);
@@ -2137,7 +2139,7 @@ body[data-page="admin"] .km-bottom-nav { display: none !important; }
   /* Mobile bottom navigation with safe-area inset */
   .km-bottom-nav {
     display: grid; grid-template-columns: repeat(5, minmax(0, 1fr));
-    position: fixed; left: 0; right: 0; bottom: 0; z-index: 60;
+    position: fixed; left: 0; right: 0; bottom: 0; z-index: 999;
     background: var(--km-glass);
     backdrop-filter: saturate(1.4) blur(16px);
     -webkit-backdrop-filter: saturate(1.4) blur(16px);
