@@ -751,7 +751,7 @@
           <div data-status class="notice" role="status"></div>
         </form></section>
       <section class="km-card" id="blocked"><h2>Blocked members</h2>
-        ${unavailable('Blocking is not available yet', 'In-app blocking and reporting are not available yet, so there is no blocked-members list to show. If someone makes you uncomfortable, stop replying and email safety@kindmeet.app.')}
+        ${unavailable('Blocking is not available yet', 'In-app blocking and reporting are not available yet, so there is no blocked-members list to show. If someone makes you uncomfortable, stop replying and email Kindmeet.love@gmail.com.')}
         <div class="km-actions"><a class="btn btn-outline" href="safety.html">Visit the Safety Centre</a></div></section>
       <section class="km-card km-danger-zone"><h2>Delete account</h2>
         <p class="muted">Deleting your account is permanent. Your profile, matches and messages will be removed.</p>
@@ -803,7 +803,7 @@
       </section>
       <section class="km-card"><h2>Contact KindMeet</h2>
         <p class="muted">Email <a href="mailto:Kindmeet.love@gmail.com">Kindmeet.love@gmail.com</a> for account help, or
-        <a href="mailto:safety@kindmeet.app">safety@kindmeet.app</a> for urgent safety concerns.</p>
+        <a href="mailto:Kindmeet.love@gmail.com">Kindmeet.love@gmail.com</a> for urgent safety concerns.</p>
         <div class="km-actions"><a class="btn btn-outline" href="contact.html">Contact page</a>
         <a class="btn btn-soft" href="safety.html">Safety Centre</a></div></section>`;
     host.querySelector('#km-help-search').addEventListener('input', (event) => {

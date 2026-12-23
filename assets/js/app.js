@@ -1093,7 +1093,7 @@ function contact() {
       </form>
       <aside class="contact-aside">
         <div class="card panel"><h3>${icon('mail', 18)} Email</h3><p><a class="strong-link" href="mailto:Kindmeet.love@gmail.com">Kindmeet.love@gmail.com</a></p><p class="muted small">Replies within 1 business day.</p></div>
-        <div class="card panel"><h3>${icon('shield', 18)} Safety</h3><p><a class="strong-link" href="mailto:safety@kindmeet.app">safety@kindmeet.app</a></p><p class="muted small">Urgent reports are reviewed 24/7.</p></div>
+        <div class="card panel"><h3>${icon('shield', 18)} Safety</h3><p><a class="strong-link" href="mailto:Kindmeet.love@gmail.com">Kindmeet.love@gmail.com</a></p><p class="muted small">Urgent reports are reviewed 24/7.</p></div>
         <div class="card panel"><h3>${icon('map', 18)} Office</h3><p>KindMeet Ltd<br>Nairobi, Kenya</p><p class="muted small">Visits by appointment only.</p></div>
       </aside>
     </div>
@@ -1125,12 +1125,12 @@ function privacy() {
     ['Data we collect from members', 'Account data (email, display name, date of birth to confirm you are 18+), profile data (photos, bio, interests, location you choose to share), activity data (likes, matches, messages) and payment data processed by our payment provider.'],
     ['How we use your data', 'To provide matching and messaging, keep the community safe, process subscriptions, send service notifications and improve the product. We do not sell your personal data.'],
     ['Who we share with', 'Only with service providers that help us operate (hosting, payments, verification) under strict contracts, or when required by law.'],
-    ['Your rights', 'You can access, correct, export or delete your data, and object to processing. Use Settings or contact privacy@kindmeet.app. You may also lodge a complaint with your data protection authority.'],
+    ['Your rights', 'You can access, correct, export or delete your data, and object to processing. Use Settings or contact Kindmeet.love@gmail.com. You may also lodge a complaint with your data protection authority.'],
     ['Retention', 'We keep account data while your account is active and for a limited period after deletion where we have a legal obligation.'],
     ['Cookies and local storage', 'We use a secure cookie for your sign-in session and local storage on your device to remember display preferences such as language and appearance.'],
     ['Security', 'We use encryption in transit, hashed passwords, access controls and regular security reviews. No system is completely secure; please protect your login.'],
     ['Children', 'KindMeet is for adults aged 18 and over. We do not knowingly collect data from minors.'],
-    ['Contact', 'Questions about privacy? Email privacy@kindmeet.app.'],
+    ['Contact', 'Questions about privacy? Email Kindmeet.love@gmail.com.'],
   ];
   return legalPage('privacy', 'Privacy Policy', 'Last updated 16 December 2026', sections);
 }
@@ -1147,7 +1147,7 @@ function terms() {
     ['Disclaimers', 'The service is provided “as is”. We do not guarantee matches, meetings or outcomes.'],
     ['Limitation of liability', 'To the extent permitted by law, KindMeet is not liable for indirect or consequential losses arising from use of the service.'],
     ['Changes', 'We may update these terms. We will notify you of significant changes. Continued use means you accept the updated terms.'],
-    ['Contact', 'Questions about these terms? Email legal@kindmeet.app.'],
+    ['Contact', 'Questions about these terms? Email Kindmeet.love@gmail.com.'],
   ];
   return legalPage('terms', 'Terms and Conditions', 'Last updated 16 December 2026', sections);
 }
@@ -1471,7 +1471,7 @@ const render = {
   privacy,
   terms,
   verification: () => infoPage('verification', 'Verification', 'Trust, thoughtfully', 'Profile verification is not available yet, so no member is shown as verified unless the KindMeet API reports a completed check.', 'Verification gives profiles a trusted badge and protects members from impersonation. Until it launches, meet in public and trust your instincts.'),
-  safety: () => infoPage('safety', 'Safety centre', 'Kindness first', 'In-app blocking and reporting are not available yet. If someone makes you uncomfortable, stop replying and email safety@kindmeet.app so the team can review the account.', 'Meet in public, tell a friend where you are going, and choose a busy public place for first dates.'),
+  safety: () => infoPage('safety', 'Safety centre', 'Kindness first', 'In-app blocking and reporting are not available yet. If someone makes you uncomfortable, stop replying and email Kindmeet.love@gmail.com so the team can review the account.', 'Meet in public, tell a friend where you are going, and choose a busy public place for first dates.'),
   community: () => infoPage('community', 'Communities', 'Find your people', 'Communities are coming soon. There are no groups to join yet.', 'Communities will help members with shared interests meet in groups. In the meantime, find people who share your interests in Browse.'),
   // Account pages are rendered by assets/js/premium.js (loaded after this
   // file), which replaces this placeholder inside the shared shell.
