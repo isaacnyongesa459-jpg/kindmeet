@@ -494,6 +494,8 @@ const SOCIAL_LINKS = [
   { id: 'telegram', name: 'Telegram', action: 'Join', url: 'https://t.me/kindmeetlove', description: 'Announcements and updates, straight to your phone.' },
   { id: 'whatsapp', name: 'WhatsApp Channel', action: 'Join', url: 'https://whatsapp.com/channel/0029VbDz7PX05MUVtqxl6F3q', description: 'Channel updates on WhatsApp — no group chat, just news.' },
   { id: 'tiktok', name: 'TikTok', action: 'Follow', url: 'https://www.tiktok.com/@kindmeet.love?_r=1&_t=ZS-9CTb6UzFzUn', description: 'Short videos, dating tips and KindMeet highlights.' },
+  { id: 'x', name: 'X', action: 'Follow', url: 'https://x.com/kindmeetlove', description: 'Updates and conversation on X.' },
+  { id: 'gmail', name: 'Gmail', action: 'Email us', url: 'mailto:Kindmeet.love@gmail.com', description: 'Questions, support and partnership enquiries.' },
 ];
 
 const SOCIAL_ICON_PATHS = {
@@ -502,14 +504,22 @@ const SOCIAL_ICON_PATHS = {
   telegram: '<path d="M21 4 3.4 11.1c-.9.35-.87 1.35-.16 1.7l4.5 1.4 1.75 5.3c.22.6.11.84.72.84.47 0 .68-.22.94-.48l2.25-2.2 4.7 3.46c.86.48 1.48.23 1.7-.8l3.08-14.5c.3-1.25-.45-1.82-1.28-1.42zM8.1 13.5l9.7-6.1c.46-.28.88-.13.54.16l-8.24 7.44-.33 3.5z" fill="currentColor" stroke="none"/>',
   whatsapp: '<path d="M12 3.5a8.5 8.5 0 0 0-7.3 12.8L3.5 20.5l4.3-1.1A8.5 8.5 0 1 0 12 3.5zm4.9 12.1c-.2.6-1.2 1.1-1.7 1.2-.4.1-1 .2-3.1-.7-2.6-1-4.3-3.7-4.4-3.9-.1-.2-1.1-1.4-1.1-2.7s.7-1.9.9-2.2c.2-.2.5-.3.7-.3h.5c.2 0 .4 0 .6.5l.9 2.1c.1.2.1.4 0 .6l-.4.6-.4.5c-.1.1-.3.3-.1.6.2.3.8 1.3 1.7 2.1 1.2 1 2.1 1.4 2.4 1.5.3.1.5.1.6-.1l1-1.2c.2-.3.4-.2.7-.1l2 .9c.3.2.5.3.6.4 0 .1 0 .7-.2 1.2z" fill="currentColor" stroke="none"/>',
   tiktok: '<path d="M16.6 3c.4 2.3 1.9 3.9 4.4 4.1v3c-1.7 0-3.2-.5-4.4-1.4v6.6c0 3.4-2.4 5.7-5.6 5.7A5.5 5.5 0 0 1 5.5 15.5c0-3.2 2.7-5.7 6-5.4v3.1c-1.5-.4-2.9.7-2.9 2.3 0 1.4 1.1 2.4 2.4 2.4 1.5 0 2.5-1.1 2.5-2.9V3z" fill="currentColor" stroke="none"/>',
+  x: '<path d="M17.9 3H21l-6.8 7.8L22.2 21h-6.3l-4.9-6.4L5.4 21H2.2l7.3-8.3L2 3h6.4l4.4 5.9L17.9 3zm-1.1 16.1h1.7L7.6 4.8H5.8l11 14.3z" fill="currentColor" stroke="none"/>',
+  gmail: '<rect x="3" y="5" width="18" height="14" rx="2"/><path d="m3.5 7 8.5 6 8.5-6"/>',
 };
 
 function socialIcon(id, size = 20) {
   return `<svg class="social-icon" width="${size}" height="${size}" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" focusable="false">${SOCIAL_ICON_PATHS[id] || ''}</svg>`;
 }
 
+/* External http links open safely in a new tab; mailto links stay in-place
+   so the visitor's email app opens without a blank browser tab. */
+function socialLinkAttrs(l) {
+  return l.url.startsWith('mailto:') ? '' : ' target="_blank" rel="noopener noreferrer"';
+}
+
 function socialIconsMarkup() {
-  return `<nav class="footer-social" aria-label="KindMeet on social media">${SOCIAL_LINKS.map((l) => `<a class="footer-social-link social-${l.id}" href="${l.url}" target="_blank" rel="noopener noreferrer" aria-label="KindMeet on ${l.name} (opens in a new tab)">${socialIcon(l.id, 20)}</a>`).join('')}</nav>`;
+  return `<nav class="footer-social" aria-label="KindMeet on social media">${SOCIAL_LINKS.map((l) => `<a class="footer-social-link social-${l.id}" href="${l.url}"${socialLinkAttrs(l)} aria-label="${l.url.startsWith('mailto:') ? `Email KindMeet at ${l.url.slice(7)}` : `KindMeet on ${l.name} (opens in a new tab)`}">${socialIcon(l.id, 20)}</a>`).join('')}</nav>`;
 }
 
 function socialCardsMarkup() {
@@ -517,7 +527,7 @@ function socialCardsMarkup() {
       <span class="social-card-icon">${socialIcon(l.id, 26)}</span>
       <h3>${l.name}</h3>
       <p class="muted">${l.description}</p>
-      <a class="btn btn-soft social-card-btn" href="${l.url}" target="_blank" rel="noopener noreferrer" aria-label="${l.action} KindMeet on ${l.name} (opens in a new tab)">${l.action}</a>
+      <a class="btn btn-soft social-card-btn" href="${l.url}"${socialLinkAttrs(l)} aria-label="${l.url.startsWith('mailto:') ? `${l.action} at ${l.url.slice(7)}` : `${l.action} KindMeet on ${l.name} (opens in a new tab)`}">${l.action}</a>
     </article>`).join('')}</div>`;
 }
 
@@ -549,8 +559,8 @@ function footerMarkup() {
       <div class="footer-brand">
         <a class="brand" href="${KM_BASE}index.html">${BRAND}</a>
         <p class="muted">A softer way to date. Meet people with real intentions, in a space built on kindness and privacy.</p>
-        <p class="footer-contact">${icon('mail', 15)} <a href="mailto:support@kindmeet.app">support@kindmeet.app</a></p>
-        <p class="footer-contact">${icon('shield', 15)} <a href="mailto:safety@kindmeet.app">safety@kindmeet.app</a></p>
+        <p class="footer-contact">${icon('mail', 15)} <a href="mailto:Kindmeet.love@gmail.com">Kindmeet.love@gmail.com</a></p>
+        <p class="footer-contact">${icon('shield', 15)} <a href="mailto:Kindmeet.love@gmail.com">Kindmeet.love@gmail.com</a></p>
         <button class="btn btn-soft install-btn" type="button" data-install hidden>${icon('download', 16)} Install the app</button>
         ${socialIconsMarkup()}
       </div>

@@ -199,7 +199,7 @@ test('premium redesign layer is shipped on every page and precached', () => {
   assert.match(admin, /\.\.\/assets\/css\/redesign\.css/, 'admin redesign.css');
   assert.match(admin, /\.\.\/assets\/js\/redesign\.js/, 'admin redesign.js');
   const sw = read('sw.js');
-  assert.match(sw, /kindmeet-v20/, 'service worker cache bumped for bottom nav hardening');
+  assert.match(sw, /kindmeet-v21/, 'service worker cache bumped for Gmail contact');
   assert.match(sw, /assets\/css\/aurora\.css/, 'aurora.css precached');
   assert.match(read('assets/js/app.js'), /delegatedForms/, 'auth form handler delegated so re-renders cannot orphan Sign Up');
   assert.match(read('assets/js/app.js'), /Please complete:/, 'validation errors shown in status area');
@@ -474,12 +474,25 @@ test('official social media integration uses exact URLs safely', () => {
     'https://t.me/kindmeetlove',
     'https://whatsapp.com/channel/0029VbDz7PX05MUVtqxl6F3q',
     'https://www.tiktok.com/@kindmeet.love?_r=1&_t=ZS-9CTb6UzFzUn',
+    'https://x.com/kindmeetlove',
+    'mailto:Kindmeet.love@gmail.com',
   ];
   for (const url of urls) assert.ok(ui.includes(url), `exact social URL ${url}`);
   assert.match(ui, /const SOCIAL_LINKS = \[/, 'social links centralized in ui.js');
-  assert.match(ui, /rel="noopener noreferrer"/, 'external links use noopener noreferrer');
-  assert.match(ui, /target="_blank"/, 'external links open in new tab');
-  assert.match(ui, /aria-label="KindMeet on \$\{l\.name\}/, 'footer icons labelled');
+  assert.equal((ui.match(/\{ id: '(instagram|facebook|telegram|whatsapp|tiktok|x|gmail)',/g) || []).length, 7, 'seven official social/contact entries');
+  assert.match(ui, /\{ id: 'x', name: 'X', action: 'Follow', url: 'https:\/\/x\.com\/kindmeetlove', description: 'Updates and conversation on X\.' \}/, 'X entry exact');
+  assert.match(ui, /\n  x: '<path/, 'X logo icon');
+  assert.match(ui, /\{ id: 'gmail', name: 'Gmail', action: 'Email us', url: 'mailto:Kindmeet\.love@gmail\.com', description: 'Questions, support and partnership enquiries\.' \}/, 'Gmail entry exact');
+  assert.match(ui, /gmail: '<rect/, 'Gmail envelope icon');
+  // mailto links must not open a blank tab; http links keep safe new-tab attrs.
+  assert.match(ui, /function socialLinkAttrs\(l\) \{\s*return l\.url\.startsWith\('mailto:'\) \? '' : ' target="_blank" rel="noopener noreferrer"';/, 'mailto has no target/rel, http keeps noopener');
+  assert.match(ui, /Email KindMeet at \$\{l\.url\.slice\(7\)\}/, 'Gmail footer icon labelled with exact address');
+  // Official Gmail replaces the old support address everywhere it appeared.
+  const premium = read('assets/js/premium.js');
+  for (const [name, src] of [['ui.js', ui], ['app.js', app], ['premium.js', premium]]) {
+    assert.ok(!src.includes('support@kindmeet.app'), `no old support address in ${name}`);
+    assert.ok(src.includes('Kindmeet.love@gmail.com'), `official Gmail in ${name}`);
+  }
   assert.match(ui, /Stay Connected with KindMeet/, 'stay connected heading');
   assert.match(ui, /Join our growing community, follow our latest updates, discover exciting opportunities and never miss what's happening at KindMeet\./, 'exact subtitle');
   assert.match(ui, /socialIconsMarkup\(\)/, 'footer social icons');

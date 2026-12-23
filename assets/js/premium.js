@@ -802,7 +802,7 @@
         <div class="km-empty" id="km-help-empty" hidden>No help articles match that search.</div></div>
       </section>
       <section class="km-card"><h2>Contact KindMeet</h2>
-        <p class="muted">Email <a href="mailto:support@kindmeet.app">support@kindmeet.app</a> for account help, or
+        <p class="muted">Email <a href="mailto:Kindmeet.love@gmail.com">Kindmeet.love@gmail.com</a> for account help, or
         <a href="mailto:safety@kindmeet.app">safety@kindmeet.app</a> for urgent safety concerns.</p>
         <div class="km-actions"><a class="btn btn-outline" href="contact.html">Contact page</a>
         <a class="btn btn-soft" href="safety.html">Safety Centre</a></div></section>`;

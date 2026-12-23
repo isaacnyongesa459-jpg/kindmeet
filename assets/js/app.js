@@ -1092,7 +1092,7 @@ function contact() {
         <div data-status class="notice" role="status">Sending opens your email app addressed to KindMeet support.</div>
       </form>
       <aside class="contact-aside">
-        <div class="card panel"><h3>${icon('mail', 18)} Email</h3><p><a class="strong-link" href="mailto:support@kindmeet.app">support@kindmeet.app</a></p><p class="muted small">Replies within 1 business day.</p></div>
+        <div class="card panel"><h3>${icon('mail', 18)} Email</h3><p><a class="strong-link" href="mailto:Kindmeet.love@gmail.com">Kindmeet.love@gmail.com</a></p><p class="muted small">Replies within 1 business day.</p></div>
         <div class="card panel"><h3>${icon('shield', 18)} Safety</h3><p><a class="strong-link" href="mailto:safety@kindmeet.app">safety@kindmeet.app</a></p><p class="muted small">Urgent reports are reviewed 24/7.</p></div>
         <div class="card panel"><h3>${icon('map', 18)} Office</h3><p>KindMeet Ltd<br>Nairobi, Kenya</p><p class="muted small">Visits by appointment only.</p></div>
       </aside>
@@ -1187,7 +1187,7 @@ function auth(type) {
         <button class="btn btn-primary full btn-lg" type="submit" data-label="${register ? 'Create my profile →' : 'Sign in →'}">${register ? 'Create my profile →' : 'Sign in →'}</button>
         <div data-status class="notice" role="status">${connected() ? 'Connected to the KindMeet API.' : 'The KindMeet API is not configured, so sign-in is unavailable right now.'}</div>
       </form>
-      ${register ? '' : '<p class="muted small auth-forgot">Forgot your password? Self-service password reset is not available yet — email <a href="mailto:support@kindmeet.app">support@kindmeet.app</a> and we will help you recover your account.</p>'}
+      ${register ? '' : '<p class="muted small auth-forgot">Forgot your password? Self-service password reset is not available yet — email <a href="mailto:Kindmeet.love@gmail.com">Kindmeet.love@gmail.com</a> and we will help you recover your account.</p>'}
       <p class="muted auth-switch">${register ? 'Already a member?' : 'New to KindMeet?'} <a href="${register ? 'login' : 'register'}.html${nextQuery}">${register ? 'Sign in' : 'Create a free account'}</a></p>
       <p class="muted small">Not ready to sign up? <a href="browse.html">Keep browsing as a guest →</a></p>
     </section>
@@ -1389,8 +1389,8 @@ function setupContact() {
     const subject = encodeURIComponent(`KindMeet ${data.topic || 'enquiry'} — ${data.name || ''}`);
     const body = encodeURIComponent(`${data.message || ''}\n\nFrom: ${data.name || ''} <${data.email || ''}>`);
     const status = form.querySelector('[data-status]');
-    if (status) status.textContent = 'Opening your email app addressed to support@kindmeet.app…';
-    location.href = `mailto:support@kindmeet.app?subject=${subject}&body=${body}`;
+    if (status) status.textContent = 'Opening your email app addressed to Kindmeet.love@gmail.com…';
+    location.href = `mailto:Kindmeet.love@gmail.com?subject=${subject}&body=${body}`;
   });
 }
 
