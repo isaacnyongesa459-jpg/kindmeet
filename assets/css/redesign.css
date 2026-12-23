@@ -301,7 +301,7 @@ body.km-scrolled .topbar { box-shadow: var(--km-shadow); }
   border: 1px solid var(--km-line); font-size: 12.5px; font-weight: 600;
 }
 :root[data-theme="dark"] .tag { color: var(--km-iris); }
-.demo-tag { background: var(--km-amber-soft); color: var(--km-amber); border-color: transparent; }
+.member-tag { background: var(--km-amber-soft); color: var(--km-amber); border-color: transparent; }
 .chips { display: flex; gap: 9px; flex-wrap: wrap; margin: 24px 0; }
 .chip {
   min-height: 44px; padding: 10px 18px; border-radius: 999px;
@@ -318,7 +318,7 @@ body.km-scrolled .topbar { box-shadow: var(--km-shadow); }
 }
 :root[data-theme="dark"] .notice { color: var(--km-ink); }
 .notice.error { background: var(--km-danger-soft); color: var(--km-danger); border-color: color-mix(in srgb, var(--km-danger) 30%, transparent); }
-.demo-banner {
+.notice-banner {
   display: flex; gap: 11px; align-items: center;
   background: var(--km-amber-soft); border: 1px solid color-mix(in srgb, var(--km-amber) 32%, transparent);
   color: var(--km-amber); padding: 14px 18px; border-radius: var(--km-radius-sm);
@@ -366,7 +366,7 @@ body.km-scrolled .topbar { box-shadow: var(--km-shadow); }
 .profile-info h3 { margin: 0 0 3px; font-size: 25px; color: #fff; letter-spacing: -.02em; }
 .profile-info span { display: inline-flex; align-items: center; gap: 5px; font-size: 13.5px; opacity: .92; }
 .photo-badges { position: absolute; top: 16px; left: 16px; z-index: 3; display: flex; gap: 7px; flex-wrap: wrap; }
-.dot-online, .badge-verified, .badge-demo {
+.dot-online, .badge-verified, .badge-member {
   display: inline-flex; align-items: center; gap: 6px;
   font-size: 11.5px; font-weight: 700; letter-spacing: .02em;
   padding: 6px 11px; border-radius: 999px;
@@ -376,7 +376,7 @@ body.km-scrolled .topbar { box-shadow: var(--km-shadow); }
 .dot-online { color: #0b6b57; }
 .dot-online::before { content: ''; width: 8px; height: 8px; border-radius: 50%; background: #12b981; box-shadow: 0 0 0 3px rgba(18, 185, 129, .25); }
 .badge-verified { color: #4330b8; }
-.badge-demo { background: rgba(29, 20, 69, .82); color: #ffd9a8; text-transform: uppercase; letter-spacing: .09em; font-size: 10.5px; }
+.badge-member { background: rgba(29, 20, 69, .82); color: #ffd9a8; text-transform: uppercase; letter-spacing: .09em; font-size: 10.5px; }
 .fav-btn {
   position: absolute; top: 16px; right: 16px; z-index: 4;
   width: 44px; height: 44px; border-radius: 50%; display: grid; place-items: center;
@@ -459,7 +459,7 @@ body.km-scrolled .topbar { box-shadow: var(--km-shadow); }
 .km-pw-toggle:hover { background: var(--km-iris-soft); }
 
 /* ------------------------------------------------------------------ */
-/* Hero — aurora mesh, floating demo cards                             */
+/* Hero — aurora mesh, hero                             */
 /* ------------------------------------------------------------------ */
 
 .hero {
@@ -545,7 +545,7 @@ body.km-scrolled .topbar { box-shadow: var(--km-shadow); }
 .km-float-card img { width: 46px; height: 46px; border-radius: 14px; object-fit: cover; flex: 0 0 auto; }
 .km-float-card b { display: block; font-size: 14px; line-height: 1.25; }
 .km-float-card small { color: var(--km-muted); font-size: 12px; }
-.km-float-card .badge-demo { margin-left: 2px; }
+.km-float-card .badge-member { margin-left: 2px; }
 .trust-strip {
   max-width: 1280px; margin: 10px auto 0;
   display: grid; grid-template-columns: repeat(4, 1fr); gap: 16px;
@@ -628,7 +628,7 @@ body.km-scrolled .topbar { box-shadow: var(--km-shadow); }
 /* ------------------------------------------------------------------ */
 
 .discover-page { display: grid; grid-template-columns: minmax(0, 1fr) 320px; gap: 32px; align-items: start; }
-.discover-page > .section-head, .discover-page > .demo-banner { grid-column: 1 / -1; }
+.discover-page > .section-head, .discover-page > .notice-banner { grid-column: 1 / -1; }
 .deck-wrap { display: grid; justify-items: center; gap: 24px; }
 .deck { position: relative; width: min(100%, 420px); aspect-ratio: 3 / 4.25; }
 .deck-card {
@@ -987,7 +987,7 @@ body.km-scrolled .topbar { box-shadow: var(--km-shadow); }
 .gate-icon { width: 68px; height: 68px; border-radius: 24px; margin: 0 auto 18px; display: grid; place-items: center; background: var(--km-gradient); color: #fff; box-shadow: var(--km-shadow-glow); }
 .gate h2 { font-size: 29px; margin: 0 0 11px; }
 .gate p { color: var(--km-muted); }
-.gate-demo { color: var(--km-muted); }
+.gate-note { color: var(--km-muted); }
 .language-modal { background: var(--km-surface); color: var(--km-ink); border: 1px solid var(--km-line); border-radius: 32px; box-shadow: var(--km-shadow-lg); }
 .language-modal h2 { letter-spacing: -.02em; }
 

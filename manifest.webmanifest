@@ -2,7 +2,7 @@
   "id": "./",
   "name": "KindMeet \u2014 Meet with intention",
   "short_name": "KindMeet",
-  "description": "A softer way to date. Browse profiles, discover events and local perks, and meet people with real intentions.",
+  "description": "A softer way to date. Discover real members, match and message people with real intentions.",
   "start_url": "./index.html?source=pwa",
   "scope": "./",
   "display": "standalone",
@@ -85,7 +85,7 @@
       ]
     },
     {
-      "name": "Demo wallet",
+      "name": "Wallet",
       "short_name": "Wallet",
       "url": "./wallet.html",
       "icons": [

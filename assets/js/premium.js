@@ -1,1075 +1,521 @@
-/* KindMeet premium demo layer.
- * Wallet / earnings / referrals / notifications / security / help pages plus
- * progressive enhancements on existing pages. DEMO ONLY: every balance,
- * deposit, withdrawal and reward here is simulated, stored only in this
- * browser's localStorage, and never collects real money or credentials.
- * No network requests are made by this file. */
+/*
+ * KindMeet account layer: wallet, earnings, referrals, notifications,
+ * security, help, membership/premium checkout and the admin console.
+ * Everything reads/writes the real KindMeet API. There is no local balance,
+ * inbox or account state: unconfigured endpoints (503) show an honest
+ * unavailable state. PayPal orders are created and captured through the
+ * backend; the browser never marks a payment successful on its own.
+ */
 (() => {
-  "use strict";
-  const page = document.body?.dataset.page || "";
-  if (page === "admin") return;
-  const PREMIUM_PAGES = ["wallet", "earnings", "referrals", "notifications", "security", "help"];
-  const WALLET_KEY = "kindmeet_wallet_v1";
-  const NOTIF_KEY = "kindmeet_notifications_v1";
-  const SECURITY_KEY = "kindmeet_security_v1";
-  const REFERRAL_KEY = "kindmeet_referral_v1";
-  const DEMO_CODE = "123456";
+  'use strict';
+  const page = document.body?.dataset.page || '';
+  const esc = (v) => escapeHtml(v ?? '');
+  const listOf = (payload, ...keys) => {
+    if (Array.isArray(payload)) return payload;
+    for (const key of keys) if (Array.isArray(payload?.[key])) return payload[key];
+    return [];
+  };
+  const money = (amount, currency = 'USD') => {
+    const value = Number(amount);
+    if (!Number.isFinite(value)) return '';
+    try { return new Intl.NumberFormat(undefined, { style: 'currency', currency }).format(value); }
+    catch { return `${currency} ${value.toFixed(2)}`; }
+  };
+  const coins = (v) => `${Number(v || 0).toLocaleString()} coins`;
+  const when = (v) => { const d = v ? new Date(v) : null; return d && !Number.isNaN(d.getTime()) ? d.toLocaleString() : ''; };
+  const hero = (eyebrow, title, copy) => `<section class="km-hero"><span class="eyebrow">${esc(eyebrow)}</span><h1>${esc(title)}</h1><p>${esc(copy)}</p></section>`;
+  const emptyRow = (text) => `<div class="km-empty">${esc(text)}</div>`;
+  const unavailable = (title, text) => `<div class="card panel empty-state" role="status"><div class="empty-icon">${icon('info', 28)}</div><h3>${esc(title)}</h3><p class="muted">${esc(text)}</p></div>`;
 
-  const esc = (v) => String(v ?? "").replace(/[&<>'"]/g, (c) =>
-    ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", "'": "&#39;", '"': "&quot;" }[c]));
-  const ico = (name, size = 18) => (typeof icon === "function" ? icon(name, size) : "");
-  const say = (msg, variant = "success") => {
-    if (typeof toast === "function") toast(msg, variant);
-  };
-  const money = (n) => `$${Number(n || 0).toFixed(2)}`;
-  const today = () => new Date().toISOString().slice(0, 10);
-  const daysAgo = (d) => new Date(Date.now() - d * 864e5).toISOString();
-  const fmtDate = (iso) => {
-    try { return new Intl.DateTimeFormat(undefined, { dateStyle: "medium" }).format(new Date(iso)); }
-    catch { return String(iso || "").slice(0, 10); }
-  };
-  const load = (key, fallback) => {
-    try { const v = JSON.parse(localStorage.getItem(key)); return v ?? fallback; }
-    catch { return fallback; }
-  };
-  const save = (key, value) => { try { localStorage.setItem(key, JSON.stringify(value)); } catch {} };
-  const uid = () => `km-${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 7)}`;
-
-  /* ---------------- Demo state ---------------- */
-  function seedWallet() {
-    return {
-      balance: 24.5, coins: 320, minWithdrawal: 10, lastDaily: "", claimed: {}, promoUsed: false,
-      tx: [
-        { id: uid(), type: "deposit", label: "Demo deposit via M-Pesa (simulated)", amount: 20, coins: 200, status: "completed", method: "M-Pesa", date: daysAgo(6) },
-        { id: uid(), type: "earning", label: "Welcome bonus (demo)", amount: 5, coins: 50, status: "completed", method: "KindMeet demo", date: daysAgo(5) },
-        { id: uid(), type: "referral", label: "Referral reward — sample invite (demo)", amount: 2.5, coins: 25, status: "completed", method: "Referral", date: daysAgo(3) },
-        { id: uid(), type: "earning", label: "Daily login reward (demo)", amount: 0.5, coins: 20, status: "completed", method: "Daily reward", date: daysAgo(1) },
-        { id: uid(), type: "withdrawal", label: "Demo withdrawal request (simulated)", amount: -3.5, coins: 0, status: "pending", method: "M-Pesa", date: daysAgo(1) },
-      ],
-    };
+  function signInPanel(nextPage = page) {
+    const prefix = page === 'admin' ? '../' : '';
+    const next = encodeURIComponent(`${nextPage}.html`);
+    return `<div class="card panel empty-state" role="status"><div class="empty-icon">${icon('lock', 28)}</div>
+      <h3>Sign in to continue</h3><p class="muted">This page shows private account information, so it needs your KindMeet account.</p>
+      <div class="inline-actions"><a class="btn btn-primary" href="${prefix}login.html?next=${next}">Sign in</a>
+      <a class="btn btn-outline" href="${prefix}register.html?next=${next}">Create free account</a></div></div>`;
   }
-  const getWallet = () => {
-    const w = load(WALLET_KEY, null);
-    if (!w || !Array.isArray(w.tx)) { const seeded = seedWallet(); save(WALLET_KEY, seeded); return seeded; }
-    return w;
+  const errorBox = (error, retryPage) => {
+    if (error?.status === 503) return unavailable('Not available yet', 'This service is not configured on the KindMeet server yet. Nothing has been charged or changed — please check back later.');
+    if (error?.status === 401) return signInPanel(retryPage);
+    return `<div class="card panel" role="alert"><p>${esc(messageFor(error))}</p><button class="btn btn-primary" type="button" data-km-retry>Try again</button></div>`;
   };
-  const setWallet = (w) => save(WALLET_KEY, w);
-  function addTx(w, type, label, amount, coins, status = "completed", method = "KindMeet demo") {
-    w.tx.unshift({ id: uid(), type, label, amount, coins, status, method, date: new Date().toISOString() });
-    if (status === "completed" || type === "withdrawal") w.balance = Math.round((w.balance + amount) * 100) / 100;
-    w.coins = Math.max(0, (w.coins || 0) + (coins || 0));
-    setWallet(w);
-  }
-  const pendingTotal = (w) => w.tx.filter((t) => t.status === "pending")
-    .reduce((sum, t) => sum + Math.abs(t.amount), 0);
-  const earnedTotal = (w) => w.tx
-    .filter((t) => ["earning", "referral"].includes(t.type) && t.status === "completed")
-    .reduce((sum, t) => sum + t.amount, 0);
+  const loading = '<div class="card panel" role="status"><p class="muted">Loading… The free server may take up to a minute to wake on the first request.</p></div>';
+  const publicConfig = () => (window.KindMeet?.getPublicConfig ? window.KindMeet.getPublicConfig() : api('/api/config/public'));
 
-  function seedNotifications() {
-    return [
-      { id: uid(), type: "match", title: "You have a new match (demo)", text: "Amara liked you back. Say hello kindly — demo conversation.", href: "messages.html", read: false, date: daysAgo(0) },
-      { id: uid(), type: "like", title: "Someone liked your profile (demo)", text: "A sample profile liked you in Discover.", href: "likes.html", read: false, date: daysAgo(1) },
-      { id: uid(), type: "message", title: "New demo message", text: "“Coffee this weekend?” — from a sample match.", href: "messages.html", read: false, date: daysAgo(1) },
-      { id: uid(), type: "system", title: "Demo wallet ready", text: "Your simulated wallet has a demo balance. No real money is involved.", href: "wallet.html", read: true, date: daysAgo(2) },
-      { id: uid(), type: "safety", title: "Stay safe: never send money", text: "KindMeet will never ask you to pay a match. Read the scam guide.", href: "security.html", read: true, date: daysAgo(3) },
-    ];
-  }
-  const getNotifications = () => {
-    const list = load(NOTIF_KEY, null);
-    if (!Array.isArray(list)) { const seeded = seedNotifications(); save(NOTIF_KEY, seeded); return seeded; }
-    return list;
-  };
-  const unreadCount = () => getNotifications().filter((n) => !n.read).length;
-
-  function seedSecurity() {
-    return {
-      emailVerified: false, phoneVerified: false,
-      sessions: [
-        { id: "current", device: "This browser (demo session)", place: "Current device", last: "Active now", current: true },
-        { id: uid(), device: "Android phone (sample)", place: "Nairobi, Kenya (sample)", last: "2 days ago", current: false },
-        { id: uid(), device: "Windows laptop (sample)", place: "Unknown location (sample)", last: "1 week ago", current: false },
-      ],
-      blocked: [
-        { id: uid(), name: "Sample blocked user", reason: "Asked for money (sample)", date: daysAgo(4) },
-      ],
-      privacy: { online: true, discoverable: true, receipts: false, approxLocation: true },
-      reports: [],
-    };
-  }
-  const getSecurity = () => {
-    const s = load(SECURITY_KEY, null);
-    if (!s || !Array.isArray(s.sessions)) { const seeded = seedSecurity(); save(SECURITY_KEY, seeded); return seeded; }
-    return s;
-  };
-
-  const getReferral = () => {
-    let r = load(REFERRAL_KEY, null);
-    if (!r || !r.code) {
-      r = {
-        code: `KIND-DEMO-${Math.random().toString(36).slice(2, 6).toUpperCase()}`,
-        invited: [
-          { id: uid(), name: "Sample friend A", status: "joined", reward: 2.5, date: daysAgo(3), sample: true },
-          { id: uid(), name: "Sample friend B", status: "invited", reward: 0, date: daysAgo(1), sample: true },
-        ],
-      };
-      save(REFERRAL_KEY, r);
+  /* PayPal: SDK loads only when config says configured with a client id. */
+  let sdkPromise = null;
+  function loadPayPalSdk(config) {
+    const paypal = config?.paypal || {};
+    if (!paypal.configured || !paypal.clientId) return Promise.resolve(null);
+    if (window.paypal?.Buttons) return Promise.resolve(window.paypal);
+    if (!sdkPromise) {
+      sdkPromise = new Promise((resolve, reject) => {
+        const script = document.createElement('script');
+        script.src = `https://www.paypal.com/sdk/js?client-id=${encodeURIComponent(paypal.clientId)}&currency=${encodeURIComponent(paypal.currency || 'USD')}&intent=capture`;
+        script.onload = () => resolve(window.paypal || null);
+        script.onerror = () => reject(new Error('PAYPAL_SDK_FAILED'));
+        document.head.appendChild(script);
+      });
     }
-    return r;
-  };
-  const referralLink = () => {
-    const base = location.href.replace(/[^/]*(\?.*)?$/, "");
-    return `${base}register.html?ref=${encodeURIComponent(getReferral().code)}`;
-  };
+    return sdkPromise;
+  }
 
-  /* ---------------- Shared markup ---------------- */
-  const demoNote = (text) => `<div class="km-demo-note" role="note">${ico("info", 18)}<span><b>Demo only</b> — ${esc(text)}</span></div>`;
-  const hero = (eyebrow, title, copy, actions = "") => `<section class="km-hero">
-    <span class="eyebrow">${esc(eyebrow)}</span><h1>${esc(title)}</h1><p>${esc(copy)}</p>
-    ${actions ? `<div class="km-hero-actions">${actions}</div>` : ""}</section>`;
-  const statusChip = (status) => `<span class="km-chip ${status === "completed" ? "ok" : "pending"}">${esc(status)}</span>`;
-  function txTable(rows, emptyText) {
-    if (!rows.length) return `<div class="km-empty">${esc(emptyText)}</div>`;
-    return `<div class="km-table-wrap"><table class="km-table"><thead><tr>
-      <th>Activity</th><th>Type</th><th>Method</th><th>Date</th><th>Status</th><th>Amount</th></tr></thead><tbody>
-      ${rows.map((t) => `<tr><td><b>${esc(t.label)}</b>${t.coins ? `<br><small class="muted">${t.coins > 0 ? "+" : ""}${t.coins} coins</small>` : ""}</td>
-        <td>${esc(t.type)}</td><td>${esc(t.method || "—")}</td><td>${fmtDate(t.date)}</td>
-        <td>${statusChip(t.status)}</td>
-        <td class="${t.amount >= 0 ? "km-amount-pos" : "km-amount-neg"}">${t.amount >= 0 ? "+" : "−"}${money(Math.abs(t.amount))}</td></tr>`).join("")}
+  async function mountPayPalCheckouts(config, onCaptured) {
+    const hosts = [...document.querySelectorAll('[data-paypal-checkout]')];
+    if (!hosts.length) return;
+    const paypal = config?.paypal || {};
+    if (!paypal.configured || !paypal.clientId) {
+      hosts.forEach((host) => { host.innerHTML = '<p class="muted small">PayPal checkout is not available yet. Nothing will be charged.</p>'; });
+      return;
+    }
+    if (!isSignedIn()) {
+      hosts.forEach((host) => { host.innerHTML = '<a class="btn btn-primary full" href="login.html">Sign in to buy</a>'; });
+      return;
+    }
+    let sdk;
+    try { sdk = await loadPayPalSdk(config); } catch { sdk = null; }
+    if (!sdk?.Buttons) {
+      hosts.forEach((host) => { host.innerHTML = '<p class="muted small">PayPal could not be loaded. Please try again later.</p>'; });
+      return;
+    }
+    hosts.forEach((host) => {
+      if (host.dataset.mounted) return;
+      host.dataset.mounted = '1';
+      const { kind, itemId } = host.dataset;
+      sdk.Buttons({
+        createOrder: async () => {
+          const body = kind === 'coins' ? { kind, packageId: itemId } : { kind, planId: itemId };
+          try {
+            const result = await api('/api/payments/paypal/orders', { method: 'POST', body: JSON.stringify(body) });
+            const orderId = result?.orderId || result?.id || result?.order?.id;
+            if (!orderId) throw new Error('ORDER_NOT_CREATED');
+            return orderId;
+          } catch (error) {
+            toast(error.status === 503 ? 'PayPal checkout is not available yet. Nothing was charged.' : messageFor(error), 'error');
+            throw error;
+          }
+        },
+        onApprove: async (data) => {
+          try {
+            await api(`/api/payments/paypal/orders/${encodeURIComponent(data.orderID)}/capture`, {
+              method: 'POST', body: JSON.stringify({ paypalOrderId: data.orderID }),
+            });
+            toast('Payment confirmed by KindMeet. Thank you!', 'success');
+            if (onCaptured) await onCaptured();
+          } catch {
+            toast('PayPal approved the payment, but KindMeet could not confirm it yet. Check your payment history before paying again.', 'error', 6000);
+          }
+        },
+        onCancel: () => toast('Checkout cancelled. Nothing was charged.', 'info'),
+        onError: () => toast('PayPal checkout failed. Nothing was charged.', 'error'),
+      }).render(host).catch(() => { host.innerHTML = '<p class="muted small">PayPal checkout is unavailable right now.</p>'; });
+    });
+  }
+  const checkoutHost = (kind, id) => `<div data-paypal-checkout data-kind="${esc(kind)}" data-item-id="${esc(id)}"><p class="muted small">Loading checkout…</p></div>`;
+
+  /* Shared tables/forms */
+  function transactionRows(txs) {
+    if (!txs.length) return emptyRow('No transactions yet.');
+    return `<div class="km-table-wrap"><table class="km-table"><thead><tr><th>Date</th><th>Description</th><th>Status</th><th>Amount</th></tr></thead><tbody>
+      ${txs.map((tx) => { const amount = Number(tx.amountCoins ?? tx.amount ?? 0); return `<tr><td>${esc(when(tx.createdAt))}</td><td>${esc(tx.description || tx.reason || tx.type || 'Wallet transaction')}</td><td>${esc(tx.status || '')}</td><td class="${amount >= 0 ? 'km-amount-pos' : 'km-amount-neg'}">${amount >= 0 ? '+' : ''}${esc(coins(amount))}</td></tr>`; }).join('')}
       </tbody></table></div>`;
   }
-
-  /* ---------------- Modal + clipboard ---------------- */
-  function openModal(html) {
-    closeModal();
-    const wrap = document.createElement("div");
-    wrap.className = "km-modal-backdrop";
-    wrap.dataset.kmModal = "1";
-    wrap.innerHTML = `<div class="km-modal" role="dialog" aria-modal="true">${html}</div>`;
-    wrap.addEventListener("click", (e) => { if (e.target === wrap) closeModal(); });
-    document.body.appendChild(wrap);
-    wrap.querySelector("button, input, select")?.focus();
+  function paymentRows(payments) {
+    if (!payments.length) return emptyRow('No payments yet.');
+    return `<div class="km-table-wrap"><table class="km-table"><thead><tr><th>Date</th><th>Item</th><th>Status</th><th>Amount</th></tr></thead><tbody>
+      ${payments.map((p) => `<tr><td>${esc(when(p.createdAt))}</td><td>${esc(p.description || p.kind || p.type || 'PayPal payment')}</td><td>${esc(p.status || '')}</td><td>${esc(money(p.amount ?? p.price, p.currency || 'USD'))}</td></tr>`).join('')}
+      </tbody></table></div>`;
   }
-  function closeModal() { document.querySelector("[data-km-modal]")?.remove(); }
-  document.addEventListener("keydown", (e) => { if (e.key === "Escape") closeModal(); });
-
-  async function copyText(text, label) {
-    try { await navigator.clipboard.writeText(text); say(`${label} copied.`); }
-    catch {
-      const ta = document.createElement("textarea");
-      ta.value = text; document.body.appendChild(ta); ta.select();
-      try { document.execCommand("copy"); say(`${label} copied.`); }
-      catch { say(`Copy this ${label.toLowerCase()}: ${text}`, "info"); }
-      ta.remove();
-    }
+  function withdrawalRows(rows) {
+    if (!rows.length) return emptyRow('No withdrawal requests yet.');
+    return `<div class="km-table-wrap"><table class="km-table"><thead><tr><th>Date</th><th>Method</th><th>Status</th><th>Amount</th></tr></thead><tbody>
+      ${rows.map((w) => `<tr><td>${esc(when(w.createdAt))}</td><td>${esc(w.method || '')}</td><td>${esc(w.status || 'pending')}</td><td>${esc(coins(w.amountCoins ?? w.amount))}</td></tr>`).join('')}
+      </tbody></table></div>`;
   }
-
-  /* ---------------- FR / AR key-string translations ---------------- */
-  const STRINGS = {
-    fr: {
-      Home: "Accueil", Discover: "Découvrir", "Browse Profiles": "Parcourir les profils", Matches: "Matchs",
-      Events: "Événements", More: "Plus", "Log in": "Se connecter", "Sign up": "S'inscrire",
-      Wallet: "Portefeuille", Notifications: "Notifications", Security: "Sécurité", Help: "Aide",
-      Earnings: "Gains", Referrals: "Parrainage", "Help Centre": "Centre d'aide",
-      "Security Centre": "Centre de sécurité", Messages: "Messages", Settings: "Paramètres",
-      Dashboard: "Tableau de bord", "Your conversations": "Vos conversations",
-      "Edit your profile": "Modifier votre profil", "Safety Centre": "Centre de sécurité",
-      "Membership Plans": "Formules d'abonnement", "Premium Features": "Fonctionnalités Premium",
-      "How It Works": "Comment ça marche", "About Us": "À propos", "Contact Us": "Contact",
-      "Local Stores": "Boutiques locales", FAQ: "FAQ", "Privacy Policy": "Confidentialité",
-      "Terms and Conditions": "Conditions d'utilisation",
-    },
-    ar: {
-      Home: "الرئيسية", Discover: "اكتشف", "Browse Profiles": "تصفح الملفات", Matches: "التطابقات",
-      Events: "الفعاليات", More: "المزيد", "Log in": "تسجيل الدخول", "Sign up": "إنشاء حساب",
-      Wallet: "المحفظة", Notifications: "الإشعارات", Security: "الأمان", Help: "المساعدة",
-      Earnings: "الأرباح", Referrals: "الإحالات", "Help Centre": "مركز المساعدة",
-      "Security Centre": "مركز الأمان", Messages: "الرسائل", Settings: "الإعدادات",
-      Dashboard: "لوحة التحكم", "Your conversations": "محادثاتك",
-      "Edit your profile": "تعديل ملفك", "Safety Centre": "مركز السلامة",
-      "Membership Plans": "خطط العضوية", "Premium Features": "ميزات بريميوم",
-      "How It Works": "كيف يعمل", "About Us": "من نحن", "Contact Us": "اتصل بنا",
-      "Local Stores": "المتاجر المحلية", FAQ: "الأسئلة الشائعة", "Privacy Policy": "سياسة الخصوصية",
-      "Terms and Conditions": "الشروط والأحكام",
-    },
-  };
-  const storedLang = () => { try { return localStorage.getItem("kindmeet_language") || "en"; } catch { return "en"; } };
-
-  function applyTranslations() {
-    const lang = storedLang();
-    const dict = STRINGS[lang];
-    document.querySelectorAll("#topbar a, #topbar summary, #drawer a, #footer a, #app h1, #app h2").forEach((node) => {
-      // Only translate nodes whose own text is a known key string.
-      const own = [...node.childNodes].filter((n) => n.nodeType === 3);
-      own.forEach((textNode) => {
-        const raw = textNode.textContent;
-        const key = raw.trim();
-        if (!key) return;
-        if (node.dataset.kmOrig === undefined && (STRINGS.fr[key] || STRINGS.ar[key])) {
-          node.dataset.kmOrig = key;
-        }
-        const original = node.dataset.kmOrig;
-        if (!original) return;
-        textNode.textContent = raw.replace(key, dict?.[original] || original);
-      });
+  const withdrawalForm = (balance) => `<form id="km-withdrawal-form">
+      <div class="km-field"><label for="km-withdraw-amount">Amount (coins)</label>
+        <input class="input" id="km-withdraw-amount" name="amountCoins" type="number" min="1" step="1" ${balance != null ? `max="${esc(balance)}"` : ''} required></div>
+      <div class="km-field"><label for="km-withdraw-method">Payout method</label>
+        <select class="select" id="km-withdraw-method" name="method"><option value="paypal">PayPal</option><option value="bank">Bank transfer</option><option value="mobile_money">Mobile money</option></select></div>
+      <div class="km-field"><label for="km-withdraw-destination">Payout destination</label>
+        <input class="input" id="km-withdraw-destination" name="destination" autocomplete="off" placeholder="PayPal email, account or phone number" required>
+        <small class="muted">Only used to send your payout. Never enter a PIN, password or card number.</small></div>
+      <button class="btn btn-primary" type="submit">Request withdrawal</button>
+      <div data-status class="notice" role="status"></div></form>`;
+  function bindWithdrawalForm(host, rerender) {
+    host.querySelector('#km-withdrawal-form')?.addEventListener('submit', async (event) => {
+      event.preventDefault();
+      const form = event.target;
+      const status = form.querySelector('[data-status]');
+      const raw = Object.fromEntries(new FormData(form).entries());
+      const data = { coins: Number(raw.amountCoins), method: raw.method, details: { destination: raw.destination } };
+      const button = form.querySelector('button[type=submit]');
+      button.disabled = true;
+      try {
+        await api('/api/wallet/withdrawals', { method: 'POST', body: JSON.stringify(data) });
+        toast('Withdrawal request submitted.', 'success');
+        await rerender();
+      } catch (error) {
+        status.textContent = error.status === 503 ? 'Withdrawals are not available yet. Your balance has not changed.' : messageFor(error);
+        status.className = 'notice error';
+        button.disabled = false;
+      }
     });
-    if (dict) {
-      document.documentElement.lang = lang;
-      document.documentElement.dir = lang === "ar" ? "rtl" : "ltr";
-    } else if (lang === "en" || lang === "sw") {
-      document.documentElement.dir = "ltr";
-    }
-    const select = document.getElementById("language-select");
-    if (select && [...select.options].some((o) => o.value === lang)) select.value = lang;
   }
 
-  function enhanceLanguageSelect() {
-    const select = document.getElementById("language-select");
-    if (!select) return;
-    if (!select.querySelector('option[value="fr"]')) {
-      select.insertAdjacentHTML("beforeend",
-        '<option value="fr">Français — preview</option><option value="ar">العربية — preview</option>');
-    }
-    const lang = storedLang();
-    if ([...select.options].some((o) => o.value === lang)) select.value = lang;
-  }
-  // Capture phase: FR/AR are handled here because i18n.js only ships EN/SW.
-  document.addEventListener("change", (event) => {
-    const el = event.target;
-    if (el.id !== "language-select" || !STRINGS[el.value]) return;
-    event.stopPropagation();
+  async function renderWallet(host) {
+    const head = hero('Wallet', 'Your KindMeet wallet', 'Coins, purchases and withdrawals in one place.');
+    if (!isSignedIn()) { host.innerHTML = head + signInPanel('wallet'); return; }
+    host.innerHTML = head + loading;
     try {
-      localStorage.setItem("kindmeet_language", el.value);
-      localStorage.setItem("kindmeet_language_explicit", "1");
-    } catch {}
-    applyTranslations();
-    say(el.value === "fr"
-      ? "Français (aperçu) : navigation et titres traduits, le reste reste en anglais."
-      : "العربية (معاينة): تمت ترجمة التنقل والعناوين، والباقي بالإنجليزية.", "info");
-  }, true);
-
-  /* ---------------- Wallet ---------------- */
-  const RATES = { USD: 1, KES: 129, NGN: 1550, ZAR: 18.2, EUR: 0.92, GBP: 0.79, TZS: 2510 };
-  const METHODS = ["M-Pesa", "Airtel Money", "Visa", "Mastercard"];
-  let walletFilter = "all";
-  let depositMethod = "M-Pesa";
-  let depositAmount = 10;
-
-  function walletPage() {
-    const w = getWallet();
-    const dailyDone = w.lastDaily === today();
-    const rows = walletFilter === "all" ? w.tx : w.tx.filter((t) => t.type === walletFilter);
-    const filters = [["all", "All activity"], ["deposit", "Deposits"], ["withdrawal", "Withdrawals"],
-      ["earning", "Earnings"], ["referral", "Referrals"]];
-    return `<div class="km-premium">
-      ${hero("KindMeet Wallet · Demo", "Your demo wallet",
-        "Simulated USD balance and coins for exploring KindMeet Premium. Nothing here is real money, and no payment details are ever collected.",
-        `<a class="btn btn-light" href="earnings.html">View earnings</a><a class="btn btn-ghost-light" href="referrals.html">Invite &amp; earn</a>`)}
-      ${demoNote("all balances, deposits, withdrawals and rewards on this page are simulated and saved only in this browser.")}
-      <section class="km-grid" aria-label="Wallet summary">
-        <article class="km-card km-balance"><div class="km-stat-label">Demo balance (USD)</div>
-          <div class="km-stat-value">${money(w.balance)}</div>
-          <div class="km-stat-sub">Simulated funds · not redeemable</div></article>
-        <article class="km-card"><div class="km-stat-label">KindMeet coins</div>
-          <div class="km-stat-value">${w.coins.toLocaleString()} 🪙</div>
-          <div class="km-stat-sub">Demo coins for boosts &amp; gifts (preview)</div></article>
-        <article class="km-card"><div class="km-stat-label">Pending</div>
-          <div class="km-stat-value">${money(pendingTotal(w))}</div>
-          <div class="km-stat-sub">Simulated requests awaiting “review”</div></article>
-        <article class="km-card"><div class="km-stat-label">Total demo earnings</div>
-          <div class="km-stat-value">${money(earnedTotal(w))}</div>
-          <div class="km-stat-sub"><a href="earnings.html">See earnings breakdown →</a></div></article>
-      </section>
-
-      <section class="km-card" aria-labelledby="earn-h"><h2 id="earn-h">Earn demo rewards</h2>
+      const [wallet, config, history, withdrawals] = await Promise.all([
+        api('/api/wallet'), publicConfig().catch(() => ({})),
+        api('/api/payments/history').catch((error) => ({ error })),
+        api('/api/wallet/withdrawals').catch((error) => ({ error })),
+      ]);
+      const packages = listOf(config, 'coinPackages');
+      host.innerHTML = `${head}
         <div class="km-grid">
-          <article class="km-earn"><h3>Daily login</h3><p class="muted">Claim once per day.</p>
-            <span class="km-reward">+$0.50 · +20 coins</span>
-            <button class="btn btn-primary" type="button" data-km-act="daily" ${dailyDone ? "disabled" : ""}>${dailyDone ? "Claimed today ✓" : "Claim daily reward"}</button></article>
-          <article class="km-earn"><h3>Complete your profile</h3><p class="muted">Add photos, prompts and intentions.</p>
-            <span class="km-reward">+$1.00 · +50 coins</span>
-            ${w.claimed.profile
-              ? '<button class="btn btn-soft" type="button" disabled>Claimed ✓</button>'
-              : '<span class="km-actions"><a class="btn btn-soft" href="settings.html">Edit profile</a><button class="btn btn-primary" type="button" data-km-act="claim-profile">Claim reward</button></span>'}</article>
-          <article class="km-earn"><h3>Refer a friend</h3><p class="muted">Earn when a friend joins with your code.</p>
-            <span class="km-reward">+$2.50 per friend</span>
-            <a class="btn btn-primary" href="referrals.html">Get my referral link</a></article>
-          <article class="km-earn"><h3>Promo code</h3><p class="muted">Try the demo code <b>KIND10</b>.</p>
-            <span class="km-reward">+$1.00 · +50 coins</span>
-            ${w.promoUsed
-              ? '<button class="btn btn-soft" type="button" disabled>Promo used ✓</button>'
-              : `<span class="km-inline"><span class="km-field"><label for="km-promo">Promo code</label>
-                 <input class="input" id="km-promo" autocomplete="off" placeholder="KIND10"></span>
-                 <button class="btn btn-primary" type="button" data-km-act="promo">Apply</button></span>`}</article>
-        </div></section>
-
-      <div class="km-grid-2">
-      <section class="km-card" aria-labelledby="deposit-h"><h2 id="deposit-h">Add demo funds</h2>
-        <p class="muted">Simulated checkout only. We never ask for a phone number, card number, PIN or password.</p>
-        <div class="km-presets" role="group" aria-label="Deposit amount">
-          ${[5, 10, 20, 50].map((a) => `<button class="km-preset" type="button" data-km-act="preset" data-amount="${a}" aria-pressed="${depositAmount === a}">${money(a)}</button>`).join("")}
+          <section class="km-card km-balance"><span class="km-stat-label">Coin balance</span>
+            <div class="km-stat-value">${esc(coins(wallet.balanceCoins))}</div>
+            <p class="km-stat-sub">Use coins for premium features as they become available.</p></section>
+          <section class="km-card"><h2>Withdraw</h2><p class="muted">Request a payout of your coin balance.</p>
+            <a class="btn btn-outline" href="earnings.html">Go to Earnings</a></section>
         </div>
-        <div class="km-field"><label for="km-deposit-amount">Or enter a demo amount (USD)</label>
-          <input class="input" id="km-deposit-amount" type="number" min="1" max="500" step="1" value="${depositAmount}"></div>
-        <div class="km-methods" role="group" aria-label="Payment method (demo)">
-          ${METHODS.map((m) => `<button class="km-method" type="button" data-km-act="method" data-method="${m}" aria-pressed="${depositMethod === m}">
-            <b>${m}</b><small>Demo checkout · •••• simulated</small></button>`).join("")}
-        </div>
-        <button class="btn btn-primary full" type="button" data-km-act="deposit-open">Continue to demo checkout</button>
-      </section>
-
-      <section class="km-card" aria-labelledby="withdraw-h"><h2 id="withdraw-h">Request a demo withdrawal</h2>
-        <p class="muted">Simulated request only — no payout details are collected and no real money moves.
-          Minimum withdrawal: <b>${money(w.minWithdrawal)}</b> (demo setting below).</p>
-        <div class="km-inline">
-          <span class="km-field"><label for="km-withdraw-amount">Amount (USD)</label>
-            <input class="input" id="km-withdraw-amount" type="number" min="1" step="0.5" value="${w.minWithdrawal}"></span>
-          <span class="km-field"><label for="km-withdraw-currency">Payout currency</label>
-            <select class="select" id="km-withdraw-currency">
-              ${Object.keys(RATES).map((c) => `<option value="${c}"${c === "KES" ? " selected" : ""}>${c}</option>`).join("")}
-            </select></span>
-          <span class="km-field"><label for="km-withdraw-method">Method</label>
-            <select class="select" id="km-withdraw-method">${METHODS.map((m) => `<option>${m}</option>`).join("")}</select></span>
-        </div>
-        <p class="muted" id="km-conversion" role="status"></p>
-        <div class="km-inline" style="margin-top:12px">
-          <span class="km-field"><label for="km-min-withdrawal">Minimum threshold (USD, demo setting)</label>
-            <input class="input" id="km-min-withdrawal" type="number" min="1" max="100" step="1" value="${w.minWithdrawal}"></span>
-          <button class="btn btn-soft" type="button" data-km-act="save-min">Save threshold</button>
-        </div>
-        <div class="km-actions"><button class="btn btn-primary" type="button" data-km-act="withdraw">Request demo withdrawal</button></div>
-        <p class="muted small">Conversion rates are illustrative demo rates, not live exchange rates.</p>
-      </section>
-      </div>
-
-      <section class="km-card" aria-labelledby="history-h"><h2 id="history-h">History</h2>
-        <div class="km-filter-row" role="group" aria-label="Filter history">
-          ${filters.map(([key, label]) => `<button type="button" data-km-act="tx-filter" data-filter="${key}" aria-pressed="${walletFilter === key}">${label}</button>`).join("")}
-        </div>
-        ${txTable(rows, "No demo activity in this category yet.")}
-      </section>
-    </div>`;
+        <section class="km-card"><h2>Buy coins</h2>
+          ${packages.length ? `<div class="km-grid">${packages.map((pkg) => `<article class="km-card">
+            <span class="km-stat-label">${esc(pkg.name || pkg.title || 'Coin package')}</span>
+            <div class="km-stat-value">${esc(coins(pkg.coins ?? pkg.amountCoins ?? pkg.coinAmount))}</div>
+            <p class="km-stat-sub">${esc(money(pkg.price ?? pkg.priceUsd ?? pkg.amount, pkg.currency || 'USD'))}</p>
+            ${checkoutHost('coins', pkg.id)}</article>`).join('')}</div>`
+            : unavailable('Coin packages unavailable', 'No coin packages are configured right now.')}
+        </section>
+        <section class="km-card"><h2>Wallet transactions</h2>${transactionRows(listOf(wallet, 'transactions'))}</section>
+        <section class="km-card"><h2>Payment history</h2>${history.error ? errorBox(history.error, 'wallet') : paymentRows(listOf(history, 'payments', 'history'))}</section>
+        <section class="km-card"><h2>Withdrawals</h2>${withdrawals.error ? errorBox(withdrawals.error, 'wallet') : withdrawalRows(listOf(withdrawals, 'withdrawals'))}</section>`;
+      await mountPayPalCheckouts(config, () => renderWallet(host));
+    } catch (error) { host.innerHTML = head + errorBox(error, 'wallet'); }
   }
 
-  function updateConversion() {
-    const out = document.getElementById("km-conversion");
-    if (!out) return;
-    const amount = parseFloat(document.getElementById("km-withdraw-amount")?.value) || 0;
-    const currency = document.getElementById("km-withdraw-currency")?.value || "USD";
-    const converted = amount * (RATES[currency] || 1);
-    out.textContent = `Illustrative demo rate: ${money(amount)} ≈ ${converted.toLocaleString(undefined, { maximumFractionDigits: 2 })} ${currency}.`;
+  async function renderEarnings(host) {
+    const head = hero('Earnings', 'Your earnings', 'Referral rewards and payouts.');
+    if (!isSignedIn()) { host.innerHTML = head + signInPanel('earnings'); return; }
+    host.innerHTML = head + loading;
+    try {
+      const [wallet, referrals, withdrawals] = await Promise.all([
+        api('/api/wallet'),
+        api('/api/referrals/me').catch((error) => ({ error })),
+        api('/api/wallet/withdrawals').catch((error) => ({ error })),
+      ]);
+      const earningTxs = listOf(wallet, 'transactions').filter((tx) => /earn|referral|reward|bonus/i.test(`${tx.type || ''} ${tx.description || ''} ${tx.reason || ''}`));
+      host.innerHTML = `${head}
+        <div class="km-grid">
+          <section class="km-card km-balance"><span class="km-stat-label">Coin balance</span><div class="km-stat-value">${esc(coins(wallet.balanceCoins))}</div></section>
+          <section class="km-card"><span class="km-stat-label">Referral earnings</span>
+            <div class="km-stat-value">${referrals.error ? '—' : esc(coins(referrals.earningsCoins))}</div>
+            <p class="km-stat-sub"><a href="referrals.html">Invite friends and earn coins</a></p></section>
+        </div>
+        <section class="km-card"><h2>Request a withdrawal</h2>${withdrawalForm(wallet.balanceCoins)}</section>
+        <section class="km-card"><h2>Withdrawal history</h2>${withdrawals.error ? errorBox(withdrawals.error, 'earnings') : withdrawalRows(listOf(withdrawals, 'withdrawals'))}</section>
+        <section class="km-card"><h2>Earning transactions</h2>${transactionRows(earningTxs)}</section>`;
+      bindWithdrawalForm(host, () => renderEarnings(host));
+    } catch (error) { host.innerHTML = head + errorBox(error, 'earnings'); }
   }
 
-  function depositModal() {
-    const amountInput = document.getElementById("km-deposit-amount");
-    depositAmount = Math.min(500, Math.max(1, parseFloat(amountInput?.value) || depositAmount));
-    openModal(`<h2>Demo checkout — ${esc(depositMethod)}</h2>
-      ${demoNote("this is a simulation. No real payment is taken and no credentials are requested.")}
-      <div class="km-checkout-mask"><span>${esc(depositMethod)} (demo)</span>
-        <span class="km-mask">•••• •••• •••• DEMO</span>
-        <span>Amount: <b>${money(depositAmount)}</b> · Bonus: +${Math.round(depositAmount * 10)} coins</span></div>
-      <p class="muted">In a production build this step would hand off to the payment provider's own hosted checkout. Here, confirming simply credits your simulated balance.</p>
-      <div class="km-actions">
-        <button class="btn btn-primary" type="button" data-km-act="deposit-confirm">Confirm demo deposit of ${money(depositAmount)}</button>
-        <button class="btn btn-outline" type="button" data-km-act="modal-close">Cancel</button>
-      </div>`);
+  async function renderReferrals(host) {
+    const head = hero('Referrals', 'Invite friends', 'Share KindMeet and earn coins when friends join.');
+    if (!isSignedIn()) { host.innerHTML = head + signInPanel('referrals'); return; }
+    host.innerHTML = head + loading;
+    try {
+      const data = await api('/api/referrals/me');
+      const referrals = listOf(data, 'referrals');
+      host.innerHTML = `${head}
+        <section class="km-card"><h2>Your referral code</h2>
+          <div class="km-code-box"><span class="km-code">${esc(data.code || '—')}</span>
+          ${data.code ? `<button class="btn btn-soft" type="button" data-km-copy="${esc(data.code)}">Copy code</button>` : ''}</div>
+          ${data.link ? `<p class="km-link-text">${esc(data.link)}</p><div class="km-actions"><button class="btn btn-primary" type="button" data-km-copy="${esc(data.link)}">Copy invite link</button></div>` : ''}
+        </section>
+        <div class="km-grid">
+          <section class="km-card"><span class="km-stat-label">Friends joined</span><div class="km-stat-value">${referrals.length}</div></section>
+          <section class="km-card"><span class="km-stat-label">Coins earned</span><div class="km-stat-value">${esc(coins(data.earningsCoins))}</div></section>
+        </div>
+        <section class="km-card"><h2>Your referrals</h2>
+          ${referrals.length ? `<div class="km-list">${referrals.map((r) => `<div class="km-row"><div><b>${esc(r.displayName || r.name || r.email || 'KindMeet member')}</b><p>${esc(when(r.createdAt || r.joinedAt))}</p></div><span class="km-chip">${esc(r.status || 'joined')}</span></div>`).join('')}</div>`
+            : emptyRow('No referrals yet. Share your invite link to get started.')}
+        </section>`;
+    } catch (error) { host.innerHTML = head + errorBox(error, 'referrals'); }
   }
 
-  /* ---------------- Earnings ---------------- */
-  const BONUSES = [
-    { key: "welcome", label: "Welcome bonus", amount: 5, coins: 50, note: "For joining KindMeet (demo)." },
-    { key: "profile", label: "Profile completion bonus", amount: 1, coins: 50, note: "Finish photos, prompts and intentions." },
-    { key: "streak", label: "3-day streak bonus", amount: 1.5, coins: 60, note: "Claim the daily reward three days running." },
-    { key: "referral-milestone", label: "Referral milestone", amount: 5, coins: 100, note: "Three friends join with your code." },
-  ];
-  function earningsPage() {
-    const w = getWallet();
-    const earnings = w.tx.filter((t) => ["earning", "referral"].includes(t.type));
-    const bySource = {};
-    earnings.filter((t) => t.status === "completed").forEach((t) => {
-      bySource[t.method || "Other"] = (bySource[t.method || "Other"] || 0) + t.amount;
+  async function renderNotifications(host) {
+    const head = hero('Notifications', 'Notifications', 'Matches, likes, messages and account updates.');
+    if (!isSignedIn()) { host.innerHTML = head + signInPanel('notifications'); return; }
+    host.innerHTML = head + loading;
+    try {
+      const notifications = listOf(await api('/api/notifications'), 'notifications');
+      const unread = notifications.filter((n) => !n.read && !n.readAt).length;
+      host.innerHTML = `${head}<section class="km-card">
+        <div class="km-actions" style="justify-content:space-between;margin:0 0 14px">
+          <span class="km-chip">${unread} unread</span>
+          ${unread ? '<button class="btn btn-soft" type="button" data-km-read-all>Mark all as read</button>' : ''}
+        </div>
+        ${notifications.length ? notifications.map((n) => {
+          const isUnread = !n.read && !n.readAt;
+          return `<article class="km-notif${isUnread ? ' unread' : ''}"><span class="km-notif-icon">${icon('bell', 18)}</span>
+            <div class="km-notif-body"><h3>${esc(n.title || 'KindMeet update')}</h3><p>${esc(n.body || n.message || '')}</p>
+            <p class="muted small">${esc(when(n.createdAt))}</p>
+            ${isUnread && n.id ? `<button class="btn btn-soft btn-sm" type="button" data-km-read="${esc(n.id)}">Mark as read</button>` : ''}</div>
+            ${isUnread ? '<span class="km-dot" aria-label="Unread"></span>' : ''}</article>`;
+        }).join('') : emptyRow('No notifications yet. Matches, likes and messages will appear here.')}
+      </section>`;
+      host.querySelector('[data-km-read-all]')?.addEventListener('click', async (event) => {
+        event.target.disabled = true;
+        try { await api('/api/notifications/read-all', { method: 'POST' }); await renderNotifications(host); }
+        catch (error) { toast(messageFor(error), 'error'); event.target.disabled = false; }
+      });
+      host.querySelectorAll('[data-km-read]').forEach((button) => button.addEventListener('click', async () => {
+        button.disabled = true;
+        try { await api(`/api/notifications/${encodeURIComponent(button.dataset.kmRead)}/read`, { method: 'POST' }); await renderNotifications(host); }
+        catch (error) { toast(messageFor(error), 'error'); button.disabled = false; }
+      }));
+    } catch (error) { host.innerHTML = head + errorBox(error, 'notifications'); }
+  }
+
+  function renderSecurity(host) {
+    const head = hero('Security Centre', 'Security Centre', 'Password, blocked members and account controls.');
+    if (!isSignedIn()) { host.innerHTML = head + signInPanel('security'); return; }
+    host.innerHTML = `${head}
+      <section class="km-card"><h2>Change password</h2>
+        <form id="km-change-password">
+          <div class="km-field"><label for="km-current-password">Current password</label>
+            <input class="input" id="km-current-password" name="currentPassword" type="password" autocomplete="current-password" required></div>
+          <div class="km-field"><label for="km-new-password">New password</label>
+            <input class="input" id="km-new-password" name="newPassword" type="password" autocomplete="new-password" minlength="12" required>
+            <small class="muted">At least 12 characters.</small></div>
+          <div class="km-field"><label for="km-confirm-password">Confirm new password</label>
+            <input class="input" id="km-confirm-password" name="confirmPassword" type="password" autocomplete="new-password" minlength="12" required></div>
+          <button class="btn btn-primary" type="submit">Change password</button>
+          <div data-status class="notice" role="status"></div>
+        </form></section>
+      <section class="km-card" id="blocked"><h2>Blocked members</h2>
+        ${unavailable('Blocked list unavailable', 'KindMeet does not expose a blocked-members list yet, so we cannot show or change it here.')}
+        <div class="km-actions"><a class="btn btn-outline" href="safety.html">Visit the Safety Centre</a></div></section>
+      <section class="km-card km-danger-zone"><h2>Delete account</h2>
+        <p class="muted">Deleting your account is permanent. Your profile, matches and messages will be removed.</p>
+        <form id="km-delete-account">
+          <div class="km-field"><label for="km-delete-password">Your password</label>
+            <input class="input" id="km-delete-password" name="password" type="password" autocomplete="current-password" required></div>
+          <div class="km-field"><label for="km-delete-confirm">Type DELETE to confirm</label>
+            <input class="input" id="km-delete-confirm" name="confirm" autocomplete="off" required></div>
+          <button class="btn btn-danger" type="submit">Delete my account</button>
+          <div data-status class="notice" role="status"></div>
+        </form></section>`;
+    host.querySelector('#km-change-password').addEventListener('submit', async (event) => {
+      event.preventDefault();
+      const form = event.target; const status = form.querySelector('[data-status]');
+      const data = Object.fromEntries(new FormData(form).entries());
+      if (data.newPassword !== data.confirmPassword) { status.textContent = 'The new passwords do not match.'; status.className = 'notice error'; return; }
+      const button = form.querySelector('button[type=submit]'); button.disabled = true;
+      try {
+        await api('/api/account/change-password', { method: 'POST', body: JSON.stringify({ currentPassword: data.currentPassword, newPassword: data.newPassword }) });
+        form.reset(); status.textContent = 'Your password has been changed.'; status.className = 'notice';
+        toast('Password changed.', 'success');
+      } catch (error) { status.textContent = messageFor(error); status.className = 'notice error'; }
+      finally { button.disabled = false; }
     });
-    const max = Math.max(1, ...Object.values(bySource));
-    const referralEarned = earnings.filter((t) => t.type === "referral" && t.status === "completed")
-      .reduce((s, t) => s + t.amount, 0);
-    return `<div class="km-premium">
-      ${hero("Earnings · Demo", "Your demo earnings",
-        "Rewards from daily logins, profile completion, promos and referrals — all simulated, all stored only in this browser.",
-        `<a class="btn btn-light" href="wallet.html">Open wallet</a><a class="btn btn-ghost-light" href="referrals.html">Earn by inviting</a>`)}
-      ${demoNote("earnings are simulated demo rewards with no cash value.")}
-      <section class="km-grid" aria-label="Earnings summary">
-        <article class="km-card km-balance"><div class="km-stat-label">Total earned (demo)</div>
-          <div class="km-stat-value">${money(earnedTotal(w))}</div><div class="km-stat-sub">Completed demo rewards</div></article>
-        <article class="km-card"><div class="km-stat-label">Referral earnings</div>
-          <div class="km-stat-value">${money(referralEarned)}</div><div class="km-stat-sub"><a href="referrals.html">Manage referrals →</a></div></article>
-        <article class="km-card"><div class="km-stat-label">Coins balance</div>
-          <div class="km-stat-value">${w.coins.toLocaleString()} 🪙</div><div class="km-stat-sub">Demo coins</div></article>
-        <article class="km-card"><div class="km-stat-label">Wallet balance</div>
-          <div class="km-stat-value">${money(w.balance)}</div><div class="km-stat-sub">Minimum demo withdrawal ${money(w.minWithdrawal)}</div></article>
-      </section>
-      <div class="km-grid-2">
-        <section class="km-card" aria-labelledby="sources-h"><h2 id="sources-h">Where it came from</h2>
-          ${Object.keys(bySource).length ? Object.entries(bySource).map(([source, amount]) => `
-            <div class="km-source"><div class="km-source-head"><span>${esc(source)}</span><b>${money(amount)}</b></div>
-            <div class="km-bar"><span style="width:${Math.round((amount / max) * 100)}%"></span></div></div>`).join("")
-            : '<p class="muted">No demo earnings yet — claim a bonus to get started.</p>'}
-        </section>
-        <section class="km-card" aria-labelledby="bonuses-h"><h2 id="bonuses-h">Claim bonuses</h2>
-          <div class="km-list">${BONUSES.map((b) => `<div class="km-row">
-            <div><b>${esc(b.label)}</b><p>${esc(b.note)}</p></div>
-            <span class="km-actions" style="margin:0"><span class="km-chip coral">+${money(b.amount)} · +${b.coins} coins</span>
-            ${w.claimed[b.key]
-              ? '<button class="btn btn-soft btn-sm" type="button" disabled>Claimed ✓</button>'
-              : `<button class="btn btn-primary btn-sm" type="button" data-km-act="claim-bonus" data-bonus="${b.key}">Claim</button>`}</span>
-          </div>`).join("")}</div>
-        </section>
-      </div>
-      <section class="km-card" aria-labelledby="earn-history-h"><h2 id="earn-history-h">Earnings history</h2>
-        ${txTable(earnings, "No demo earnings yet.")}
-      </section>
-    </div>`;
+    host.querySelector('#km-delete-account').addEventListener('submit', async (event) => {
+      event.preventDefault();
+      const form = event.target; const status = form.querySelector('[data-status]');
+      const data = Object.fromEntries(new FormData(form).entries());
+      if (data.confirm !== 'DELETE') { status.textContent = 'Type DELETE exactly to confirm account deletion.'; status.className = 'notice error'; return; }
+      const button = form.querySelector('button[type=submit]'); button.disabled = true;
+      try {
+        await api('/api/account', { method: 'DELETE', body: JSON.stringify({ password: data.password }) });
+        localStorage.removeItem('kindmeet_session');
+        toast('Your account has been deleted.', 'success');
+        location.href = 'index.html';
+      } catch (error) { status.textContent = messageFor(error); status.className = 'notice error'; button.disabled = false; }
+    });
   }
 
-  /* ---------------- Referrals ---------------- */
-  function referralsPage() {
-    const r = getReferral();
-    const w = getWallet();
-    const joined = r.invited.filter((i) => i.status === "joined");
-    const referralEarned = w.tx.filter((t) => t.type === "referral" && t.status === "completed")
-      .reduce((s, t) => s + t.amount, 0);
-    return `<div class="km-premium">
-      ${hero("Referrals · Demo", "Invite friends, earn demo rewards",
-        "Share your demo referral code. When a friend joins, you both get simulated rewards — no real money changes hands.")}
-      ${demoNote("the invited list below is sample data, clearly labelled. Simulated joins only affect this browser.")}
-      <section class="km-grid" aria-label="Referral summary">
-        <article class="km-card km-balance"><div class="km-stat-label">Referral earnings (demo)</div>
-          <div class="km-stat-value">${money(referralEarned)}</div><div class="km-stat-sub">Credited to your demo wallet</div></article>
-        <article class="km-card"><div class="km-stat-label">Friends joined</div>
-          <div class="km-stat-value">${joined.length}</div><div class="km-stat-sub">Including sample invites</div></article>
-        <article class="km-card"><div class="km-stat-label">Reward per friend</div>
-          <div class="km-stat-value">$2.50</div><div class="km-stat-sub">+ 25 demo coins each</div></article>
-      </section>
-      <section class="km-card" aria-labelledby="code-h"><h2 id="code-h">Your demo referral code</h2>
-        <div class="km-code-box"><span class="km-code">${esc(r.code)}</span>
-          <button class="btn btn-primary" type="button" data-km-act="copy-code">Copy code</button>
-          <button class="btn btn-soft" type="button" data-km-act="copy-link">Copy invite link</button>
-          <button class="btn btn-outline" type="button" data-km-act="share-link">Share invite</button></div>
-        <p class="km-link-text" style="margin-top:12px">${esc(referralLink())}</p>
-        <div class="km-actions">
-          <button class="btn btn-soft" type="button" data-km-act="simulate-join">Simulate a friend joining (demo)</button>
-          <a class="btn btn-outline" href="wallet.html">View wallet</a></div>
-      </section>
-      <section class="km-card" aria-labelledby="invited-h"><h2 id="invited-h">Invited friends</h2>
-        <div class="km-list">${r.invited.map((i) => `<div class="km-row">
-          <div><b>${esc(i.name)}</b> ${i.sample ? '<span class="km-chip cream">Sample</span>' : '<span class="km-chip">Simulated</span>'}
-            <p>Invited ${fmtDate(i.date)} · ${i.status === "joined" ? `Joined · reward ${money(i.reward)}` : "Waiting to join"}</p></div>
-          ${statusChip(i.status === "joined" ? "completed" : "pending")}
-        </div>`).join("") || '<p class="muted">No invites yet.</p>'}</div>
-      </section>
-    </div>`;
-  }
-
-  /* ---------------- Notifications ---------------- */
-  const NOTIF_META = {
-    match: ["heart", "Match"], like: ["star", "Like"], message: ["message", "Message"],
-    system: ["sparkles", "System"], safety: ["shield", "Safety"],
-  };
-  let notifFilter = "all";
-  function notificationsPage() {
-    const list = getNotifications();
-    const unread = list.filter((n) => !n.read).length;
-    const rows = notifFilter === "all" ? list : list.filter((n) => n.type === notifFilter);
-    return `<div class="km-premium">
-      ${hero("Notifications", "Stay in the loop",
-        "Matches, likes, messages, system news and safety updates. Demo notifications live only in this browser.",
-        `<button class="btn btn-light" type="button" data-km-act="notif-read-all" ${unread ? "" : "disabled"}>Mark all as read${unread ? ` (${unread})` : ""}</button>`)}
-      ${demoNote("these are sample/demo notifications, not real member activity.")}
-      <section class="km-card" aria-labelledby="notif-h"><h2 id="notif-h">Your notifications ${unread ? `<span class="km-chip coral">${unread} unread</span>` : '<span class="km-chip ok">All caught up</span>'}</h2>
-        <div class="km-filter-row" role="group" aria-label="Filter notifications">
-          ${[["all", "All"], ...Object.entries(NOTIF_META).map(([k, v]) => [k, v[1]])].map(([key, label]) =>
-            `<button type="button" data-km-act="notif-filter" data-filter="${key}" aria-pressed="${notifFilter === key}">${label}</button>`).join("")}
-        </div>
-        ${rows.length ? rows.map((n) => {
-          const [glyph, label] = NOTIF_META[n.type] || NOTIF_META.system;
-          return `<article class="km-notif${n.read ? "" : " unread"}">
-            <span class="km-notif-icon">${ico(glyph, 19)}</span>
-            <div class="km-notif-body"><span class="km-chip">${label}</span>
-              <h3>${esc(n.title)}</h3><p>${esc(n.text)}</p>
-              <p class="small">${fmtDate(n.date)} · ${n.read ? "Read" : "Unread"}</p>
-              <div class="km-actions">
-                <a class="btn btn-soft btn-sm" href="${esc(n.href || "index.html")}">Open</a>
-                ${n.read ? "" : `<button class="btn btn-outline btn-sm" type="button" data-km-act="notif-read" data-id="${n.id}">Mark as read</button>`}
-                <button class="btn btn-soft btn-sm" type="button" data-km-act="notif-delete" data-id="${n.id}">Delete</button>
-              </div></div>
-            ${n.read ? "" : '<span class="km-dot" aria-label="Unread"></span>'}
-          </article>`;
-        }).join("") : '<div class="km-empty">No notifications in this category.</div>'}
-        <div class="km-actions">
-          <button class="btn btn-soft" type="button" data-km-act="notif-clear-read">Clear read notifications</button>
-          <a class="btn btn-outline" href="settings.html#notifications">Notification preferences</a>
-        </div>
-      </section>
-    </div>`;
-  }
-
-  /* ---------------- Security ---------------- */
-  function verifyBlock(kind, label, verified) {
-    return `<div class="km-row"><div><b>${label}</b>
-      <p>${verified ? "Verified in this demo ✓" : `Not verified yet. Demo code: <b>${DEMO_CODE}</b> (shown here only because this is a demo).`}</p></div>
-      ${verified ? '<span class="km-chip ok">Verified</span>' : `<span class="km-inline">
-        <span class="km-field"><label for="km-verify-${kind}">Enter demo code</label>
-        <input class="input" id="km-verify-${kind}" inputmode="numeric" autocomplete="one-time-code" placeholder="${DEMO_CODE}"></span>
-        <button class="btn btn-soft" type="button" data-km-act="verify-send" data-kind="${kind}">Send demo code</button>
-        <button class="btn btn-primary" type="button" data-km-act="verify-check" data-kind="${kind}">Verify</button></span>`}
-    </div>`;
-  }
-  function securityPage() {
-    const s = getSecurity();
-    const toggles = [
-      ["online", "Show when I'm online", "Matches can see your active status."],
-      ["discoverable", "Show me in Discover", "Your profile appears in the swipe deck."],
-      ["receipts", "Read receipts", "Let matches see when you've read a message."],
-      ["approxLocation", "Approximate location", "Show city-level distance, never an exact address."],
-    ];
-    return `<div class="km-premium">
-      ${hero("Security Centre", "Your account, protected",
-        "Verification, sessions, privacy controls, blocking and reporting. In this demo everything is simulated and stored only in this browser.",
-        `<a class="btn btn-light" href="safety.html">Safety Centre</a><a class="btn btn-ghost-light" href="help.html">Get help</a>`)}
-      ${demoNote("verification codes, sessions and blocked users here are demo data. Never share a real code with anyone.")}
-      <section class="km-card" aria-labelledby="verify-h"><h2 id="verify-h">Verification (demo)</h2>
-        <div class="km-list">
-          ${verifyBlock("email", "Email address", s.emailVerified)}
-          ${verifyBlock("phone", "Phone number", s.phoneVerified)}
-        </div>
-        <p class="muted small">Production verification would use a provider-hosted flow; this demo never sends a real code.</p>
-      </section>
-
-      <div class="km-grid-2">
-      <section class="km-card" aria-labelledby="sessions-h"><h2 id="sessions-h">Active sessions</h2>
-        <div class="km-list">${s.sessions.map((session) => `<div class="km-row">
-          <div><b>${esc(session.device)}</b> ${session.current ? '<span class="km-chip ok">This device</span>' : ""}
-          <p>${esc(session.place)} · ${esc(session.last)}</p></div>
-          ${session.current
-            ? '<button class="btn btn-soft btn-sm" type="button" disabled>Current</button>'
-            : `<button class="btn btn-outline btn-sm" type="button" data-km-act="session-revoke" data-id="${session.id}">Revoke</button>`}
-        </div>`).join("")}</div>
-        <div class="km-actions"><button class="btn btn-soft" type="button" data-km-act="session-revoke-all">Revoke all other sessions (demo)</button></div>
-      </section>
-
-      <section class="km-card" aria-labelledby="privacy-h"><h2 id="privacy-h">Privacy toggles</h2>
-        ${toggles.map(([key, label, note]) => `<label class="km-toggle-row">
-          <span><b>${label}</b><br><small class="muted">${note}</small></span>
-          <input type="checkbox" class="switch" data-km-privacy="${key}" ${s.privacy[key] ? "checked" : ""}></label>`).join("")}
-        <p class="muted small">Saved on this device only in the demo.</p>
-      </section>
-      </div>
-
-      <section class="km-card" id="blocked" aria-labelledby="blocked-h"><h2 id="blocked-h">Blocked users</h2>
-        <div class="km-list">${s.blocked.length ? s.blocked.map((b) => `<div class="km-row">
-          <div><b>${esc(b.name)}</b><p>${esc(b.reason)} · Blocked ${fmtDate(b.date)}</p></div>
-          <button class="btn btn-outline btn-sm" type="button" data-km-act="unblock" data-id="${b.id}">Unblock</button>
-        </div>`).join("") : '<p class="muted">You have not blocked anyone in this demo.</p>'}</div>
-        <div class="km-inline" style="margin-top:14px">
-          <span class="km-field"><label for="km-block-name">Block a demo user by name</label>
-            <input class="input" id="km-block-name" placeholder="e.g. Sample profile"></span>
-          <button class="btn btn-primary" type="button" data-km-act="block">Block (demo)</button>
-        </div>
-      </section>
-
-      <div class="km-grid-2">
-      <section class="km-card" id="report" aria-labelledby="report-h"><h2 id="report-h">Report a user (demo)</h2>
-        <div class="km-field"><label for="km-report-user">Who are you reporting?</label>
-          <input class="input" id="km-report-user" placeholder="Profile name"></div>
-        <div class="km-field"><label for="km-report-reason">Reason</label>
-          <select class="select" id="km-report-reason">
-            <option>Asked for money / scam</option><option>Harassment or abuse</option>
-            <option>Fake profile</option><option>Inappropriate content</option><option>Other</option></select></div>
-        <div class="km-field"><label for="km-report-details">Details</label>
-          <textarea class="input" id="km-report-details" rows="3" placeholder="What happened? (demo — stays in this browser)"></textarea></div>
-        <button class="btn btn-primary" type="button" data-km-act="report">Submit demo report</button>
-        ${s.reports.length ? `<h3 style="margin-top:18px">Your demo reports</h3><div class="km-list">
-          ${s.reports.map((r) => `<div class="km-row"><div><b>${esc(r.user)}</b><p>${esc(r.reason)} · ${fmtDate(r.date)}</p></div>${statusChip("pending")}</div>`).join("")}</div>` : ""}
-      </section>
-
-      <section class="km-card" aria-labelledby="scam-h"><h2 id="scam-h">Scam awareness</h2>
-        <ul class="check-list">
-          <li><b>Never send money</b> to someone you met online — for travel, emergencies, crypto or “fees”.</li>
-          <li>KindMeet staff will <b>never</b> ask for your password, PIN or verification code.</li>
-          <li>Keep chats in the app until you trust someone; meet first dates in public.</li>
-          <li>Too-perfect photos and rushed love declarations are classic warning signs.</li>
-          <li>Block and report anyone who pressures you — it protects others too.</li>
-        </ul>
-        <div class="km-actions"><a class="btn btn-soft" href="safety.html">Read safety tips</a>
-        <a class="btn btn-outline" href="help.html">Help Centre</a></div>
-      </section>
-      </div>
-
-      <div class="km-grid-2">
-      <section class="km-card" aria-labelledby="password-h"><h2 id="password-h">Change password (demo)</h2>
-        <p class="muted">Use a made-up demo password — <b>not</b> a real one. Nothing is stored or sent anywhere.</p>
-        <div class="km-field"><label for="km-pw-current">Current demo password</label>
-          <input class="input" id="km-pw-current" type="password" autocomplete="off" placeholder="Demo only"></div>
-        <div class="km-field"><label for="km-pw-new">New demo password</label>
-          <input class="input" id="km-pw-new" type="password" autocomplete="new-password" placeholder="At least 12 characters"></div>
-        <div class="km-field"><label for="km-pw-confirm">Confirm new demo password</label>
-          <input class="input" id="km-pw-confirm" type="password" autocomplete="new-password" placeholder="Repeat it"></div>
-        <button class="btn btn-primary" type="button" data-km-act="password-change">Update demo password</button>
-      </section>
-
-      <section class="km-card km-danger-zone" aria-labelledby="delete-h"><h2 id="delete-h">Delete account (demo)</h2>
-        <p class="muted">This clears all KindMeet demo data stored in this browser — wallet, notifications,
-          security settings, referrals and session. It cannot delete a real account.</p>
-        <div class="km-field"><label for="km-delete-confirm">Type DELETE to confirm</label>
-          <input class="input" id="km-delete-confirm" autocomplete="off" placeholder="DELETE"></div>
-        <button class="btn btn-danger" type="button" data-km-act="delete-account">Delete my demo data</button>
-      </section>
-      </div>
-    </div>`;
-  }
-
-  /* ---------------- Help ---------------- */
-  const FAQS = [
-    ["Is the KindMeet wallet real money?", "No. The wallet, coins, deposits, withdrawals and earnings are a clearly labelled simulation stored only in your browser. No real money moves and no payment details are collected."],
-    ["How do I withdraw demo earnings?", "Open the Wallet page, enter an amount at or above the minimum threshold (default $10), choose a currency and method, and request a demo withdrawal. It appears as a pending simulated request in your history."],
-    ["Which payment methods does the demo checkout show?", "M-Pesa, Airtel Money, Visa and Mastercard appear as demo checkout options. Confirming only credits your simulated balance — you are never asked for a phone number, card number or PIN."],
-    ["How do referrals work?", "Share your referral code or invite link from the Referrals page. In the demo you can simulate a friend joining to see the $2.50 reward land in your wallet."],
-    ["Someone I matched with asked for money. What should I do?", "Stop chatting, block and report them from the Security Centre, and never send money, gift cards or crypto. Read the scam-awareness guide on the Security page."],
-    ["How do I verify my email or phone?", "On the Security page, request a demo code (shown on screen as 123456 because this is a demo) and enter it to mark yourself verified locally."],
-    ["How do I install KindMeet as an app?", "Tap the Install button in the header when it appears, or use your browser menu → Install app / Add to Home Screen."],
-    ["Can I use KindMeet in French or Arabic?", "Yes — choose Français or العربية in Settings → Language for a preview translation of navigation and headings. English and Kiswahili are also available; some content may remain in English."],
-    ["How do I delete my data?", "The Security page has a demo account-deletion control that clears all KindMeet data stored in this browser. For a real account, contact support via the Contact page."],
-    ["Where do I report a safety concern?", "Use the report form on the Security page, visit the Safety Centre, or contact the team from the Contact page. In an emergency, contact local authorities first."],
-  ];
-  function helpPage() {
-    return `<div class="km-premium">
-      ${hero("Help Centre", "How can we help?",
-        "Search answers about the demo wallet, referrals, safety, languages and your account.",
-        `<a class="btn btn-light" href="contact.html">Contact us</a><a class="btn btn-ghost-light" href="safety.html">Safety Centre</a>`)}
-      <section class="km-card" aria-labelledby="faq-h"><h2 id="faq-h">Frequently asked questions</h2>
+  function renderHelp(host) {
+    const items = typeof faqs !== 'undefined' ? faqs : [];
+    host.innerHTML = `${hero('Help Centre', 'How can we help?', 'Answers about accounts, safety, payments and privacy.')}
+      <section class="km-card">
         <div class="km-field"><label for="km-help-search">Search help</label>
-          <input class="input km-search" id="km-help-search" type="search" placeholder="Try “withdraw”, “scam” or “install”…" autocomplete="off"></div>
-        <div id="km-faq-list">
-          ${FAQS.map(([q, a]) => `<details class="km-faq" data-km-faq><summary>${esc(q)}</summary>
-            <div class="km-faq-body">${esc(a)}</div></details>`).join("")}
-          <p class="km-empty" id="km-faq-empty" hidden>No answers match your search. Try another word, or <a href="contact.html">contact us</a>.</p>
-        </div>
+          <input class="input km-search" id="km-help-search" type="search" placeholder="Search questions…" autocomplete="off"></div>
+        <div>${items.map((item) => `<details class="km-faq" data-km-faq><summary>${esc(item.q)}</summary><div class="km-faq-body">${esc(item.a)}</div></details>`).join('')}
+        <div class="km-empty" id="km-help-empty" hidden>No help articles match that search.</div></div>
       </section>
-      <section class="km-grid" aria-label="More help">
-        <article class="km-card"><h3>${ico("mail", 18)} Contact the team</h3>
-          <p class="muted">Support, safety, partnerships and press.</p>
-          <a class="btn btn-primary" href="contact.html">Contact page</a></article>
-        <article class="km-card"><h3>${ico("shield", 18)} Safety Centre</h3>
-          <p class="muted">Dating safety tips, blocking and reporting.</p>
-          <a class="btn btn-primary" href="safety.html">Safety Centre</a></article>
-        <article class="km-card"><h3>${ico("lock", 18)} Account security</h3>
-          <p class="muted">Verification, sessions, privacy and deletion.</p>
-          <a class="btn btn-primary" href="security.html">Security Centre</a></article>
-        <article class="km-card"><h3>${ico("wallet", 18)} Wallet &amp; earnings</h3>
-          <p class="muted">Demo balance, rewards and withdrawal requests.</p>
-          <a class="btn btn-primary" href="wallet.html">Open demo wallet</a></article>
-      </section>
-    </div>`;
+      <section class="km-card"><h2>Contact KindMeet</h2>
+        <p class="muted">Email <a href="mailto:support@kindmeet.app">support@kindmeet.app</a> for account help, or
+        <a href="mailto:safety@kindmeet.app">safety@kindmeet.app</a> for urgent safety concerns.</p>
+        <div class="km-actions"><a class="btn btn-outline" href="contact.html">Contact page</a>
+        <a class="btn btn-soft" href="safety.html">Safety Centre</a></div></section>`;
+    host.querySelector('#km-help-search').addEventListener('input', (event) => {
+      const term = event.target.value.trim().toLowerCase();
+      let visible = 0;
+      host.querySelectorAll('[data-km-faq]').forEach((item) => {
+        const show = !term || item.textContent.toLowerCase().includes(term);
+        item.hidden = !show; if (show) visible += 1;
+      });
+      host.querySelector('#km-help-empty').hidden = visible > 0;
+    });
+  }
+
+  /* Membership / premium plans from public config + current subscription */
+  function planCard(plan, currentPlanId) {
+    const interval = plan.interval || plan.billingPeriod || plan.period || '';
+    const perks = plan.features || plan.perks || [];
+    const isCurrent = currentPlanId && String(currentPlanId) === String(plan.id);
+    return `<article class="card plan${plan.popular ? ' popular' : ''}${isCurrent ? ' selected' : ''}">
+      ${plan.popular ? '<span class="plan-flag">Most popular</span>' : ''}
+      <h3>${esc(plan.name || 'KindMeet plan')}</h3><p class="muted">${esc(plan.description || plan.tagline || '')}</p>
+      <div class="price"><b>${esc(money(plan.price ?? plan.priceUsd ?? plan.amount, plan.currency || 'USD'))}</b><span>${esc(interval ? `per ${interval}` : '')}</span></div>
+      ${Array.isArray(perks) && perks.length ? `<ul class="check-list">${perks.map((perk) => `<li>${esc(perk)}</li>`).join('')}</ul>` : ''}
+      ${isCurrent ? '<p class="notice">This is your current plan.</p>' : checkoutHost('premium', plan.id)}
+    </article>`;
+  }
+
+  async function hydratePlans() {
+    const plansHost = document.getElementById('plans');
+    const subscriptionHost = document.getElementById('subscription-panel');
+    if (!plansHost && !subscriptionHost) return;
+    try {
+      const [config, mine] = await Promise.all([
+        publicConfig(),
+        isSignedIn() ? api('/api/subscriptions/me').catch((error) => ({ error })) : Promise.resolve(null),
+      ]);
+      const subscription = mine && !mine.error ? (mine.subscription ?? mine) : null;
+      const hasSubscription = subscription && (subscription.planId || subscription.plan || subscription.status);
+      if (subscriptionHost) {
+        if (!isSignedIn()) {
+          subscriptionHost.innerHTML = '<h2>Your subscription</h2><p class="muted">Sign in to see your current plan.</p><a class="btn btn-primary" href="login.html?next=membership.html">Sign in</a>';
+        } else if (mine.error) {
+          subscriptionHost.innerHTML = `<h2>Your subscription</h2>${errorBox(mine.error, 'membership')}`;
+        } else if (hasSubscription) {
+          subscriptionHost.innerHTML = `<h2>Your subscription</h2>
+            <p><b>${esc(subscription.plan?.name || subscription.planName || subscription.planId || 'KindMeet plan')}</b>
+            <span class="km-chip">${esc(subscription.status || 'active')}</span></p>
+            ${subscription.currentPeriodEnd || subscription.endsAt ? `<p class="muted">Current period ends ${esc(when(subscription.currentPeriodEnd || subscription.endsAt))}.</p>` : ''}
+            ${subscription.status !== 'cancelled' ? '<button class="btn btn-outline" type="button" data-km-cancel-subscription>Cancel subscription</button>' : '<p class="muted">Your subscription is cancelled and will not renew.</p>'}
+            <div data-status class="notice" role="status"></div>`;
+          subscriptionHost.querySelector('[data-km-cancel-subscription]')?.addEventListener('click', async (event) => {
+            event.target.disabled = true;
+            try {
+              await api('/api/subscriptions/cancel', { method: 'POST' });
+              toast('Subscription cancelled. It stays active until the end of the current period.', 'success');
+              await hydratePlans();
+            } catch (error) {
+              const status = subscriptionHost.querySelector('[data-status]');
+              status.textContent = messageFor(error); status.className = 'notice error';
+              event.target.disabled = false;
+            }
+          });
+        } else {
+          subscriptionHost.innerHTML = '<h2>Your subscription</h2><p class="muted">You are on the free plan. Choose a paid plan below to upgrade.</p>';
+        }
+      }
+      if (plansHost) {
+        const plans = listOf(config, 'plans');
+        plansHost.innerHTML = plans.length
+          ? plans.map((plan) => planCard(plan, subscription?.planId || subscription?.plan?.id)).join('')
+          : unavailable('Plans unavailable', 'No membership plans are configured right now. The free plan remains available.');
+        await mountPayPalCheckouts(config, hydratePlans);
+      }
+    } catch (error) {
+      if (plansHost) plansHost.innerHTML = errorBox(error, 'membership');
+      if (subscriptionHost) subscriptionHost.innerHTML = `<h2>Your subscription</h2>${errorBox(error, 'membership')}`;
+    }
+  }
+
+  /* Admin console (role-gated by the API; 403 shows an honest denial) */
+  function genericTable(rows, emptyText) {
+    if (!rows.length) return emptyRow(emptyText);
+    const columns = [...new Set(rows.flatMap((row) => Object.keys(row || {})))].slice(0, 6);
+    const cell = (value) => (value == null ? '' : typeof value === 'object' ? JSON.stringify(value).slice(0, 120) : String(value).slice(0, 160));
+    return `<div class="km-table-wrap"><table class="km-table"><thead><tr>${columns.map((c) => `<th>${esc(c)}</th>`).join('')}</tr></thead>
+      <tbody>${rows.map((row) => `<tr>${columns.map((c) => `<td>${esc(cell(row?.[c]))}</td>`).join('')}</tr>`).join('')}</tbody></table></div>`;
+  }
+
+  async function renderAdmin(host) {
+    const head = hero('Admin', 'KindMeet admin', 'Operations console for authorised KindMeet staff.');
+    if (!isSignedIn()) { host.innerHTML = head + signInPanel('admin/index'); return; }
+    const role = getSession()?.role || (typeof state !== 'undefined' ? state.user?.role : '');
+    if (role && !/admin/i.test(role)) {
+      host.innerHTML = head + unavailable('Admin access required', 'Your account does not have admin access. If you believe this is a mistake, contact the KindMeet team.');
+      return;
+    }
+    host.innerHTML = head + loading;
+    const sections = [
+      ['Users', '/api/admin/users', 'users'], ['Reports', '/api/admin/reports', 'reports'],
+      ['Transactions', '/api/admin/transactions', 'transactions'],
+      ['Subscriptions', '/api/admin/subscriptions', 'subscriptions'],
+      ['Withdrawals', '/api/admin/withdrawals', 'withdrawals'],
+    ];
+    try {
+      const stats = await api('/api/admin/stats');
+      const results = await Promise.all(sections.map(async ([title, path, key]) => {
+        try { return { title, rows: listOf(await api(path), key) }; }
+        catch (error) { return { title, error }; }
+      }));
+      const statEntries = Object.entries(stats?.stats || stats || {}).filter(([, v]) => ['string', 'number', 'boolean'].includes(typeof v));
+      host.innerHTML = `${head}
+        <section class="km-card"><h2>Overview</h2>
+          ${statEntries.length ? `<div class="km-grid">${statEntries.map(([key, value]) => `<div><span class="km-stat-label">${esc(key.replace(/([A-Z])/g, ' $1'))}</span><div class="km-stat-value">${esc(value)}</div></div>`).join('')}</div>` : emptyRow('No statistics returned.')}
+        </section>
+        ${results.map(({ title, rows, error }) => `<section class="km-card"><h2>${esc(title)}</h2>${error ? errorBox(error, 'admin/index') : genericTable(rows, `No ${title.toLowerCase()} returned.`)}</section>`).join('')}`;
+    } catch (error) {
+      host.innerHTML = head + (error.status === 403
+        ? unavailable('Admin access required', 'Your account does not have admin access. If you believe this is a mistake, contact the KindMeet team.')
+        : errorBox(error, 'admin/index'));
+    }
   }
 
   const RENDERERS = {
-    wallet: walletPage, earnings: earningsPage, referrals: referralsPage,
-    notifications: notificationsPage, security: securityPage, help: helpPage,
+    wallet: renderWallet, earnings: renderEarnings, referrals: renderReferrals,
+    notifications: renderNotifications, security: renderSecurity, help: renderHelp, admin: renderAdmin,
   };
-
-  /* ---------------- Actions ---------------- */
-  function rerender() {
-    const main = document.querySelector("#app .shell > main#main, #app main#main");
-    if (main && RENDERERS[page]) {
-      main.innerHTML = RENDERERS[page]();
-      main.dataset.premiumPage = page;
-      afterRender();
-    }
-  }
-  function claimBonus(key) {
-    const bonus = BONUSES.find((b) => b.key === key);
-    const w = getWallet();
-    if (!bonus || w.claimed[key]) return;
-    w.claimed[key] = true;
-    addTx(w, "earning", `${bonus.label} (demo)`, bonus.amount, bonus.coins, "completed", "Bonus");
-    say(`Demo bonus claimed: +${money(bonus.amount)} and +${bonus.coins} coins.`);
-  }
-
-  document.addEventListener("click", async (event) => {
-    const el = event.target.closest("[data-km-act]");
-    if (!el || el.disabled) return;
-    const act = el.dataset.kmAct;
-    const w = getWallet();
-    switch (act) {
-      case "modal-close": closeModal(); return;
-      case "daily":
-        if (w.lastDaily === today()) return;
-        w.lastDaily = today();
-        addTx(w, "earning", "Daily login reward (demo)", 0.5, 20, "completed", "Daily reward");
-        say("Daily demo reward claimed: +$0.50 and +20 coins."); break;
-      case "claim-profile": claimBonus("profile"); break;
-      case "claim-bonus": claimBonus(el.dataset.bonus); break;
-      case "promo": {
-        if (w.promoUsed) { say("That promo has already been used in this demo.", "info"); return; }
-        const code = document.getElementById("km-promo")?.value.trim().toUpperCase();
-        if (code !== "KIND10") { say("That promo code is not valid. Try the demo code KIND10.", "error"); return; }
-        w.promoUsed = true;
-        addTx(w, "earning", "Promo KIND10 (demo)", 1, 50, "completed", "Promo");
-        say("Promo applied: +$1.00 and +50 demo coins."); break;
-      }
-      case "preset":
-        depositAmount = parseFloat(el.dataset.amount) || 10;
-        document.querySelectorAll("[data-km-act='preset']").forEach((b) =>
-          b.setAttribute("aria-pressed", String(parseFloat(b.dataset.amount) === depositAmount)));
-        { const input = document.getElementById("km-deposit-amount"); if (input) input.value = depositAmount; }
-        return;
-      case "method":
-        depositMethod = el.dataset.method;
-        document.querySelectorAll("[data-km-act='method']").forEach((b) =>
-          b.setAttribute("aria-pressed", String(b.dataset.method === depositMethod)));
-        return;
-      case "deposit-open": depositModal(); return;
-      case "deposit-confirm":
-        addTx(w, "deposit", `Demo deposit via ${depositMethod} (simulated)`, depositAmount,
-          Math.round(depositAmount * 10), "completed", depositMethod);
-        closeModal();
-        say(`Demo deposit confirmed: +${money(depositAmount)} simulated balance.`); break;
-      case "save-min": {
-        const min = Math.min(100, Math.max(1, parseFloat(document.getElementById("km-min-withdrawal")?.value) || 10));
-        w.minWithdrawal = min; setWallet(w);
-        say(`Demo minimum withdrawal set to ${money(min)}.`); break;
-      }
-      case "withdraw": {
-        const amount = parseFloat(document.getElementById("km-withdraw-amount")?.value) || 0;
-        const currency = document.getElementById("km-withdraw-currency")?.value || "USD";
-        const method = document.getElementById("km-withdraw-method")?.value || "M-Pesa";
-        if (amount < w.minWithdrawal) { say(`Minimum demo withdrawal is ${money(w.minWithdrawal)}.`, "error"); return; }
-        if (amount > w.balance) { say("That is more than your demo balance.", "error"); return; }
-        const converted = (amount * (RATES[currency] || 1)).toLocaleString(undefined, { maximumFractionDigits: 2 });
-        addTx(w, "withdrawal", `Demo withdrawal to ${method} · ≈ ${converted} ${currency} (simulated)`,
-          -amount, 0, "pending", method);
-        say(`Demo withdrawal requested: ${money(amount)} (≈ ${converted} ${currency}). Status: pending simulation.`); break;
-      }
-      case "tx-filter": walletFilter = el.dataset.filter; break;
-      case "copy-code": await copyText(getReferral().code, "Referral code"); return;
-      case "copy-link": await copyText(referralLink(), "Invite link"); return;
-      case "share-link": {
-        const data = { title: "Join me on KindMeet (demo)", text: `Use my demo referral code ${getReferral().code}`, url: referralLink() };
-        if (navigator.share) { try { await navigator.share(data); } catch {} }
-        else await copyText(referralLink(), "Invite link");
-        return;
-      }
-      case "simulate-join": {
-        const r = getReferral();
-        r.invited.unshift({ id: uid(), name: `Simulated friend ${r.invited.length + 1}`, status: "joined", reward: 2.5, date: new Date().toISOString(), sample: false });
-        save(REFERRAL_KEY, r);
-        addTx(w, "referral", "Referral reward — simulated join (demo)", 2.5, 25, "completed", "Referral");
-        say("Simulated friend joined: +$2.50 demo referral reward."); break;
-      }
-      case "notif-filter": notifFilter = el.dataset.filter; break;
-      case "notif-read": case "notif-delete": case "notif-read-all": case "notif-clear-read": {
-        let list = getNotifications();
-        if (act === "notif-read") list = list.map((n) => n.id === el.dataset.id ? { ...n, read: true } : n);
-        if (act === "notif-delete") list = list.filter((n) => n.id !== el.dataset.id);
-        if (act === "notif-read-all") list = list.map((n) => ({ ...n, read: true }));
-        if (act === "notif-clear-read") list = list.filter((n) => !n.read);
-        save(NOTIF_KEY, list);
-        say(act === "notif-delete" ? "Notification deleted." : "Notifications updated.");
-        break;
-      }
-      case "verify-send":
-        say(`Demo code sent (simulation): use ${DEMO_CODE}. Never share a real code with anyone.`, "info"); return;
-      case "verify-check": {
-        const kind = el.dataset.kind;
-        const value = document.getElementById(`km-verify-${kind}`)?.value.trim();
-        if (value !== DEMO_CODE) { say(`Enter the demo code ${DEMO_CODE} to verify.`, "error"); return; }
-        const s = getSecurity();
-        s[kind === "email" ? "emailVerified" : "phoneVerified"] = true;
-        save(SECURITY_KEY, s);
-        say(`${kind === "email" ? "Email" : "Phone"} verified in this demo ✓`); break;
-      }
-      case "session-revoke": case "session-revoke-all": {
-        const s = getSecurity();
-        s.sessions = act === "session-revoke-all"
-          ? s.sessions.filter((x) => x.current)
-          : s.sessions.filter((x) => x.id !== el.dataset.id);
-        save(SECURITY_KEY, s);
-        say("Demo session revoked."); break;
-      }
-      case "unblock": {
-        const s = getSecurity();
-        s.blocked = s.blocked.filter((b) => b.id !== el.dataset.id);
-        save(SECURITY_KEY, s); say("User unblocked in this demo."); break;
-      }
-      case "block": {
-        const name = document.getElementById("km-block-name")?.value.trim();
-        if (!name) { say("Enter a name to block (demo).", "error"); return; }
-        const s = getSecurity();
-        s.blocked.unshift({ id: uid(), name, reason: "Blocked by you (demo)", date: new Date().toISOString() });
-        save(SECURITY_KEY, s); say(`${name} blocked in this demo.`); break;
-      }
-      case "report": {
-        const user = document.getElementById("km-report-user")?.value.trim();
-        if (!user) { say("Enter who you are reporting.", "error"); return; }
-        const s = getSecurity();
-        s.reports.unshift({
-          id: uid(), user,
-          reason: document.getElementById("km-report-reason")?.value || "Other",
-          details: document.getElementById("km-report-details")?.value.trim() || "",
-          date: new Date().toISOString(),
-        });
-        save(SECURITY_KEY, s);
-        say("Demo report saved in this browser. In production it would go to Trust & Safety."); break;
-      }
-      case "password-change": {
-        const next = document.getElementById("km-pw-new")?.value || "";
-        const confirm = document.getElementById("km-pw-confirm")?.value || "";
-        if (next.length < 12) { say("Use at least 12 characters for the demo password.", "error"); return; }
-        if (next !== confirm) { say("The demo passwords do not match.", "error"); return; }
-        ["km-pw-current", "km-pw-new", "km-pw-confirm"].forEach((id) => {
-          const input = document.getElementById(id); if (input) input.value = "";
-        });
-        say("Demo password updated. Nothing was stored or sent."); return;
-      }
-      case "delete-account": {
-        if (document.getElementById("km-delete-confirm")?.value.trim() !== "DELETE") {
-          say("Type DELETE to confirm clearing your demo data.", "error"); return;
-        }
-        openModal(`<h2>Clear all demo data?</h2>
-          <p class="muted">This removes the demo wallet, notifications, security settings, referrals and session from this browser. It cannot be undone, and it does not affect any real account.</p>
-          <div class="km-actions">
-            <button class="btn btn-danger" type="button" data-km-act="delete-confirm">Yes, clear demo data</button>
-            <button class="btn btn-outline" type="button" data-km-act="modal-close">Keep my data</button>
-          </div>`);
-        return;
-      }
-      case "delete-confirm": {
-        Object.keys(localStorage).filter((k) => k.startsWith("kindmeet"))
-          .forEach((k) => localStorage.removeItem(k));
-        closeModal();
-        say("All KindMeet demo data cleared from this browser.", "info");
-        setTimeout(() => { location.href = "index.html"; }, 900);
-        return;
-      }
-      default: return;
-    }
-    if (RENDERERS[page]) rerender();
-    refreshHeaderTools();
-  });
-
-  document.addEventListener("change", (event) => {
-    const toggle = event.target.closest("[data-km-privacy]");
-    if (toggle) {
-      const s = getSecurity();
-      s.privacy[toggle.dataset.kmPrivacy] = toggle.checked;
-      save(SECURITY_KEY, s);
-      say("Privacy preference saved on this device (demo).");
-    }
-    if (["km-withdraw-amount", "km-withdraw-currency"].includes(event.target.id)) updateConversion();
-  });
-  document.addEventListener("input", (event) => {
-    if (["km-withdraw-amount"].includes(event.target.id)) updateConversion();
-    if (event.target.id === "km-help-search") {
-      const q = event.target.value.trim().toLowerCase();
-      let visible = 0;
-      document.querySelectorAll("[data-km-faq]").forEach((item) => {
-        const hit = !q || item.textContent.toLowerCase().includes(q);
-        item.hidden = !hit;
-        if (hit) { visible += 1; if (q) item.open = true; }
-      });
-      const empty = document.getElementById("km-faq-empty");
-      if (empty) empty.hidden = visible > 0;
-    }
-    if (event.target.matches('input[type="password"], input[data-km-pw-field]')) updateStrength(event.target);
-  });
-
-  /* ---------------- Enhancements on existing pages ---------------- */
-  let deferredInstall = null;
-  window.addEventListener("beforeinstallprompt", (event) => {
-    event.preventDefault();
-    deferredInstall = event;
-    refreshHeaderTools();
-  });
-  window.addEventListener("appinstalled", () => {
-    deferredInstall = null;
-    say("KindMeet was installed. Find it on your home screen.");
-    refreshHeaderTools();
-  });
-
-  function refreshHeaderTools() {
-    const actions = document.getElementById("top-actions");
-    if (!actions) return;
-    let tools = actions.querySelector(".km-header-tools");
-    if (!tools) {
-      tools = document.createElement("span");
-      tools.className = "km-header-tools";
-      actions.prepend(tools);
-    }
-    const standalone = window.matchMedia("(display-mode: standalone)").matches;
-    const unread = unreadCount();
-    const sig = `${standalone}|${unread}`;
-    if (tools.dataset.sig === sig && tools.innerHTML) return;
-    tools.dataset.sig = sig;
-    tools.innerHTML = `
-      ${standalone ? "" : `<button class="km-header-tool km-install-tool" type="button" data-km-install
-        aria-label="Install KindMeet app" title="Install KindMeet app">${ico("download", 18)}</button>`}
-      <a class="km-header-tool" href="wallet.html" aria-label="Demo wallet" title="Demo wallet">${ico("wallet", 18)}</a>
-      <a class="km-header-tool" href="notifications.html" aria-label="Notifications${unread ? `, ${unread} unread` : ""}" title="Notifications">
-        ${ico("bell", 18)}${unread ? `<span class="km-unread-count">${unread}</span>` : ""}</a>`;
-  }
-  document.addEventListener("click", async (event) => {
-    if (!event.target.closest("[data-km-install]")) return;
-    if (deferredInstall) {
-      deferredInstall.prompt();
-      await deferredInstall.userChoice.catch(() => {});
-      deferredInstall = null;
-      refreshHeaderTools();
-    } else if (/iphone|ipad|ipod/i.test(navigator.userAgent)) {
-      say("On iPhone: tap Share, then “Add to Home Screen”.", "info");
-    } else {
-      say("Use your browser menu → “Install app” / “Add to Home Screen”.", "info");
-    }
-  });
-
-  function compatibility(id) {
-    let hash = 0;
-    for (const ch of String(id)) hash = (hash * 31 + ch.charCodeAt(0)) % 997;
-    return 72 + (hash % 27); // deterministic demo estimate, 72–98%
-  }
-  function enhanceProfileCards() {
-    document.querySelectorAll(".profile-card[data-profile-id], .deck-card[data-deck-id]").forEach((card) => {
-      if (card.querySelector(".km-compat-badge")) return;
-      const id = card.dataset.profileId || card.dataset.deckId;
-      const badge = document.createElement("span");
-      badge.className = "km-compat-badge";
-      badge.textContent = `${compatibility(id)}% match`;
-      badge.title = "Demo compatibility estimate based on sample interests";
-      (card.querySelector(".profile-image, .deck-photo") || card).appendChild(badge);
-    });
-  }
-
-  function enhanceMessages() {
-    if (page !== "messages" || document.querySelector(".km-scam-banner")) return;
-    const heroEl = document.querySelector("#app main .page-hero");
-    if (!heroEl) return;
-    heroEl.insertAdjacentHTML("afterend", `<aside class="km-scam-banner" role="note">
-      ${ico("shield", 22)}<div><b>Stay scam-safe</b>
-      <p>Never send money, gift cards or crypto to someone you met online — whatever the story.
-      KindMeet staff will never ask for your password or codes.
-      <a href="security.html">Scam guide &amp; reporting →</a></p></div></aside>`);
-  }
-
-  function strengthOf(value) {
-    let score = 0;
-    if (value.length >= 8) score += 1;
-    if (value.length >= 12) score += 1;
-    if (/[a-z]/.test(value) && /[A-Z]/.test(value)) score += 1;
-    if (/\d/.test(value)) score += 1;
-    if (/[^A-Za-z0-9]/.test(value)) score += 1;
-    return score; // 0–5
-  }
-  function updateStrength(input) {
-    const meter = document.querySelector(`[data-km-strength-for="${input.id}"]`);
-    if (!meter) return;
-    const score = strengthOf(input.value);
-    const labels = ["Very weak", "Weak", "Fair", "Good", "Strong", "Excellent"];
-    meter.querySelector(".km-bar > span").style.width = `${score * 20}%`;
-    meter.querySelector("[data-km-strength-label]").textContent =
-      input.value ? `Password strength: ${labels[score]}${score < 3 ? " — try 12+ characters with mixed case, numbers and symbols." : ""}` : "Password strength";
-  }
-  function enhancePasswords() {
-    document.querySelectorAll('input[type="password"]').forEach((input) => {
-      if (!input.id) input.id = uid();
-      input.dataset.kmPwField = "1";
-      // Visibility toggle (redesign.js usually adds one; add ours if missing).
-      const wrap = input.closest(".km-pw-wrap") || input.parentElement;
-      if (!wrap.querySelector(".km-pw-toggle, [data-km-pw-toggle]") && input.dataset.kmPwChecked) {
-        const btn = document.createElement("button");
-        btn.type = "button";
-        btn.className = "btn btn-soft btn-sm";
-        btn.dataset.kmPwToggle = "1";
-        btn.textContent = "Show";
-        btn.setAttribute("aria-label", "Show password");
-        btn.addEventListener("click", () => {
-          const showing = input.type === "text";
-          input.type = showing ? "password" : "text";
-          btn.textContent = showing ? "Show" : "Hide";
-          btn.setAttribute("aria-label", showing ? "Show password" : "Hide password");
-        });
-        input.insertAdjacentElement("afterend", btn);
-      } else if (!input.dataset.kmPwChecked) {
-        // redesign.js normally adds the Show/Hide toggle; check again shortly
-        // and only add ours if it never appeared (avoids duplicate toggles).
-        input.dataset.kmPwChecked = "pending";
-        setTimeout(() => { input.dataset.kmPwChecked = "1"; enhancePasswords(); }, 700);
-      }
-      if (!document.querySelector(`[data-km-strength-for="${input.id}"]`)) {
-        const meter = document.createElement("div");
-        meter.className = "km-strength";
-        meter.dataset.kmStrengthFor = input.id;
-        meter.innerHTML = '<div class="km-bar"><span style="width:0%"></span></div><span data-km-strength-label>Password strength</span>';
-        (input.closest(".km-pw-wrap") || input).insertAdjacentElement("afterend", meter);
-        updateStrength(input);
-      }
-    });
-  }
-
-  function enhanceDashboard() {
-    if (!["dashboard", "premium"].includes(page) || document.querySelector(".km-quick-links")) return;
-    const anchor = document.querySelector("#app main .stat-grid, #app main .page-hero");
-    if (!anchor) return;
-    anchor.insertAdjacentHTML("afterend", `<nav class="km-quick-links" aria-label="Premium demo shortcuts">
-      <a href="wallet.html"><b>${ico("wallet", 17)} Demo wallet</b><small>Balance, coins, deposits &amp; withdrawals (simulated)</small></a>
-      <a href="earnings.html"><b>${ico("coins", 17)} Earnings</b><small>Rewards, bonuses and history (demo)</small></a>
-      <a href="referrals.html"><b>${ico("gift", 17)} Referrals</b><small>Invite friends, earn demo rewards</small></a>
-      <a href="notifications.html"><b>${ico("bell", 17)} Notifications</b><small>Matches, likes, messages and safety</small></a>
-    </nav>`);
-  }
-
-  /* ---------------- Boot / re-render wiring ---------------- */
-  function afterRender() {
-    if (location.hash) {
-      try { document.getElementById(decodeURIComponent(location.hash.slice(1)))
-        ?.scrollIntoView({ block: "start", behavior: "smooth" }); } catch {}
-    }
-    enhanceLanguageSelect();
-    enhancePasswords();
-    updateConversion();
-    applyTranslations();
-    refreshHeaderTools();
-  }
-  function enhance() {
-    const main = document.querySelector("#app .shell > main#main, #app main#main");
-    if (RENDERERS[page] && main && main.dataset.premiumPage !== page) {
-      // app.js rendered its placeholder (or home fallback); replace the main
-      // content while keeping the ui.js header/footer shell intact.
-      main.innerHTML = RENDERERS[page]();
-      main.dataset.premiumPage = page;
-      afterRender();
+  let rendering = false;
+  async function renderAccountPage() {
+    if (rendering) return;
+    const placeholder = document.querySelector('[data-premium-placeholder], [data-admin-placeholder]');
+    if (placeholder && RENDERERS[page]) {
+      rendering = true;
+      const host = document.createElement('div');
+      host.className = 'km-premium';
+      host.dataset.kmAccountPage = page;
+      placeholder.replaceWith(host);
+      try { await RENDERERS[page](host); } finally { rendering = false; }
       return;
     }
-    enhanceLanguageSelect();
-    enhanceProfileCards();
-    enhanceMessages();
-    enhancePasswords();
-    enhanceDashboard();
-    refreshHeaderTools();
-    applyTranslations();
+    if (['membership', 'premium'].includes(page)) {
+      const plansHost = document.getElementById('plans');
+      if (plansHost && plansHost.dataset.kmHydrated !== '1') {
+        plansHost.dataset.kmHydrated = '1';
+        await hydratePlans();
+      }
+    }
   }
+
+  document.addEventListener('click', async (event) => {
+    const copy = event.target.closest('[data-km-copy]');
+    if (copy) {
+      try { await navigator.clipboard.writeText(copy.dataset.kmCopy); toast('Copied.', 'success'); }
+      catch { toast('Copy failed — please copy it manually.', 'error'); }
+    }
+    if (event.target.closest('[data-km-retry]')) {
+      const host = document.querySelector('[data-km-account-page]');
+      if (host && RENDERERS[page]) RENDERERS[page](host);
+      else if (['membership', 'premium'].includes(page)) hydratePlans();
+    }
+  });
+
   let queued = false;
-  const schedule = () => {
-    if (queued) return;
-    queued = true;
-    requestAnimationFrame(() => { queued = false; enhance(); });
-  };
-  const appRoot = document.getElementById("app");
+  const schedule = () => { if (!queued) { queued = true; requestAnimationFrame(() => { queued = false; renderAccountPage(); }); } };
+  schedule();
+  const appRoot = document.getElementById('app');
   if (appRoot) new MutationObserver(schedule).observe(appRoot, { childList: true, subtree: true });
-  window.addEventListener("kindmeet:language", () => setTimeout(schedule, 0));
-  enhance();
-  // app.js boots asynchronously (session restore); poll briefly as a safety net.
-  let ticks = 0;
-  const timer = setInterval(() => {
-    ticks += 1;
-    enhance();
-    if (ticks > 20) clearInterval(timer);
-  }, 250);
+  window.addEventListener('kindmeet:language', schedule);
+  window.addEventListener('kindmeet:rendered', schedule);
 })();

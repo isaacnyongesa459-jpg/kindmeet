@@ -1,4 +1,4 @@
-/* KindMeet premium demo layer: wallet, earnings, referrals, notifications,
+/* KindMeet account layer: wallet, earnings, referrals, notifications,
    security and help. Loaded last; harmonises iris/rose with cream/coral and
    inherits dark-theme tokens from redesign.css (--km-* variables). */
 :root {
@@ -13,14 +13,14 @@
 }
 
 .km-premium { display: grid; gap: 22px; }
-.km-demo-note {
+.km-note {
   display: flex; gap: 10px; align-items: flex-start;
   padding: 14px 18px; border-radius: var(--km-radius-sm);
   background: linear-gradient(120deg, var(--km-amber-soft), var(--km-cream-soft));
   border: 1px dashed color-mix(in srgb, var(--km-amber) 55%, transparent);
   color: var(--km-ink); font-size: .95rem;
 }
-.km-demo-note b { text-transform: uppercase; letter-spacing: .08em; font-size: .78rem; }
+.km-note b { text-transform: uppercase; letter-spacing: .08em; font-size: .78rem; }
 .km-hero {
   padding: clamp(24px, 4vw, 42px); border-radius: var(--km-radius);
   background: var(--km-gradient-deep); color: #fff; box-shadow: var(--km-shadow);

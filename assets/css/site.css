@@ -129,7 +129,7 @@ a:focus-visible, button:focus-visible, summary:focus-visible, .input:focus-visib
 .section-head h2 { font: 700 40px/1.05 'Playfair Display', serif; margin: 5px 0 6px; }
 .grid { grid-template-columns: repeat(auto-fill, minmax(280px, 1fr)); }
 
-.demo-banner { display: flex; gap: 10px; align-items: center; background: #fff4dc; border: 1px solid #f0dcaa; color: #6b4d12; padding: 12px 16px; border-radius: 14px; font-size: 14px; margin: 18px 0; }
+.notice-banner { display: flex; gap: 10px; align-items: center; background: #fff4dc; border: 1px solid #f0dcaa; color: #6b4d12; padding: 12px 16px; border-radius: 14px; font-size: 14px; margin: 18px 0; }
 .page-hero { padding: 56px 0 8px; max-width: 760px; }
 .page-hero h1 { font: 700 clamp(40px, 6vw, 68px)/1 'Playfair Display', serif; letter-spacing: -2px; margin: 14px 0 14px; }
 .page-hero p { font-size: 18px; }
@@ -152,7 +152,7 @@ a:focus-visible, button:focus-visible, summary:focus-visible, .input:focus-visib
 .gate h2 { font: 700 26px/1.15 'Playfair Display', serif; margin: 0 0 10px; }
 .gate p { font-size: 14.5px; margin: 0 0 18px; }
 .gate-actions { display: grid; gap: 10px; margin-bottom: 14px; }
-.gate-demo { font-size: 13px; color: var(--muted); margin: 0; }
+.gate-note { font-size: 13px; color: var(--muted); margin: 0; }
 
 /* Skeletons & empty states */
 .skeleton-card { overflow: hidden; }
@@ -238,7 +238,7 @@ a:focus-visible, button:focus-visible, summary:focus-visible, .input:focus-visib
 /* ---------------------------------------------------------------- */
 
 .discover-page { display: grid; grid-template-columns: minmax(0, 1fr) 300px; gap: 28px; align-items: start; }
-.discover-page > .section-head, .discover-page > .demo-banner { grid-column: 1 / -1; }
+.discover-page > .section-head, .discover-page > .notice-banner { grid-column: 1 / -1; }
 .deck-wrap { display: grid; justify-items: center; gap: 20px; }
 .deck { position: relative; width: min(100%, 400px); aspect-ratio: 3 / 4.3; }
 .deck-card { position: absolute; inset: 0; border-radius: 30px; overflow: hidden; box-shadow: var(--shadow-lift); background: var(--paper); transform: translateY(calc(var(--depth) * 14px)) scale(calc(1 - var(--depth) * .04)); transition: transform .35s cubic-bezier(.2, .8, .2, 1); }

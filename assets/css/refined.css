@@ -201,7 +201,7 @@ a:focus-visible, button:focus-visible, summary:focus-visible,
 }
 .tag, .chip { background: var(--km-surface-2); color: var(--km-muted); border: 0; border-radius: 999px; }
 .chip:hover { color: var(--km-ink); border-color: transparent; }
-.demo-tag, .badge-demo { background: var(--km-amber-soft); color: var(--km-amber); }
+.badge-member { background: var(--km-amber-soft); color: var(--km-amber); }
 
 /* Cards & profiles --------------------------------------------------- */
 .card, .km-card, .auth, .panel, .stat, .chat-list, .chat-window {
@@ -265,7 +265,7 @@ a:focus-visible, button:focus-visible, summary:focus-visible,
 .km-hero::after { display: none; }
 .km-hero h1 { font-size: clamp(26px, 4vw, 36px); font-weight: 700; }
 .km-hero .eyebrow { color: #d4d4d8; }
-.km-demo-note { background: var(--km-amber-soft); border: 1px solid var(--km-line); border-radius: 10px; }
+.km-note { background: var(--km-amber-soft); border: 1px solid var(--km-line); border-radius: 10px; }
 .km-balance { background: var(--km-surface); border-color: var(--km-line); }
 .km-stat-value { font-weight: 700; }
 .km-chip { background: var(--km-surface-2); color: var(--km-muted); font-weight: 600; }

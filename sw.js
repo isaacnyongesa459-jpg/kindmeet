@@ -6,7 +6,7 @@
  * Works from any base path (GitHub Pages project sites included) because all
  * URLs are resolved relative to the service worker's own location.
  */
-const VERSION = 'kindmeet-v11';
+const VERSION = 'kindmeet-v12';
 const url = (path) => new URL(path, self.location).toString();
 
 const CORE = [
@@ -15,7 +15,7 @@ const CORE = [
   'assets/js/i18n.js', 'assets/js/country-languages.json', 'locales/en.json', 'locales/sw.json',
   'assets/js/config.js', 'assets/js/data.js', 'assets/js/ui.js', 'assets/js/app.js', 'assets/js/upgrade.js', 'assets/js/redesign.js', 'assets/js/premium.js', 'assets/js/party.js',
   'assets/icons/icon-192.png', 'assets/icons/icon-512.png', 'assets/icons/apple-touch-icon.png', 'assets/icons/favicon-64.png',
-  'assets/images/hero.webp', 'assets/images/profiles/p1.webp',
+  'assets/images/hero.webp',
 ];
 
 /* Public pages are cached lazily on first visit, then served offline. */

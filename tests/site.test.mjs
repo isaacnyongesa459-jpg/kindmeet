@@ -71,18 +71,24 @@ test('render map covers every generated page key', () => {
   for (const [, key] of PAGES) assert.ok(new RegExp(`\\b${key}\\b`).test(block), `render missing ${key}`);
 });
 
-test('demo profile photos exist and ids are unique', () => {
-  const data = `${read('assets/js/data.js')}\n;({ demoProfiles, demoMatches, demoLikesYou, demoEvents, demoStores, demoProfileById: (id) => demoProfiles.find((p) => p.id === id) })`;
-  const D = vm.runInNewContext(data, {});
-  const ids = new Set();
-  for (const p of D.demoProfiles) {
-    assert.ok(!ids.has(p.id), `duplicate ${p.id}`);
-    ids.add(p.id);
-    assert.ok(existsSync(join(root, p.profile.photo)), p.profile.photo);
-    assert.ok(p.profile.bio && p.profile.interests.length && p.profile.city, `${p.id} demo fields`);
+test('no invented people, matches, conversations or local account data remain', () => {
+  const frontend = ['assets/js/data.js', 'assets/js/app.js', 'assets/js/ui.js', 'assets/js/premium.js',
+    'assets/js/party.js', 'assets/js/upgrade.js', 'assets/js/redesign.js', 'scripts/generate-pages.mjs',
+    'sw.js', 'manifest.webmanifest'].map(read).join('\n');
+  // Legacy local-storage keys may only appear in the cleanup list that deletes them.
+  const withoutLegacyCleanup = frontend.replace(/const LEGACY_LOCAL_KEYS = \[[\s\S]*?\];/, '');
+  assert.ok(!/demoProfiles|demoMatches|demoLikesYou|demoEvents|demoStores|DEMO_NOTICE/.test(frontend), 'no invented content collections');
+  assert.ok(!/startDemoSession|demo-login|Continue in demo|simulated wallet|simulated balance/i.test(frontend), 'no local account or balance');
+  assert.ok(!/kindmeet_wallet_v1|kindmeet_notifications_v1|kindmeet_security_v1|kindmeet_party_v1/.test(withoutLegacyCleanup), 'no local wallet/inbox/security/party state');
+  assert.match(read('assets/js/ui.js'), /clearLegacyLocalData/, 'legacy local data is deleted on boot');
+  assert.match(read('assets/js/app.js'), /clearLegacyLocalData\(\);/, 'cleanup runs before session restore');
+  assert.ok(!existsSync(join(root, 'assets/images/profiles')), 'invented profile photos removed');
+  for (const [file] of PAGES) assert.ok(!/demo|simulat/i.test(read(file)), `${file} has no such labelling`);
+  // Guests get real empty states / sign-in prompts, never invented members.
+  const app = read('assets/js/app.js');
+  for (const copy of ['Sign in to discover members', 'Sign in to browse members', 'Sign in to see members', 'No new members to show yet']) {
+    assert.ok(app.includes(copy), copy);
   }
-  for (const id of [...D.demoMatches.map((m) => m.profileId), ...D.demoLikesYou]) assert.ok(D.demoProfileById(id), `unknown profile ${id}`);
-  assert.ok(D.demoEvents.length >= 4 && D.demoStores.length >= 4);
 });
 
 test('service worker precache lists existing files', () => {
@@ -136,7 +142,7 @@ test('language settings remain available without an account and disclose preview
 });
 
 
-test('categorized sidebar uses existing routes, covers requested sections, and labels demo services', () => {
+test('categorized sidebar uses existing routes, covers requested sections, and labels unavailable services', () => {
   const sectionNames = NAV.NAV_SECTIONS.map((section) => section.title);
   for (const title of ['Main', 'Connect & Communicate', 'Explore KindMeet', 'Premium Experience', 'KindMeet Marketplace', 'Safety & Trust', 'Account', 'Preferences', 'Support']) assert.ok(sectionNames.includes(title), title);
   for (const section of NAV.NAV_SECTIONS) for (const [label, href, glyph] of section.items) {
@@ -156,8 +162,8 @@ test('country and appearance settings persist as local-only preferences with hon
   assert.match(app, /kindmeet_region/);
   assert.match(app, /kindmeet_currency/);
   assert.match(app, /kindmeet_theme/);
-  assert.match(app, /notifications are not connected/i);
-  assert.match(app, /currency \(demo prices stay in USD\)/i);
+  assert.match(app, /Push, email and SMS alerts are not available yet/);
+  assert.match(app, /Preferred currency/);
   assert.match(read('assets/css/site.css'), /data-theme="dark"/);
 });
 
@@ -193,7 +199,7 @@ test('premium redesign layer is shipped on every page and precached', () => {
   assert.match(admin, /\.\.\/assets\/css\/redesign\.css/, 'admin redesign.css');
   assert.match(admin, /\.\.\/assets\/js\/redesign\.js/, 'admin redesign.js');
   const sw = read('sw.js');
-  assert.match(sw, /kindmeet-v11/, 'service worker cache bumped for API integration');
+  assert.match(sw, /kindmeet-v12/, 'service worker cache bumped for real-API frontend');
   assert.match(sw, /assets\/css\/refined\.css/, 'refined.css precached');
   assert.match(sw, /assets\/css\/redesign\.css/, 'redesign.css precached');
   assert.match(sw, /assets\/js\/redesign\.js/, 'redesign.js precached');
@@ -213,13 +219,12 @@ test('premium redesign layer is shipped on every page and precached', () => {
   assert.ok(!/mountTilt/.test(redesign), 'card tilt removed');
   assert.match(css, /prefers-reduced-motion/, 'reduced-motion support present');
   assert.match(css, /data-theme="dark"/, 'dark theme support present');
-  // Demo honesty survives the redesign: badge on cards, labelled hero.
   const app = read('assets/js/app.js');
-  assert.match(app, /badge-demo">Demo</, 'demo badge on profile cards');
-  assert.match(app, /Demo preview/, 'hero labels the demo preview');
+  assert.match(app, /badge-member">Member</, 'member badge on profile cards');
+  assert.ok(!/badge-demo|Demo preview/.test(app), 'no invented-profile labelling');
 });
 
-test('premium demo layer ships wallet/earnings/referrals/notifications/security/help, honestly labelled', () => {
+test('account layer ships wallet/earnings/referrals/notifications/security/help on the real API', () => {
   for (const [file] of PAGES) {
     const html = read(file);
     assert.match(html, /assets\/css\/premium\.css/, `${file} premium.css`);
@@ -237,31 +242,31 @@ test('premium demo layer ships wallet/earnings/referrals/notifications/security/
     assert.match(sw, new RegExp(file.replace('.', '\\.')), `${file} prefetched`);
   }
   const premium = read('assets/js/premium.js');
-  assert.ok(!/fetch\(/.test(premium), 'premium layer sends no data anywhere');
-  assert.match(premium, /kindmeet_wallet_v1/, 'demo wallet persists locally');
-  assert.match(premium, /kindmeet_notifications_v1/, 'notifications persist locally');
-  assert.match(premium, /kindmeet_security_v1/, 'security state persists locally');
-  assert.match(premium, /Demo only|DEMO ONLY|demo only/, 'demo labelling present');
-  for (const method of ['M-Pesa', 'Airtel Money', 'Visa', 'Mastercard']) assert.match(premium, new RegExp(method), method);
-  assert.match(premium, /never ask for a phone number, card number, PIN/i, 'no real credential collection');
+  for (const path of ['/api/wallet', '/api/payments/paypal/orders', '/capture', '/api/payments/history',
+    '/api/subscriptions/me', '/api/subscriptions/cancel', '/api/referrals/me', '/api/notifications',
+    '/read', '/api/notifications/read-all', '/api/wallet/withdrawals',
+    '/api/account/change-password', '/api/account']) {
+    assert.ok(premium.includes(path), `wired ${path}`);
+  }
+  assert.match(premium, /balanceCoins/, 'wallet balance from API');
+  assert.match(premium, /earningsCoins/, 'referral earnings from API');
+  assert.match(premium, /paypal\.configured && !paypal\.clientId|!paypal\.configured \|\| !paypal\.clientId/, 'PayPal SDK gated on config');
+  assert.match(premium, /www\.paypal\.com\/sdk\/js\?client-id=/, 'PayPal JS SDK');
+  assert.match(premium, /Payment confirmed by KindMeet/, 'success only after backend capture');
+  assert.match(premium, /PayPal checkout is not available yet\. Nothing will be charged\./, 'honest unconfigured checkout');
+  assert.match(premium, /error\?\.status === 503/, '503 unavailable states');
+  assert.match(premium, /Blocked list unavailable/, 'blocked list honestly unavailable without an endpoint');
+  assert.match(premium, /Sign in to continue/, 'guest sign-in prompt');
   assert.ok(!/name="(card|pin|cvv)"/i.test(premium), 'no card/PIN fields');
-  assert.match(premium, /123456/, 'demo verification code labelled');
-  assert.match(premium, /beforeinstallprompt/, 'install prompt handled');
-  assert.match(premium, /Français/, 'French preview option');
-  assert.match(premium, /العربية/, 'Arabic preview option');
-  assert.match(premium, /km-compat-badge/, 'compatibility badges');
-  assert.match(premium, /km-scam-banner/, 'scam-warning banner in messages');
-  assert.match(premium, /Password strength/, 'password strength meter');
-  assert.match(premium, /MutationObserver/, 'premium pages render after app boot');
-  // Nav exposes the new pages and every nav target exists.
+  assert.ok(!/localStorage\.setItem/.test(premium), 'account layer persists nothing locally');
   const labels = [...NAV.NAV_PRIMARY, ...NAV.NAV_MORE].map((l) => l.label);
   for (const label of ['Wallet', 'Notifications', 'Security', 'Help']) assert.ok(labels.includes(label), `nav ${label}`);
   const manifest = JSON.parse(read('manifest.webmanifest'));
-  assert.ok(manifest.shortcuts.some((s) => s.url.includes('wallet.html')), 'wallet shortcut');
+  assert.ok(manifest.shortcuts.some((s) => s.url.includes('wallet.html') && !/demo/i.test(s.name)), 'wallet shortcut');
   assert.ok(manifest.shortcuts.some((s) => s.url.includes('notifications.html')), 'notifications shortcut');
 });
 
-test('party rooms and games layer ships, is demo-labelled and reuses the wallet', () => {
+test('party and games page is an honest coming-soon page with no invented people or games', () => {
   for (const [file] of PAGES) {
     const html = read(file);
     assert.match(html, /assets\/css\/party\.css/, `${file} party.css`);
@@ -269,8 +274,6 @@ test('party rooms and games layer ships, is demo-labelled and reuses the wallet'
     assert.ok(html.indexOf('assets/js/party.js') > html.indexOf('assets/js/premium.js'), `${file} party.js loads after premium.js`);
   }
   assert.ok(PAGES.some(([f, k]) => f === 'games.html' && k === 'games'), 'games page generated');
-  assert.ok(existsSync(join(root, 'games.html')), 'games.html exists');
-  // Bottom navigation: Home, Discover, Games, Messages, Profile.
   assert.equal(NAV.NAV_BOTTOM.map((i) => i.label).join(','), 'Home,Discover,Games,Messages,Profile');
   for (const item of NAV.NAV_BOTTOM) {
     assert.ok(existsSync(join(root, item.href)), `${item.label} -> ${item.href}`);
@@ -285,26 +288,12 @@ test('party rooms and games layer ships, is demo-labelled and reuses the wallet'
   const manifest = JSON.parse(read('manifest.webmanifest'));
   assert.ok(manifest.shortcuts.some((s) => s.url.includes('games.html')), 'games shortcut');
   const party = read('assets/js/party.js');
-  assert.ok(!/fetch\(/.test(party), 'party layer sends no data anywhere');
-  assert.match(party, /kindmeet_party_v1/, 'party state persists locally');
-  assert.match(party, /kindmeet_wallet_v1/, 'reuses existing demo wallet, no duplicate wallet');
-  assert.match(party, /Demo only|DEMO/, 'demo labelling present');
-  assert.match(party, /no audio is sent or received/i, 'no fake real-voice claim');
-  assert.match(party, /18\+ only/, 'age restriction notice');
-  for (const game of ['ludo', 'chess', 'trivia', 'cards', 'word', 'number']) {
-    assert.match(party, new RegExp(`id: "${game}"`), `game ${game}`);
-  }
-  assert.match(party, /chessLegal/, 'chess legal-move engine');
-  assert.match(party, /ludoMovable/, 'ludo move rules');
-  assert.match(party, /claimedRewards/, 'duplicate-reward protection');
-  assert.match(party, /community guidelines/i, 'community guidelines');
-  assert.ok(!/SUPABASE_SERVICE_ROLE|ZEGOCLOUD_SERVER_SECRET|CLOUDINARY_API_SECRET/.test(party), 'no secrets in frontend');
-  const docs = read('docs/PARTY_GAMES.md');
-  for (const term of ['Supabase', 'ZEGOCLOUD', 'Cloudinary', 'SUPABASE_SERVICE_ROLE_KEY', 'ZEGOCLOUD_SERVER_SECRET']) {
-    assert.match(docs, new RegExp(term), `docs ${term}`);
-  }
-  const app = read('assets/js/app.js');
-  assert.match(app, /games: \(\) => layout/, 'render map covers games');
+  assert.match(party, /Coming soon/, 'coming-soon state');
+  assert.match(party, /no coins are needed or charged/i, 'no charge claim');
+  assert.ok(!/fetch\(|api\(/.test(party), 'no invented rooms are fetched or faked');
+  assert.ok(!/ludo|chess|trivia|opponent|leaderboard/i.test(party), 'no playable invented games or opponents');
+  assert.ok(!/localStorage/.test(party), 'no local party state');
+  assert.match(read('assets/js/app.js'), /games: \(\) => layout/, 'render map covers games');
 });
 
 test('frontend is connected to the Singapore API with secure token handling', () => {
@@ -312,7 +301,7 @@ test('frontend is connected to the Singapore API with secure token handling', ()
   assert.match(config, /apiBase: 'https:\/\/kindmeet-api-sg\.onrender\.com'/, 'apiBase points at live Singapore API');
   const app = read('assets/js/app.js');
   // Real endpoints wired, matching backend response shapes.
-  for (const path of ['/api/discover', '/api/discover/matches', '/api/discover/swipes', '/api/messages/conversations', '/api/profile/me', '/api/auth/refresh']) {
+  for (const path of ['/api/config/public', '/api/discover', '/api/discover/likes', '/api/discover/matches', '/api/discover/swipes', '/api/messages/conversations', '/api/profile/me', '/api/profile/photos', '/api/auth/refresh']) {
     assert.ok(app.includes(path), `wired ${path}`);
   }
   assert.match(app, /SUPERLIKE/, 'swipe enum matches backend zod schema');
@@ -330,10 +319,15 @@ test('frontend is connected to the Singapore API with secure token handling', ()
   for (const [file] of PAGES) {
     assert.match(read(file), /cdn\.socket\.io\/4\.8\.1\/socket\.io\.min\.js/, `${file} socket.io client`);
   }
-  // Demo separation: guests/demo keep labelled demo; real likes list honest.
-  assert.match(app, /isRealMember/, 'real-member branch separate from demo');
-  assert.match(app, /Likes list is not available yet/, 'no fake real likes list');
-  assert.match(app, /badge-demo">Demo</, 'demo badge retained');
+  assert.match(app, /getPublicConfig/, 'public config cached for plans/packages/PayPal');
+  assert.match(app, /Photo uploads are not available yet/, 'honest photo-upload 503 state');
+  assert.match(app, /badge-member">Member</, 'member badge on cards');
+  const premium = read('assets/js/premium.js');
+  for (const path of ['/api/admin/stats', '/api/admin/users', '/api/admin/reports', '/api/admin/transactions', '/api/admin/subscriptions', '/api/admin/withdrawals']) {
+    assert.ok(premium.includes(path), `admin wired ${path}`);
+  }
+  assert.match(premium, /Admin access required/, 'admin role gate is honest');
+  assert.match(app, /data-admin-placeholder/, 'admin page renders through account layer');
   // render.yaml matches the live Singapore service.
   const yaml = read('render.yaml');
   assert.match(yaml, /name: kindmeet-api-sg/, 'service name');

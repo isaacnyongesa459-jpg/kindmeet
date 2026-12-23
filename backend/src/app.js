@@ -14,6 +14,16 @@ import { authRouter } from './routes/auth.js';
 import { profileRouter } from './routes/profile.js';
 import { discoveryRouter } from './routes/discovery.js';
 import { messagesRouter } from './routes/messages.js';
+import { walletRouter } from './routes/wallet.js';
+import { paymentsRouter } from './routes/payments.js';
+import { subscriptionsRouter } from './routes/subscriptions.js';
+import { referralsRouter } from './routes/referrals.js';
+import { notificationsRouter } from './routes/notifications.js';
+import { accountRouter } from './routes/account.js';
+import { adminRouter } from './routes/admin.js';
+import { publicConfig } from './config/catalog.js';
+import { paypalConfigFromEnv, isPayPalConfigured } from './services/paypal.js';
+import { cloudinaryConfigFromEnv, isCloudinaryConfigured } from './services/cloudinary.js';
 import { errorHandler, notFound } from './middleware/http.js';
 
 const app = express();
@@ -31,10 +41,21 @@ app.use((req, res, next) => {
 });
 app.use(helmet());
 app.use(cors({ origin: allowedOrigins, credentials: true }));
-app.use(express.json({ limit: '1mb' }));
+// Photo uploads carry a base64 image; everything else stays at 1 MB.
+const jsonSmall = express.json({ limit: '1mb' });
+const jsonPhoto = express.json({ limit: '8mb' });
+app.use((req, res, next) => (req.path === '/api/profile/photos' ? jsonPhoto(req, res, next) : jsonSmall(req, res, next)));
 app.use(cookieParser());
 app.use(morgan(env.NODE_ENV === 'production' ? 'combined' : 'dev'));
-app.use('/api/auth', rateLimit({ windowMs: 15 * 60 * 1000, limit: 30, standardHeaders: 'draft-7', legacyHeaders: false }));
+const limiter = (limit) => rateLimit({ windowMs: 15 * 60 * 1000, limit, standardHeaders: 'draft-7', legacyHeaders: false });
+// Global API limit (health probes exempt), stricter for auth/messages/payments.
+app.use('/api', rateLimit({
+  windowMs: 15 * 60 * 1000, limit: 600, standardHeaders: 'draft-7', legacyHeaders: false,
+  skip: (req) => req.path === '/health/live',
+}));
+app.use('/api/auth', limiter(30));
+app.use('/api/messages', limiter(180));
+app.use('/api/payments', limiter(120));
 
 // Liveness: process is up (no database dependency) — use for platform probes.
 app.get('/api/health/live', (req, res) => res.json({ ok: true, service: 'kindmeet-api', status: 'live' }));
@@ -48,11 +69,26 @@ app.get('/api/health', async (req, res) => {
   }
 });
 
-app.get('/api/config/public', (req, res) => res.json({ apiVersion: 'v1', features: { auth: true, profiles: true, discovery: true, messaging: true, payments: false, kyc: false, calls: false } }));
+app.get('/api/config/public', (req, res) => {
+  const paypalConfig = paypalConfigFromEnv(env);
+  return res.json(publicConfig({
+    paypalConfigured: isPayPalConfigured(paypalConfig),
+    paypalClientId: paypalConfig.clientId,
+    paypalMode: paypalConfig.mode,
+    photosConfigured: isCloudinaryConfigured(cloudinaryConfigFromEnv(env)),
+  }));
+});
 app.use('/api/auth', authRouter);
 app.use('/api/profile', profileRouter);
 app.use('/api/discover', discoveryRouter);
 app.use('/api/messages', messagesRouter);
+app.use('/api/wallet', walletRouter);
+app.use('/api/payments', paymentsRouter);
+app.use('/api/subscriptions', subscriptionsRouter);
+app.use('/api/referrals', referralsRouter);
+app.use('/api/notifications', notificationsRouter);
+app.use('/api/account', accountRouter);
+app.use('/api/admin', adminRouter);
 
 const io = new Server(server, { cors: { origin: allowedOrigins, credentials: true } });
 app.set('io', io);

@@ -12,9 +12,9 @@
 const NAV_PRIMARY = [
   { page: 'home', href: 'index.html', label: 'Home' },
   { page: 'discover', href: 'discover.html', label: 'Discover' },
-  { page: 'games', href: 'games.html', label: 'Games', badge: 'Demo' },
+  { page: 'games', href: 'games.html', label: 'Games', badge: 'Soon' },
   { page: 'browse', href: 'browse.html', label: 'Browse Profiles' },
-  { page: 'matches', href: 'matches.html', label: 'Matches', badge: 'Demo' },
+  { page: 'matches', href: 'matches.html', label: 'Matches' },
   { page: 'events', href: 'events.html', label: 'Events' },
 ];
 
@@ -22,7 +22,7 @@ const NAV_MORE = [
   { page: 'how', href: 'how-it-works.html', label: 'How It Works' },
   { page: 'membership', href: 'membership.html', label: 'Membership Plans' },
   { page: 'premium', href: 'premium.html', label: 'Premium Features' },
-  { page: 'wallet', href: 'wallet.html', label: 'Wallet', badge: 'Demo' },
+  { page: 'wallet', href: 'wallet.html', label: 'Wallet' },
   { page: 'notifications', href: 'notifications.html', label: 'Notifications' },
   { page: 'security', href: 'security.html', label: 'Security' },
   { page: 'help', href: 'help.html', label: 'Help' },
@@ -38,44 +38,40 @@ const NAV_MORE = [
 const NAV_SECTIONS = [
   { title: 'Main', items: [
     ['Home','index.html','heart'], ['Discover','discover.html','sparkles'], ['Browse Profiles','browse.html','search'],
-    ['Smart Matches','matches.html?feature=smart-matches','heart','Preview'], ['Likes Received','likes.html?feature=likes-received','heart','Demo'], ['My Matches','matches.html?feature=my-matches','users','Demo'],
-    ['Recently Active','browse.html?feature=recently-active','clock','Demo'], ['Who Viewed My Profile','likes.html?feature=profile-views','eyeoff','Preview'],
+    ['Likes Received','likes.html','heart'], ['My Matches','matches.html','users'],
   ]},
   { title: 'Connect & Communicate', items: [
-    ['Party & Games','games.html','dice','Demo'],
+    ['Party & Games','games.html','dice','Soon'],
     ['Messages','messages.html','message'], ['Voice Calls','messages.html?feature=voice-calls','phone','Not connected'],
-    ['Video Calls','messages.html?feature=video-calls','video','Not connected'], ['Message Requests','messages.html?feature=message-requests','mail','Preview'],
+    ['Video Calls','messages.html?feature=video-calls','video','Not connected'],
     ['Conversations','messages.html','message'],
   ]},
   { title: 'Explore KindMeet', items: [
-    ['Events & Meetups','events.html','calendar','Demo'], ['Dating Communities','community.html','users','Preview'], ['Interest Groups','community.html?feature=interest-groups','sparkles','Preview'],
-    ['Travel Mode','discover.html?feature=travel-mode','map','Preview'], ['Nearby Singles','browse.html?feature=nearby-singles','map','Demo'],
-    ['Global Dating','browse.html?feature=global-dating','globe','Demo'], ['Stories','community.html?feature=stories','sparkles','Preview'],
+    ['Events & Meetups','events.html','calendar','Soon'], ['Dating Communities','community.html','users','Soon'],
+    ['Local Stores','stores.html','coffee','Soon'],
   ]},
   { title: 'Premium Experience', items: [
-    ['KindMeet Premium','premium.html','crown'], ['Membership Plans','membership.html','crown'], ['Boost My Profile','premium.html?feature=boost','zap','Demo'],
-    ['Super Likes','discover.html?feature=super-likes','star','Demo'], ['See Who Likes Me','likes.html','heart'], ['Advanced Filters','browse.html?feature=advanced-filters','sliders','Preview'],
-    ['Premium Benefits','premium.html','sparkles'], ['Demo Wallet','wallet.html','wallet','Demo'],
-    ['Earnings','earnings.html','coins','Demo'], ['Referrals','referrals.html','gift','Demo'],
+    ['KindMeet Premium','premium.html','crown'], ['Membership Plans','membership.html','crown'],
+    ['See Who Likes Me','likes.html','heart'], ['Wallet','wallet.html','wallet'],
+    ['Earnings','earnings.html','coins'], ['Referrals','referrals.html','gift'],
   ]},
   { title: 'KindMeet Marketplace', items: [
-    ['Local Stores','stores.html','coffee','Demo'], ['Featured Businesses','stores.html?feature=featured-businesses','star','Demo'],
-    ['Special Offers','stores.html?feature=special-offers','gift','Demo'], ['Dating Gifts','stores.html?feature=dating-gifts','gift','Preview'],
+    ['Local Stores','stores.html','coffee','Soon'], ['Events','events.html','calendar','Soon'],
   ]},
   { title: 'Safety & Trust', items: [
-    ['Verified Profiles','verification.html','shield','Preview'], ['Safety Centre','safety.html','shield'], ['Security Centre','security.html','lock'],
-    ['Report a User','security.html#report','info','Demo'], ['Blocked Users','security.html#blocked','lock','Demo'],
+    ['Verified Profiles','verification.html','shield','Soon'], ['Safety Centre','safety.html','shield'], ['Security Centre','security.html','lock'],
+    ['Blocked Users','security.html#blocked','lock'],
     ['Privacy Centre','privacy.html','eyeoff'], ['Dating Safety Tips','safety.html','info'],
   ]},
   { title: 'Account', items: [
     ['My Dashboard','dashboard.html','user'], ['My Profile','profile.html','user'], ['Edit Profile','settings.html','settings'],
-    ['Profile Verification','verification.html','shield','Preview'], ['My Photos & Videos','profile.html?feature=media','user','Not connected'],
-    ['Subscription Management','membership.html','crown','Demo'], ['Notifications','notifications.html','bell'],
-    ['Demo Wallet','wallet.html','wallet','Demo'], ['Settings','settings.html','settings'],
+    ['Subscription Management','membership.html','crown'], ['Notifications','notifications.html','bell'],
+    ['Wallet','wallet.html','wallet'], ['Settings','settings.html','settings'],
   ]},
   { title: 'Preferences', items: [
-    ['Language','settings.html#language-select','globe'], ['Country & Region','settings.html#country-region','map','Preview'], ['Currency','settings.html#currency','gift','Preview'],
-    ['Appearance','settings.html#appearance','settings'], ['Notification Preferences','settings.html#notifications','mail','Preview'], ['Privacy Preferences','settings.html#privacy-preferences','lock'],
+    ['Language','settings.html#language-select','globe'], ['Country & Region','settings.html#country-region','map'],
+    ['Currency','settings.html#currency','gift'],
+    ['Appearance','settings.html#appearance','settings'], ['Notification Preferences','notifications.html','mail'], ['Privacy Preferences','settings.html#privacy-preferences','lock'],
   ]},
   { title: 'Support', items: [
     ['How It Works','how-it-works.html','info'], ['About KindMeet','about.html','heart'], ['Contact Us','contact.html','mail'],
@@ -88,9 +84,9 @@ const NAV_FOOTER_GROUPS = [
     title: 'Explore',
     links: [
       { href: 'discover.html', label: 'Discover' },
-      { href: 'games.html', label: 'Party & Games (demo)' },
+      { href: 'games.html', label: 'Party & Games' },
       { href: 'browse.html', label: 'Browse Profiles' },
-      { href: 'matches.html', label: 'Matches preview' },
+      { href: 'matches.html', label: 'Matches' },
       { href: 'events.html', label: 'Events' },
       { href: 'stores.html', label: 'Local Stores' },
     ],
@@ -111,7 +107,7 @@ const NAV_FOOTER_GROUPS = [
     links: [
       { href: 'membership.html', label: 'Membership Plans' },
       { href: 'premium.html', label: 'Premium Features' },
-      { href: 'wallet.html', label: 'Demo Wallet' },
+      { href: 'wallet.html', label: 'Wallet' },
       { href: 'notifications.html', label: 'Notifications' },
       { href: 'safety.html', label: 'Safety Centre' },
       { href: 'security.html', label: 'Security Centre' },
@@ -241,39 +237,46 @@ function icon(name, size = 18, cls = '') {
 /* ------------------------------------------------------------------ */
 
 const SESSION_KEY = 'kindmeet_session';
-const DEMO_FLAG_KEY = 'kindmeet_demo';
+
+/* Keys written by earlier local-only builds. They are removed on sight so no
+ * stale local account, wallet or notification data can resurface. */
+const LEGACY_LOCAL_KEYS = [
+  'kindmeet_demo', 'kindmeet_demo_seen', 'kindmeet_demo_likes', 'kindmeet_demo_favs',
+  'kindmeet_demo_plan', 'kindmeet_wallet_v1', 'kindmeet_notifications_v1',
+  'kindmeet_security_v1', 'kindmeet_party_v1', 'kindmeet_profile',
+];
+
+function clearLegacyLocalData() {
+  try {
+    LEGACY_LOCAL_KEYS.forEach((key) => localStorage.removeItem(key));
+    const raw = localStorage.getItem(SESSION_KEY);
+    if (raw && JSON.parse(raw)?.demo) localStorage.removeItem(SESSION_KEY);
+  } catch {}
+}
 
 function getSession() {
-  if (state.user) {
-    return { id: state.user.id || '', name: state.user.profile?.displayName || state.user.displayName || state.user.email || 'Member', email: state.user.email || '', demo: false };
+  if (typeof state !== 'undefined' && state.user) {
+    return { id: state.user.id || '', name: state.user.profile?.displayName || state.user.displayName || state.user.email || 'Member', email: state.user.email || '', role: state.user.role || '' };
   }
   try {
     const raw = localStorage.getItem(SESSION_KEY);
-    if (raw) return JSON.parse(raw);
+    if (raw) {
+      const session = JSON.parse(raw);
+      if (session && !session.demo && session.email) return session;
+    }
   } catch {}
-  if (localStorage.getItem(DEMO_FLAG_KEY) === '1') {
-    return { name: 'Demo Explorer', email: 'demo@kindmeet.local', demo: true };
-  }
   return null;
 }
 
 const isSignedIn = () => Boolean(getSession());
 
-function startDemoSession() {
-  const session = { name: 'Demo Explorer', email: 'demo@kindmeet.local', demo: true };
-  localStorage.setItem(SESSION_KEY, JSON.stringify(session));
-  localStorage.setItem(DEMO_FLAG_KEY, '1');
-  return session;
-}
-
 async function signOut() {
-  if (connected() && state.accessToken) {
+  if (typeof connected === 'function' && connected() && typeof state !== 'undefined' && state.accessToken) {
     try { await api('/api/auth/logout', { method: 'POST' }); } catch {}
   }
-  state.accessToken = null;
-  state.user = null;
+  if (typeof state !== 'undefined') { state.accessToken = null; state.user = null; }
   localStorage.removeItem(SESSION_KEY);
-  localStorage.removeItem(DEMO_FLAG_KEY);
+  clearLegacyLocalData();
   toast('You have been signed out.', 'info');
   window.dispatchEvent(new CustomEvent('kindmeet:session'));
 }
@@ -285,8 +288,6 @@ function currentPathWithQuery() {
 /* ------------------------------------------------------------------ */
 /* Auth gate                                                            */
 /* ------------------------------------------------------------------ */
-
-let gateResolve = null;
 
 function gateMarkup() {
   const next = encodeURIComponent(currentPathWithQuery());
@@ -300,7 +301,7 @@ function gateMarkup() {
       <a class="btn btn-primary full" href="register.html?next=${next}">Create free account</a>
       <a class="btn btn-outline full" href="login.html?next=${next}">Sign in</a>
     </div>
-    <p class="gate-demo">Just exploring? <button type="button" class="linklike" data-gate-demo>Continue in demo mode</button> — nothing is saved to a server.</p>
+    <p class="muted small">Just exploring? <a href="how-it-works.html">See how KindMeet works</a> — no account needed.</p>
   </div>`;
 }
 
@@ -311,12 +312,11 @@ function gateMarkup() {
  */
 function requireAuth(action, reason = 'You only need an account for member features.') {
   if (isSignedIn()) return action();
-  openGate(reason, action);
+  openGate(reason);
 }
 
-function openGate(reason, onDemo) {
-  closeGate(false);
-  gateResolve = onDemo || null;
+function openGate(reason) {
+  closeGate();
   const root = document.getElementById('gate-root');
   root.innerHTML = gateMarkup();
   root.querySelector('[data-gate-reason]').textContent = reason;
@@ -325,29 +325,21 @@ function openGate(reason, onDemo) {
   setTimeout(() => root.querySelector('.modal-card')?.focus(), 10);
 }
 
-function closeGate(runDemo = true) {
+function closeGate() {
   const root = document.getElementById('gate-root');
   if (!root || root.hidden) return;
   root.hidden = true;
   root.innerHTML = '';
   document.body.classList.remove('no-scroll');
-  const fn = gateResolve;
-  gateResolve = null;
-  if (runDemo && fn) fn();
 }
 
 function bindGateEvents() {
   const root = document.getElementById('gate-root');
   root.addEventListener('click', (event) => {
-    if (event.target.closest('[data-gate-close]')) closeGate(false);
-    if (event.target.closest('[data-gate-demo]')) {
-      startDemoSession();
-      closeGate(true);
-      refreshHeader();
-    }
+    if (event.target.closest('[data-gate-close]')) closeGate();
   });
   document.addEventListener('keydown', (event) => {
-    if (event.key === 'Escape' && !root.hidden) closeGate(false);
+    if (event.key === 'Escape' && !root.hidden) closeGate();
   });
 }
 
@@ -419,7 +411,7 @@ function headerAuth() {
     return `<a class="btn btn-soft hide-mobile" href="login.html">Log in</a><a class="btn btn-primary" href="register.html">Sign up</a>`;
   }
   const initial = escapeHtml((session.name || 'M').trim().charAt(0).toUpperCase());
-  return `<a class="user-chip" href="dashboard.html" title="Your dashboard"><span class="avatar">${initial}</span><span class="hide-mobile">${escapeHtml(session.demo ? 'My account' : session.name.split(' ')[0])}</span>${session.demo ? '<span class="tag hide-mobile demo-tag">Demo mode</span>' : ''}</a>
+  return `<a class="user-chip" href="dashboard.html" title="Your dashboard"><span class="avatar">${initial}</span><span class="hide-mobile">${escapeHtml((session.name || 'Member').split(' ')[0])}</span></a>
     <button class="btn-icon hide-mobile" type="button" data-signout aria-label="Sign out" title="Sign out">${icon('logout', 18)}</button>`;
 }
 
@@ -476,7 +468,7 @@ function footerMarkup() {
     </div>
     <div class="footer-bottom">
       <span>© 2026 KindMeet. All rights reserved.</span>
-      <span>Adults 18+ only · Sample profiles, events, stores and payments are demo content.</span>
+      <span>Adults 18+ only · Member profiles are private and shown only to signed-in members.</span>
     </div>
   </footer>`;
 }

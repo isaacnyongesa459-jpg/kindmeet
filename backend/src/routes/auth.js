@@ -5,6 +5,8 @@ import { env } from '../config/env.js';
 import { clearRefreshCookie, createRefreshToken, hashToken, persistRefreshToken, requireAuth, setRefreshCookie, signAccessToken } from '../middleware/auth.js';
 import { validate } from '../middleware/http.js';
 import { loginSchema, registerSchema } from './schemas.js';
+import { generateReferralCode } from './referrals.js';
+import { applyWalletTransaction } from '../services/fulfillment.js';
 import jwt from 'jsonwebtoken';
 
 export const authRouter = express.Router();
@@ -19,18 +21,48 @@ async function issueSession(user, req, res) {
 
 authRouter.post('/register', validate(registerSchema), async (req, res, next) => {
   try {
-    const { email, password, displayName, birthDate, country, city } = req.body;
+    const { email, password, displayName, birthDate, country, city, referralCode } = req.body;
     const existing = await prisma.user.findUnique({ where: { email } });
     if (existing && existing.status !== 'DELETED') return res.status(409).json({ error: 'EMAIL_IN_USE' });
+    let referrer = null;
+    if (referralCode) {
+      referrer = await prisma.user.findFirst({
+        where: { referralCode: referralCode.toUpperCase(), status: 'ACTIVE' },
+        select: { id: true },
+      });
+      if (!referrer) return res.status(422).json({ error: 'INVALID_REFERRAL_CODE' });
+    }
     const passwordHash = await bcrypt.hash(password, 12);
-    const user = await prisma.user.create({
-      data: {
-        email,
-        passwordHash,
-        profile: { create: { displayName, birthDate, country, city, interests: [] } },
-        preferences: { create: { genders: [], countries: [] } },
-      },
-      include: { profile: true },
+    const user = await prisma.$transaction(async (tx) => {
+      const created = await tx.user.create({
+        data: {
+          email,
+          passwordHash,
+          referralCode: generateReferralCode(),
+          referredById: referrer?.id || null,
+          profile: { create: { displayName, birthDate, country, city, interests: [] } },
+          preferences: { create: { genders: [], countries: [] } },
+          wallet: { create: { balanceCoins: 0 } },
+        },
+        include: { profile: true },
+      });
+      if (referrer && env.REFERRAL_REWARD_COINS > 0) {
+        await applyWalletTransaction(tx, {
+          userId: referrer.id, type: 'REFERRAL_REWARD',
+          amountCoins: env.REFERRAL_REWARD_COINS,
+          description: 'Referral reward',
+          referenceType: 'referral', referenceId: created.id,
+          idempotencyKey: `referral:${created.id}`,
+        });
+        await tx.notification.create({
+          data: {
+            userId: referrer.id, type: 'referral', title: 'Referral reward',
+            body: `Someone joined with your code. ${env.REFERRAL_REWARD_COINS} coins were added to your wallet.`,
+            data: { referredUserId: created.id },
+          },
+        });
+      }
+      return created;
     });
     return res.status(201).json(await issueSession(user, req, res));
   } catch (error) { return next(error); }

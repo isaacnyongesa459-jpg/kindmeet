@@ -1,13 +1,12 @@
 /* KindMeet — 2026 advanced upgrade behaviours.
    Progressive enhancement: command-palette search, browse power tools,
    discover progress, profile sharing, quick exit, and reveal motion.
-   Demo data stays clearly labelled; nothing here sends data anywhere. */
+   Nothing here sends data anywhere; member data stays in the API layer. */
 (() => {
   "use strict";
   const reduceMotion = window.matchMedia("(prefers-reduced-motion: reduce)").matches;
   const esc = (v) => String(v ?? "").replace(/[&<>'"]/g, (c) =>
     ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", "'": "&#39;", '"': "&quot;" }[c]));
-  const profiles = () => (typeof demoProfiles !== "undefined" ? demoProfiles : []);
 
   /* Header shadow */
   const onScroll = () => document.body.classList.toggle("km-scrolled", window.scrollY > 12);
@@ -38,11 +37,11 @@
 
   /* Command palette */
   const PAGES = [
-    ["Home", "index.html", "Meet with intention"], ["Discover", "discover.html", "Swipe demo profiles"],
-    ["Browse Profiles", "browse.html", "Search and filter profiles"], ["Matches", "matches.html", "Matches preview"],
-    ["Events", "events.html", "Mixers, hikes, live music"], ["Local Stores", "stores.html", "Partner venues and perks"],
-    ["Membership Plans", "membership.html", "Free, Plus, Premium, Lifetime"],
-    ["Premium Features", "premium.html", "Boosts, rewind, incognito"],
+    ["Home", "index.html", "Meet with intention"], ["Discover", "discover.html", "Discover real members"],
+    ["Browse Profiles", "browse.html", "Search and filter profiles"], ["Matches", "matches.html", "Your matches"],
+    ["Events", "events.html", "Hosted meetups, coming soon"], ["Local Stores", "stores.html", "Partner venues, coming soon"],
+    ["Membership Plans", "membership.html", "Plans and your subscription"],
+    ["Premium Features", "premium.html", "More likes and Super Likes"],
     ["How It Works", "how-it-works.html", "Profile to real date"], ["Safety Centre", "safety.html", "Tips, blocking, reporting"],
     ["Verification", "verification.html", "How verification works"], ["Communities", "community.html", "Interest groups"],
     ["About Us", "about.html", "Story and values"], ["Contact Us", "contact.html", "Support and partnerships"],
@@ -54,7 +53,7 @@
   overlay.className = "km-palette";
   overlay.innerHTML =
     '<div class="km-palette-panel" role="dialog" aria-modal="true" aria-label="Search KindMeet">' +
-    '<input type="search" placeholder="Search pages, demo profiles, events…" aria-label="Search KindMeet">' +
+    '<input type="search" placeholder="Search KindMeet pages…" aria-label="Search KindMeet">' +
     '<ul class="km-results"></ul>' +
     '<div class="km-palette-foot"><kbd>Ctrl</kbd>+<kbd>K</kbd> to open · <kbd>Enter</kbd> opens the first result · <kbd>Esc</kbd> closes</div></div>';
   document.body.appendChild(overlay);
@@ -62,24 +61,13 @@
   const results = overlay.querySelector(".km-results");
   let paletteBtn = null;
 
-  const index = () => {
-    const items = PAGES.map(([t, href, d]) => ({ t, href, d, kind: "Page" }));
-    profiles().forEach((p) => items.push({
-      t: p.profile.displayName, href: `profile.html?id=${encodeURIComponent(p.id)}`,
-      d: `${p.profile.city}, ${p.profile.country} · ${p.profile.interests.join(", ")}`, kind: "Demo profile",
-    }));
-    if (typeof demoEvents !== "undefined") demoEvents.forEach((e) =>
-      items.push({ t: e.title || e.name || "Event", href: "events.html", d: e.location || e.city || "KindMeet event", kind: "Demo event" }));
-    if (typeof demoStores !== "undefined") demoStores.forEach((s) =>
-      items.push({ t: s.name || "Local store", href: "stores.html", d: s.category || s.city || "Partner venue", kind: "Demo store" }));
-    return items;
-  };
+  const index = () => PAGES.map(([t, href, d]) => ({ t, href, d, kind: "Page" }));
   const renderResults = (q) => {
     const query = q.trim().toLowerCase();
     const hits = index().filter((i) => !query || `${i.t} ${i.d} ${i.kind}`.toLowerCase().includes(query)).slice(0, 12);
     results.innerHTML = hits.length
       ? hits.map((i) => `<li><a href="${esc(i.href)}"><span><strong>${esc(i.t)}</strong><small>${esc(i.d)}</small></span><span class="km-kind">${esc(i.kind)}</span></a></li>`).join("")
-      : '<li class="km-empty">No matches — try “events”, “safety” or a city.</li>';
+      : '<li class="km-empty">No matches — try “discover”, “safety” or “wallet”.</li>';
   };
   const openPalette = () => { overlay.classList.add("km-open"); input.value = ""; renderResults(""); input.focus(); };
   const closePalette = () => { overlay.classList.remove("km-open"); paletteBtn?.focus(); };
@@ -105,20 +93,19 @@
     const grid = host?.querySelector(".grid");
     if (!grid || applying) return;
     const tools = loadTools();
-    const byId = new Map(profiles().map((p) => [p.id, p.profile]));
     const cards = [...grid.querySelectorAll(".profile-card")];
     let visible = 0;
     cards.forEach((card) => {
-      const p = byId.get(card.dataset.profileId);
-      const show = p && (!tools.verified || p.verified) && (!tools.online || p.online);
+      const verified = Boolean(card.querySelector(".badge-verified"));
+      const show = !tools.verified || verified;
       card.classList.toggle("km-hidden-card", !show);
       if (show) visible += 1;
     });
+    const age = (card) => Number(card.dataset.age) || 99;
     const sorters = {
-      youngest: (a, b) => (byId.get(a.dataset.profileId)?.age ?? 99) - (byId.get(b.dataset.profileId)?.age ?? 99),
-      oldest: (a, b) => (byId.get(b.dataset.profileId)?.age ?? 0) - (byId.get(a.dataset.profileId)?.age ?? 0),
-      verified: (a, b) => Number(byId.get(b.dataset.profileId)?.verified || 0) - Number(byId.get(a.dataset.profileId)?.verified || 0),
-      online: (a, b) => Number(byId.get(b.dataset.profileId)?.online || 0) - Number(byId.get(a.dataset.profileId)?.online || 0),
+      youngest: (a, b) => age(a) - age(b),
+      oldest: (a, b) => age(b) - age(a),
+      verified: (a, b) => Number(Boolean(b.querySelector(".badge-verified"))) - Number(Boolean(a.querySelector(".badge-verified"))),
     };
     if (sorters[tools.sort]) {
       applying = true;
@@ -126,7 +113,7 @@
       applying = false;
     }
     const note = document.querySelector(".km-tools-note");
-    if (note) note.textContent = `${visible} shown with power tools`;
+    if (note) note.textContent = `${visible} shown`;
   }
   function mountBrowseTools() {
     const form = document.getElementById("browse-filters");
@@ -137,38 +124,20 @@
     bar.innerHTML =
       `<label class="field"><span>Sort profiles</span><select class="select" id="km-sort">
          <option value="">Recommended</option><option value="verified">Verified first</option>
-         <option value="online">Online first</option><option value="youngest">Youngest first</option>
+         <option value="youngest">Youngest first</option>
          <option value="oldest">Oldest first</option></select></label>
        <label class="km-toggle"><input type="checkbox" id="km-verified"> Verified only</label>
-       <label class="km-toggle"><input type="checkbox" id="km-online"> Online only</label>
        <span class="km-tools-note muted small" aria-live="polite"></span>`;
     form.insertAdjacentElement("afterend", bar);
     const sort = bar.querySelector("#km-sort");
     const verified = bar.querySelector("#km-verified");
-    const online = bar.querySelector("#km-online");
-    sort.value = tools.sort || ""; verified.checked = Boolean(tools.verified); online.checked = Boolean(tools.online);
+    sort.value = tools.sort || ""; verified.checked = Boolean(tools.verified);
     const save = () => {
-      try { localStorage.setItem(TOOL_KEY, JSON.stringify({ sort: sort.value, verified: verified.checked, online: online.checked })); } catch {}
+      try { localStorage.setItem(TOOL_KEY, JSON.stringify({ sort: sort.value, verified: verified.checked })); } catch {}
       applyBrowseTools();
     };
-    [sort, verified, online].forEach((el) => el.addEventListener("change", save));
+    [sort, verified].forEach((el) => el.addEventListener("change", save));
     applyBrowseTools();
-  }
-
-  /* Discover progress */
-  function mountDeckProgress() {
-    const wrap = document.querySelector(".deck-wrap");
-    if (!wrap || wrap.querySelector(".km-progress") || !profiles().length) return;
-    let seen = [];
-    try { seen = JSON.parse(localStorage.getItem("kindmeet_demo_seen")) || []; } catch {}
-    const pct = Math.min(100, Math.round((seen.length / profiles().length) * 100));
-    const bar = document.createElement("div");
-    bar.className = "km-progress";
-    bar.setAttribute("role", "progressbar");
-    bar.setAttribute("aria-valuenow", String(pct));
-    bar.setAttribute("aria-label", `You have viewed ${seen.length} of ${profiles().length} demo profiles`);
-    bar.innerHTML = `<span style="width:${pct}%"></span>`;
-    wrap.appendChild(bar);
   }
 
   /* Share profile */
@@ -211,7 +180,6 @@
     });
     mountBrowseTools();
     applyBrowseTools();
-    mountDeckProgress();
     mountShare();
   }
   enhance();

@@ -38,6 +38,27 @@ discoveryRouter.post('/swipes', validate(swipeSchema), async (req, res, next) =>
   } catch (error) { return next(error); }
 });
 
+discoveryRouter.get('/likes', async (req, res, next) => {
+  try {
+    const [blocksMade, blocksReceived] = await Promise.all([
+      prisma.block.findMany({ where: { blockerId: req.auth.sub }, select: { blockedId: true } }),
+      prisma.block.findMany({ where: { blockedId: req.auth.sub }, select: { blockerId: true } }),
+    ]);
+    const blocked = [...blocksMade.map((b) => b.blockedId), ...blocksReceived.map((b) => b.blockerId)];
+    const swipes = await prisma.swipe.findMany({
+      where: {
+        toId: req.auth.sub, type: { in: ['LIKE', 'SUPERLIKE'] },
+        fromId: { notIn: blocked }, from: { status: 'ACTIVE' },
+      },
+      include: { from: { select: profileSelect } },
+      orderBy: { createdAt: 'desc' }, take: 100,
+    });
+    return res.json({
+      likes: swipes.map((s) => ({ id: s.id, type: s.type, createdAt: s.createdAt, user: s.from })),
+    });
+  } catch (error) { return next(error); }
+});
+
 discoveryRouter.get('/matches', async (req, res, next) => {
   try {
     const matches = await prisma.match.findMany({ where: { status: 'ACTIVE', OR: [{ userAId: req.auth.sub }, { userBId: req.auth.sub }] }, include: { userA: { select: profileSelect }, userB: { select: profileSelect }, conversation: true }, orderBy: { createdAt: 'desc' } });

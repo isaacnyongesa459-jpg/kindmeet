@@ -38,6 +38,44 @@ enum ReportStatus {
   DISMISSED
 }
 
+enum WalletTransactionType {
+  PURCHASE
+  REFERRAL_REWARD
+  WITHDRAWAL_HOLD
+  WITHDRAWAL_REFUND
+  REFUND
+  SPEND
+  EARN
+  ADMIN_ADJUSTMENT
+}
+
+enum PaymentKind {
+  COINS
+  PREMIUM
+}
+
+enum PaymentStatus {
+  CREATED
+  COMPLETED
+  FAILED
+  REFUNDED
+  PARTIALLY_REFUNDED
+}
+
+enum SubscriptionStatus {
+  ACTIVE
+  CANCELLED
+  EXPIRED
+}
+
+enum WithdrawalStatus {
+  PENDING
+  APPROVED
+  REJECTED
+  PAID
+  CANCELLED
+}
+
 model User {
   id             String             @id @default(cuid())
   email          String             @unique
@@ -63,6 +101,128 @@ model User {
   blocksReceived Block[]            @relation("blocksReceived")
   reportsMade    Report[]            @relation("reportsMade")
   reportsAgainst Report[]            @relation("reportsAgainst")
+  // Stage A: wallet / payments / referrals / notifications.
+  referralCode   String?             @unique
+  referredById   String?
+  referredBy     User?               @relation("referrals", fields: [referredById], references: [id], onDelete: SetNull)
+  referrals      User[]              @relation("referrals")
+  premiumUntil   DateTime?
+  wallet         Wallet?
+  walletTransactions WalletTransaction[]
+  payments       Payment[]
+  subscriptions  Subscription[]
+  withdrawalRequests WithdrawalRequest[]
+  notifications  Notification[]
+}
+
+model Wallet {
+  id           String              @id @default(cuid())
+  userId       String              @unique
+  user         User                @relation(fields: [userId], references: [id], onDelete: Cascade)
+  balanceCoins Int                 @default(0)
+  createdAt    DateTime            @default(now())
+  updatedAt    DateTime            @updatedAt
+  transactions WalletTransaction[]
+}
+
+model WalletTransaction {
+  id             String                @id @default(cuid())
+  walletId       String
+  wallet         Wallet                @relation(fields: [walletId], references: [id], onDelete: Cascade)
+  userId         String
+  user           User                  @relation(fields: [userId], references: [id], onDelete: Cascade)
+  type           WalletTransactionType
+  // Signed: credits positive, debits negative.
+  amountCoins    Int
+  balanceAfter   Int?
+  description    String?
+  referenceType  String?
+  referenceId    String?
+  // Unique so a retried capture/webhook/refund can never credit twice.
+  idempotencyKey String?               @unique
+  metadata       Json?
+  createdAt      DateTime              @default(now())
+
+  @@index([userId, createdAt])
+  @@index([walletId, createdAt])
+}
+
+model Payment {
+  id                String        @id @default(cuid())
+  userId            String
+  user              User          @relation(fields: [userId], references: [id], onDelete: Cascade)
+  kind              PaymentKind
+  status            PaymentStatus @default(CREATED)
+  provider          String        @default("paypal")
+  providerOrderId   String?       @unique
+  providerCaptureId String?       @unique
+  packageId         String?
+  planId            String?
+  coins             Int?
+  amountUsd         Decimal       @db.Decimal(10, 2)
+  refundedAmountUsd Decimal       @default(0) @db.Decimal(10, 2)
+  currency          String        @default("USD")
+  capturedAt        DateTime?
+  refundedAt        DateTime?
+  metadata          Json?
+  createdAt         DateTime      @default(now())
+  updatedAt         DateTime      @updatedAt
+  subscription      Subscription?
+
+  @@index([userId, createdAt])
+  @@index([status, createdAt])
+}
+
+model Subscription {
+  id               String             @id @default(cuid())
+  userId           String
+  user             User               @relation(fields: [userId], references: [id], onDelete: Cascade)
+  planId           String
+  status           SubscriptionStatus @default(ACTIVE)
+  startsAt         DateTime           @default(now())
+  currentPeriodEnd DateTime
+  cancelledAt      DateTime?
+  // One subscription per payment: a retried capture cannot extend twice.
+  paymentId        String?            @unique
+  payment          Payment?           @relation(fields: [paymentId], references: [id], onDelete: SetNull)
+  createdAt        DateTime           @default(now())
+  updatedAt        DateTime           @updatedAt
+
+  @@index([userId, currentPeriodEnd])
+}
+
+model WithdrawalRequest {
+  id           String           @id @default(cuid())
+  userId       String
+  user         User             @relation(fields: [userId], references: [id], onDelete: Cascade)
+  coins        Int
+  method       String
+  // Payout destination details supplied by the user. Treat as sensitive:
+  // never log it; encrypt at rest before payouts are activated.
+  details      Json
+  status       WithdrawalStatus @default(PENDING)
+  adminNote    String?
+  reviewedById String?
+  reviewedAt   DateTime?
+  createdAt    DateTime         @default(now())
+  updatedAt    DateTime         @updatedAt
+
+  @@index([userId, createdAt])
+  @@index([status, createdAt])
+}
+
+model Notification {
+  id        String    @id @default(cuid())
+  userId    String
+  user      User      @relation(fields: [userId], references: [id], onDelete: Cascade)
+  type      String
+  title     String
+  body      String
+  data      Json?
+  readAt    DateTime?
+  createdAt DateTime  @default(now())
+
+  @@index([userId, readAt, createdAt])
 }
 
 model Profile {

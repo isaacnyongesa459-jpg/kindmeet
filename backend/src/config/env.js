@@ -1,6 +1,13 @@
 import 'dotenv/config';
 import { z } from 'zod';
 
+// Optional integration vars: an empty string in Render/.env means "unset",
+// so the feature stays disabled (503) instead of crashing startup.
+const optionalString = z.preprocess(
+  (value) => (typeof value === 'string' && value.trim() === '' ? undefined : value),
+  z.string().trim().min(1).optional(),
+);
+
 const schema = z.object({
   NODE_ENV: z.enum(['development', 'test', 'production']).default('development'),
   PORT: z.coerce.number().int().positive().default(4000),
@@ -9,11 +16,30 @@ const schema = z.object({
   JWT_REFRESH_SECRET: z.string().min(32),
   // Optional: defaults to the KindMeet GitHub Pages origin so a missing
   // value cannot crash production. Comma-separated list allowed.
-  FRONTEND_ORIGIN: z.string().default('https://isaacnyongesa459-jpg.github.io').refine(
+  FRONTEND_ORIGIN: z.preprocess(
+    (value) => (typeof value === 'string' && value.trim() === '' ? undefined : value),
+    z.string().default('https://isaacnyongesa459-jpg.github.io'),
+  ).refine(
     (value) => value.split(',').every((origin) => { try { new URL(origin.trim()); return true; } catch { return false; } }),
     { message: 'FRONTEND_ORIGIN must be a URL or comma-separated URLs' },
   ),
-  COOKIE_DOMAIN: z.string().optional(),
+  COOKIE_DOMAIN: optionalString,
+  // PayPal (optional; payments return 503 PAYMENTS_NOT_CONFIGURED until set).
+  PAYPAL_CLIENT_ID: optionalString,
+  PAYPAL_CLIENT_SECRET: optionalString,
+  PAYPAL_MODE: z.preprocess(
+    (value) => (typeof value === 'string' && value.trim() === '' ? undefined : value),
+    z.enum(['sandbox', 'live']).default('sandbox'),
+  ),
+  PAYPAL_WEBHOOK_ID: optionalString,
+  // Cloudinary photo uploads (optional; 503 PHOTOS_NOT_CONFIGURED until set).
+  CLOUDINARY_CLOUD_NAME: optionalString,
+  CLOUDINARY_API_KEY: optionalString,
+  CLOUDINARY_API_SECRET: optionalString,
+  REFERRAL_REWARD_COINS: z.preprocess(
+    (value) => (typeof value === 'string' && value.trim() === '' ? undefined : value),
+    z.coerce.number().int().min(0).max(100000).default(50),
+  ),
 });
 
 const result = schema.safeParse({
@@ -24,6 +50,14 @@ const result = schema.safeParse({
   JWT_REFRESH_SECRET: process.env.JWT_REFRESH_SECRET,
   FRONTEND_ORIGIN: process.env.FRONTEND_ORIGIN,
   COOKIE_DOMAIN: process.env.COOKIE_DOMAIN,
+  PAYPAL_CLIENT_ID: process.env.PAYPAL_CLIENT_ID,
+  PAYPAL_CLIENT_SECRET: process.env.PAYPAL_CLIENT_SECRET,
+  PAYPAL_MODE: process.env.PAYPAL_MODE,
+  PAYPAL_WEBHOOK_ID: process.env.PAYPAL_WEBHOOK_ID,
+  CLOUDINARY_CLOUD_NAME: process.env.CLOUDINARY_CLOUD_NAME,
+  CLOUDINARY_API_KEY: process.env.CLOUDINARY_API_KEY,
+  CLOUDINARY_API_SECRET: process.env.CLOUDINARY_API_SECRET,
+  REFERRAL_REWARD_COINS: process.env.REFERRAL_REWARD_COINS,
 });
 
 if (!result.success) {

@@ -8,6 +8,7 @@ export const registerSchema = z.object({
   country: z.string().trim().min(2).max(80),
   city: z.string().trim().min(2).max(100),
   consentToTerms: z.literal(true),
+  referralCode: z.string().trim().min(3).max(40).optional(),
 }).superRefine((data, ctx) => {
   const age = (Date.now() - data.birthDate.getTime()) / (365.2425 * 24 * 60 * 60 * 1000);
   if (age < 18) ctx.addIssue({ code: z.ZodIssueCode.custom, path: ['birthDate'], message: 'KindMeet is for adults 18 and over.' });

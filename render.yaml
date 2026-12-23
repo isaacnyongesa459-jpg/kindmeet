@@ -24,3 +24,21 @@ services:
         sync: false
       - key: FRONTEND_ORIGIN
         sync: false
+      # Optional integrations: leave unset and the endpoints return a clear
+      # 503 (PAYMENTS_NOT_CONFIGURED / PHOTOS_NOT_CONFIGURED).
+      - key: PAYPAL_CLIENT_ID
+        sync: false
+      - key: PAYPAL_CLIENT_SECRET
+        sync: false
+      - key: PAYPAL_MODE
+        value: sandbox
+      - key: PAYPAL_WEBHOOK_ID
+        sync: false
+      - key: CLOUDINARY_CLOUD_NAME
+        sync: false
+      - key: CLOUDINARY_API_KEY
+        sync: false
+      - key: CLOUDINARY_API_SECRET
+        sync: false
+      - key: REFERRAL_REWARD_COINS
+        value: "50"
