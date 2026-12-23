@@ -53,6 +53,9 @@ enum WalletTransactionType {
   TRANSFER_OUT
   COIN_PURCHASE
   PREMIUM_PURCHASE
+  // Christmas Festival (gift coins are spent, not transferred).
+  GIFT_SENT
+  DAILY_REWARD
 }
 
 enum PaymentKind {
@@ -124,6 +127,11 @@ model User {
   withdrawalRequests WithdrawalRequest[]
   notifications  Notification[]
   revokedAccessTokens RevokedAccessToken[]
+  // Christmas Festival.
+  sentGifts      GiftTransaction[]  @relation("sentGifts")
+  receivedGifts  GiftTransaction[]  @relation("receivedGifts")
+  christmasWishes ChristmasWish[]
+  dailyRewardClaims DailyRewardClaim[]
 }
 
 model Wallet {
@@ -410,4 +418,61 @@ model Report {
 
   @@index([status, createdAt])
   @@index([targetId, status])
+}
+
+// Christmas Festival: a gift spends the sender's coins (ledger type
+// GIFT_SENT); the recipient receives the gift record + notification,
+// not coins. idempotencyKey is namespaced by sender in code and unique,
+// so a retried send can never debit twice.
+model GiftTransaction {
+  id             String   @id @default(cuid())
+  senderId       String
+  recipientId    String
+  giftId         String
+  giftName       String
+  coins          Int
+  message        String?
+  idempotencyKey String   @unique
+  createdAt      DateTime @default(now())
+  sender         User     @relation("sentGifts", fields: [senderId], references: [id], onDelete: Cascade)
+  recipient      User     @relation("receivedGifts", fields: [recipientId], references: [id], onDelete: Cascade)
+
+  @@index([senderId, createdAt])
+  @@index([recipientId, createdAt])
+}
+
+model ChristmasWish {
+  id        String   @id @default(cuid())
+  userId    String
+  user      User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+  text      String
+  createdAt DateTime @default(now())
+
+  @@index([createdAt])
+  @@index([userId, createdAt])
+}
+
+// One claim per user per UTC day (claimDate is YYYY-MM-DD in UTC).
+model DailyRewardClaim {
+  id        String   @id @default(cuid())
+  userId    String
+  user      User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+  claimDate String
+  coins     Int
+  createdAt DateTime @default(now())
+
+  @@unique([userId, claimDate])
+  @@index([userId, claimDate])
+}
+
+// Singleton row (id = 1). When startDate/endDate are unset the festival
+// runs in the Dec 1 – Jan 6 seasonal window; `enabled` is the admin
+// master switch on top of the window.
+model FestivalConfig {
+  id               Int       @id @default(1)
+  enabled          Boolean   @default(true)
+  startDate        DateTime?
+  endDate          DateTime?
+  dailyRewardCoins Int       @default(25)
+  updatedAt        DateTime  @updatedAt
 }

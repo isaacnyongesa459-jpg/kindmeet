@@ -6,14 +6,14 @@
  * Works from any base path (GitHub Pages project sites included) because all
  * URLs are resolved relative to the service worker's own location.
  */
-const VERSION = 'kindmeet-v21';
+const VERSION = 'kindmeet-v22';
 const url = (path) => new URL(path, self.location).toString();
 
 const CORE = [
   './', 'index.html', 'offline.html', 'manifest.webmanifest',
-  'assets/css/styles.css', 'assets/css/site.css', 'assets/css/upgrade.css', 'assets/css/redesign.css', 'assets/css/premium.css', 'assets/css/refined.css', 'assets/css/party.css', 'assets/css/aurora.css',
+  'assets/css/styles.css', 'assets/css/site.css', 'assets/css/upgrade.css', 'assets/css/redesign.css', 'assets/css/premium.css', 'assets/css/refined.css', 'assets/css/party.css', 'assets/css/aurora.css', 'assets/css/christmas.css',
   'assets/js/i18n.js', 'assets/js/country-languages.json', 'locales/en.json', 'locales/sw.json',
-  'assets/js/config.js', 'assets/js/data.js', 'assets/js/ui.js', 'assets/js/app.js', 'assets/js/upgrade.js', 'assets/js/redesign.js', 'assets/js/premium.js', 'assets/js/party.js',
+  'assets/js/config.js', 'assets/js/data.js', 'assets/js/ui.js', 'assets/js/app.js', 'assets/js/upgrade.js', 'assets/js/redesign.js', 'assets/js/premium.js', 'assets/js/party.js', 'assets/js/christmas.js',
   'assets/icons/icon-192.png', 'assets/icons/icon-512.png', 'assets/icons/apple-touch-icon.png', 'assets/icons/favicon-64.png',
   'assets/images/hero.webp',
 ];
@@ -21,7 +21,7 @@ const CORE = [
 /* Public pages are cached lazily on first visit, then served offline. */
 /* Page shells only (no account data — that comes from the API, cross-origin
  * and never cached), so every page at least opens offline. */
-const PREFETCH = ['browse.html', 'discover.html', 'events.html', 'stores.html', 'membership.html', 'premium.html', 'faq.html', 'how-it-works.html', 'wallet.html', 'earnings.html', 'referrals.html', 'notifications.html', 'security.html', 'help.html', 'games.html', 'login.html', 'register.html', 'dashboard.html', 'likes.html', 'matches.html', 'messages.html', 'settings.html', 'profile.html', 'about.html', 'contact.html', 'privacy.html', 'terms.html', 'safety.html', 'verification.html', 'community.html', 'referrals.html', 'earnings.html'];
+const PREFETCH = ['browse.html', 'discover.html', 'events.html', 'stores.html', 'membership.html', 'premium.html', 'faq.html', 'how-it-works.html', 'wallet.html', 'earnings.html', 'referrals.html', 'notifications.html', 'security.html', 'help.html', 'games.html', 'christmas.html', 'login.html', 'register.html', 'dashboard.html', 'likes.html', 'matches.html', 'messages.html', 'settings.html', 'profile.html', 'about.html', 'contact.html', 'privacy.html', 'terms.html', 'safety.html', 'verification.html', 'community.html', 'referrals.html', 'earnings.html'];
 
 self.addEventListener('install', (event) => {
   event.waitUntil((async () => {

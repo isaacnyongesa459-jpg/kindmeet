@@ -22,6 +22,7 @@ const NAV_MORE = [
   { page: 'how', href: 'how-it-works.html', label: 'How It Works' },
   { page: 'membership', href: 'membership.html', label: 'Membership Plans' },
   { page: 'premium', href: 'premium.html', label: 'Premium Features' },
+  { page: 'christmas', href: 'christmas.html', label: '🎄 Christmas Festival' },
   { page: 'wallet', href: 'wallet.html', label: 'Wallet' },
   { page: 'notifications', href: 'notifications.html', label: 'Notifications' },
   { page: 'security', href: 'security.html', label: 'Security' },
@@ -47,7 +48,7 @@ const NAV_SECTIONS = [
     ['Conversations','messages.html','message'],
   ]},
   { title: 'Explore KindMeet', items: [
-    ['Events & Meetups','events.html','calendar','Soon'], ['Dating Communities','community.html','users','Soon'],
+    ['Christmas Festival','christmas.html','gift'], ['Events & Meetups','events.html','calendar','Soon'], ['Dating Communities','community.html','users','Soon'],
     ['Local Stores','stores.html','coffee','Soon'],
   ]},
   { title: 'Premium Experience', items: [
@@ -84,6 +85,7 @@ const NAV_FOOTER_GROUPS = [
     title: 'Explore',
     links: [
       { href: 'discover.html', label: 'Discover' },
+      { href: 'christmas.html', label: '🎄 Christmas Festival' },
       { href: 'games.html', label: 'Party & Games' },
       { href: 'browse.html', label: 'Browse Profiles' },
       { href: 'matches.html', label: 'Matches' },
@@ -157,6 +159,7 @@ const PAGE_TITLES = {
   security: 'Security Centre',
   help: 'Help Centre',
   games: 'Party & Games',
+  christmas: 'Christmas Love Festival',
 };
 
 /* Mobile bottom navigation: Discover, Likes, Messages, Wallet, Profile.
@@ -170,7 +173,7 @@ const NAV_BOTTOM = [
 ];
 /* Pages without their own bottom-nav tab highlight their closest tab. */
 const BOTTOM_ACTIVE = {
-  home: 'discover', browse: 'discover', games: 'discover',
+  home: 'discover', browse: 'discover', games: 'discover', christmas: 'discover',
   matches: 'messages',
   dashboard: 'profile', settings: 'profile',
   earnings: 'wallet', referrals: 'wallet', premium: 'wallet', membership: 'wallet',

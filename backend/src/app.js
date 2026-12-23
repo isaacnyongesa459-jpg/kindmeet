@@ -20,6 +20,7 @@ import { referralsRouter } from './routes/referrals.js';
 import { notificationsRouter } from './routes/notifications.js';
 import { accountRouter } from './routes/account.js';
 import { adminRouter } from './routes/admin.js';
+import { christmasRouter } from './routes/christmas.js';
 import { publicConfig, walletLimitsFromEnv } from './config/catalog.js';
 import { paypalConfigFromEnv, isPayPalConfigured } from './services/paypal.js';
 import { cloudinaryConfigFromEnv, isCloudinaryConfigured } from './services/cloudinary.js';
@@ -102,6 +103,7 @@ app.use('/api/referrals', referralsRouter);
 app.use('/api/notifications', notificationsRouter);
 app.use('/api/account', accountRouter);
 app.use('/api/admin', adminRouter);
+app.use('/api/christmas', christmasRouter);
 
 const io = new Server(server, { cors: { origin: allowedOrigins, credentials: true } });
 app.set('io', io);

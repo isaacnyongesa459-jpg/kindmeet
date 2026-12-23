@@ -199,7 +199,7 @@ test('premium redesign layer is shipped on every page and precached', () => {
   assert.match(admin, /\.\.\/assets\/css\/redesign\.css/, 'admin redesign.css');
   assert.match(admin, /\.\.\/assets\/js\/redesign\.js/, 'admin redesign.js');
   const sw = read('sw.js');
-  assert.match(sw, /kindmeet-v21/, 'service worker cache bumped for Gmail contact');
+  assert.match(sw, /kindmeet-v22/, 'service worker cache bumped for Christmas festival');
   assert.match(sw, /assets\/css\/aurora\.css/, 'aurora.css precached');
   assert.match(read('assets/js/app.js'), /delegatedForms/, 'auth form handler delegated so re-renders cannot orphan Sign Up');
   assert.match(read('assets/js/app.js'), /Please complete:/, 'validation errors shown in status area');
@@ -456,12 +456,13 @@ test('unified USD wallet: deposit, send, buy from balance and unified history co
   assert.match(app, /Wallet \(USD\)/, 'dashboard shows USD wallet balance');
   assert.match(app, /balanceUsdCents\) \/ 100/, 'dashboard formats cents');
   assert.match(app, /Pay for a plan from your USD wallet balance, or directly with PayPal/, 'membership copy matches wallet flow');
-  // Wallet styles ship and pages stay at 32 generated files.
+  // Wallet styles ship; 32 public pages plus admin (Christmas added).
   const css = read('assets/css/premium.css');
   for (const selector of ['.km-tx', '.km-confirm', '.km-recipient', '.km-direct-paypal']) {
     assert.ok(css.includes(selector), `wallet style ${selector}`);
   }
-  assert.equal(PAGES.length + 1, 32, '32 pages preserved');
+  assert.equal(PAGES.length, 32, '32 public pages including Christmas');
+  assert.equal(PAGES.length + 1, 33, '33 generated files including admin');
 });
 
 test('official social media integration uses exact URLs safely', () => {
@@ -532,4 +533,94 @@ test('persistent bottom navigation stays fixed at body level on every screen', (
   // Drawer locks background scroll without displacing the nav.
   assert.match(ui, /document\.body\.classList\.toggle\('no-scroll', open\)/, 'drawer toggles scroll lock');
   assert.match(aurora, /\.no-scroll \{ overflow: hidden; overscroll-behavior: none; \}/, 'scroll lock style');
+});
+
+test('christmas festival page, headline, quick actions and API contract', () => {
+  assert.ok(PAGES.some(([file, key]) => file === 'christmas.html' && key === 'christmas'), 'christmas page generated');
+  const html = read('christmas.html');
+  assert.match(html, /<body data-page="christmas"/, 'christmas data-page');
+  assert.match(html, /assets\/css\/christmas\.css/, 'christmas.css shipped');
+  assert.match(html, /assets\/js\/christmas\.js/, 'christmas.js shipped');
+  for (const [file] of PAGES) {
+    assert.match(read(file), /assets\/css\/christmas\.css/, `${file} christmas.css`);
+    assert.match(read(file), /assets\/js\/christmas\.js/, `${file} christmas.js`);
+  }
+  const app = read('assets/js/app.js');
+  assert.match(app, /christmas: \(\) => layout\('<main class="page" id="main"><section data-christmas-placeholder/, 'christmas render map placeholder');
+  assert.match(app, /data-christmas-home hidden/, 'homepage festival slot hidden until config confirms');
+  assert.match(app, /data-christmas-profile-gifts hidden/, 'profile received-gifts slot hidden by default');
+
+  const xmas = read('assets/js/christmas.js');
+  assert.ok(xmas.includes('KindMeet Christmas Love Festival 2026 ❤️'), 'exact festival headline');
+  assert.ok(xmas.includes('Celebrate love, create memories, share happiness and make meaningful connections this Christmas.'), 'exact festival description');
+  assert.ok(xmas.includes('Merry Christmas, ${firstName} 🎄'), 'signed-in greeting uses real profile name');
+  assert.ok(xmas.includes("'Merry Christmas 🎄'"), 'guest greeting');
+  assert.ok(xmas.includes('Celebrate With Us'), 'homepage promo CTA');
+  assert.match(xmas, /href="christmas\.html">Celebrate With Us/, 'promo links to festival page');
+  // Eight quick actions, each to a real page or festival section.
+  for (const [label, href] of [
+    ['Send Christmas Gift', '#gifts'], ['Send Love Message', 'messages.html'],
+    ['Find Christmas Matches', 'discover.html'], ['Invite Friends', 'referrals.html'],
+    ['Christmas Community', '#wishes'], ['Christmas Rewards', '#rewards'],
+    ['Christmas Games', 'games.html'], ['Explore Members', 'browse.html'],
+  ]) {
+    assert.ok(xmas.includes(`'${label}', '${href}'`), `quick action ${label} -> ${href}`);
+    if (href.endsWith('.html')) assert.ok(existsSync(join(root, href)), `${href} exists`);
+  }
+  // Real API contract only — no local festival state or simulated success.
+  for (const endpoint of [
+    '/api/christmas/config', '/api/christmas/gifts/send', '/api/christmas/gifts/received',
+    '/api/christmas/gifts/sent', '/api/christmas/rewards/daily', '/api/christmas/rewards/status',
+    '/api/christmas/wishes', '/api/discover/matches',
+  ]) assert.ok(xmas.includes(endpoint), `endpoint ${endpoint}`);
+  assert.match(xmas, /api\(`\/api\/christmas\/wishes\/\$\{encodeURIComponent/, 'delete own wish endpoint');
+  assert.match(xmas, /crypto\?\.randomUUID/, 'idempotency key from crypto.randomUUID');
+  assert.match(xmas, /idempotencyKey: pending\.idempotencyKey/, 'send carries idempotency key');
+  assert.match(xmas, /INSUFFICIENT_COINS/, 'insufficient coins handled');
+  assert.match(xmas, /wallet\.html#buy-coins/, 'buy-coins link on insufficient coins');
+  assert.ok(!/localStorage\.setItem/.test(xmas), 'no local festival/gift state');
+  assert.match(xmas, /no pictures, comments or group chat/, 'community honestly described as wishes only');
+  assert.match(xmas, /festival is not running right now/, 'disabled state is honest');
+  assert.match(xmas, /festival has ended/, 'ended state is honest');
+  // Config gating: fetched once, cached in sessionStorage, hidden on error/disabled.
+  assert.match(xmas, /sessionStorage\.getItem\(CONFIG_CACHE_KEY\)/, 'config read from sessionStorage cache');
+  assert.match(xmas, /sessionStorage\.setItem\(CONFIG_CACHE_KEY/, 'config cached in sessionStorage');
+  assert.match(xmas, /config\.enabled !== true/, 'festival gated on config.enabled');
+  assert.match(xmas, /catch \{ host\.hidden = true; return; \}/, 'homepage promo hidden on config error');
+  assert.match(xmas, /festivalState\(config\) !== 'active'\) \{ host\.hidden = true/, 'homepage promo hidden unless active');
+  // Nav: drawer/footer/More carry Christmas; bottom nav stays the same 5 tabs.
+  const ui = read('assets/js/ui.js');
+  assert.ok(NAV.NAV_MORE.some((l) => l.page === 'christmas' && l.href === 'christmas.html'), 'desktop More nav Christmas link');
+  assert.ok(NAV.NAV_SECTIONS.some((s) => s.items.some(([label, href]) => label === 'Christmas Festival' && href === 'christmas.html')), 'drawer Christmas link');
+  assert.ok(NAV.NAV_FOOTER_GROUPS.some((g) => g.links.some((l) => l.href === 'christmas.html')), 'footer Christmas link');
+  assert.equal(NAV.PAGE_TITLES.christmas, 'Christmas Love Festival');
+  assert.equal(NAV.NAV_BOTTOM.length, 5, 'bottom nav still 5 tabs');
+  assert.equal(NAV.NAV_BOTTOM.map((i) => i.label).join(','), 'Discover,Likes,Messages,Wallet,Profile', 'bottom nav unchanged');
+  // Service worker precaches the festival and is bumped.
+  const sw = read('sw.js');
+  assert.match(sw, /kindmeet-v22/, 'SW bumped to v22');
+  assert.match(sw, /assets\/css\/christmas\.css/, 'christmas.css precached');
+  assert.match(sw, /assets\/js\/christmas\.js/, 'christmas.js precached');
+  assert.match(sw, /'christmas\.html'/, 'christmas.html precached');
+});
+
+test('christmas lights and snowfall CSS are festive, subtle and motion-safe', () => {
+  const css = read('assets/css/christmas.css');
+  for (const token of ['--xmas-green:', '--xmas-red:', '--xmas-gold:', '--xmas-champagne:', '--xmas-warm-white:']) {
+    assert.ok(css.includes(token), `palette token ${token}`);
+  }
+  assert.match(css, /\.xmas-lights \{/, 'string-lights strip');
+  for (const bulb of ['.xmas-bulb-1', '.xmas-bulb-2', '.xmas-bulb-3', '.xmas-bulb-4']) {
+    assert.ok(css.includes(bulb), `bulb colour ${bulb} (red/green/gold/warm white)`);
+  }
+  assert.match(css, /@keyframes xmas-twinkle/, 'subtle twinkle animation');
+  assert.match(css, /\.xmas-snow \{[^}]*pointer-events: none;/s, 'snowfall never blocks taps');
+  assert.match(css, /@keyframes xmas-snowfall/, 'snowfall animation');
+  assert.match(css, /@media \(prefers-reduced-motion: reduce\) \{[^}]*\.xmas-bulb \{ animation: none; \}[^}]*\.xmas-snow \{ display: none; \}/s,
+    'reduced motion disables twinkle and snowfall');
+  assert.ok(!/\.km-bottom-nav/.test(css), 'christmas.css does not touch the fixed bottom nav');
+  const xmas = read('assets/js/christmas.js');
+  assert.match(xmas, /xmas-lights/, 'lights markup generated');
+  assert.match(xmas, /mountSnow\(\)/, 'snow mounted by christmas.js');
+  assert.equal((xmas.match(/mountSnow\(\);/g) || []).length, 2, 'snow only on home promo and festival page');
 });

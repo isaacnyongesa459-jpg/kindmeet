@@ -12,6 +12,9 @@ import {
   parseLimit, parseOffset, serializePayment, serializeTransaction, serializeWithdrawal,
   canTransitionWithdrawal,
 } from './helpers.js';
+import {
+  festivalConfigSchema, getFestivalConfig, updateFestivalConfig,
+} from '../services/christmas.js';
 
 export const adminRouter = express.Router();
 adminRouter.use(requireAuth);
@@ -275,6 +278,48 @@ adminRouter.post(
       const result = await applyRefund(prisma, payment.id, { refundId: refund.id, amountUsd });
       const updated = await prisma.payment.findUnique({ where: { id: payment.id } });
       return res.json({ payment: serializePayment(updated), refundId: refund.id, ...result });
+    } catch (error) { return next(error); }
+  },
+);
+
+// Christmas Festival config (singleton). The router-level guard above
+// already restricts every /api/admin route to ACTIVE ADMIN users,
+// checked against the database role.
+adminRouter.get('/christmas/config', async (req, res, next) => {
+  try {
+    const [row, effective] = await Promise.all([
+      prisma.festivalConfig.findUnique({ where: { id: 1 } }),
+      getFestivalConfig(prisma),
+    ]);
+    return res.json({
+      config: {
+        id: 1,
+        enabled: row?.enabled ?? true,
+        startDate: row?.startDate ?? null,
+        endDate: row?.endDate ?? null,
+        dailyRewardCoins: row?.dailyRewardCoins ?? effective.dailyRewardCoins,
+        updatedAt: row?.updatedAt ?? null,
+      },
+      effective,
+    });
+  } catch (error) { return next(error); }
+});
+
+adminRouter.put(
+  '/christmas/config',
+  validate(festivalConfigSchema),
+  async (req, res, next) => {
+    try {
+      // Partial updates merge, but the merged window must stay ordered
+      // (the schema only sees the fields in this request).
+      const row = await prisma.festivalConfig.findUnique({ where: { id: 1 } });
+      const startDate = req.body.startDate !== undefined ? req.body.startDate : row?.startDate ?? null;
+      const endDate = req.body.endDate !== undefined ? req.body.endDate : row?.endDate ?? null;
+      if (startDate && endDate && !(new Date(startDate) < new Date(endDate))) {
+        return res.status(422).json({ error: 'VALIDATION_ERROR' });
+      }
+      const config = await updateFestivalConfig(prisma, req.body);
+      return res.json({ config });
     } catch (error) { return next(error); }
   },
 );

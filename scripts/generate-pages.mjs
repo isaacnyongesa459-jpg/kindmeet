@@ -44,6 +44,7 @@ export const PAGES = [
   ['security.html', 'security', 'Security Centre', 'KindMeet account security: change your password, blocked members and account deletion.'],
   ['help.html', 'help', 'Help Centre', 'Searchable KindMeet help, safety guidance and contact options.'],
   ['games.html', 'games', 'Party & Games', 'KindMeet Party & Games — voice rooms and multiplayer games, coming soon.'],
+  ['christmas.html', 'christmas', 'Christmas Love Festival', 'KindMeet Christmas Love Festival 2026 — send Christmas gifts, claim daily rewards and share wishes with real members.'],
 ];
 
 function page([file, key, title, description], { prefix = '', admin = false } = {}) {
@@ -84,6 +85,7 @@ function page([file, key, title, description], { prefix = '', admin = false } = 
   <link rel="stylesheet" href="${p('assets/css/refined.css')}">
   <link rel="stylesheet" href="${p('assets/css/party.css')}">
   <link rel="stylesheet" href="${p('assets/css/aurora.css')}">
+  <link rel="stylesheet" href="${p('assets/css/christmas.css')}">
 </head>
 <body data-page="${key}">
   <div id="app"><main class="page" role="status" style="max-width:720px;margin:12vh auto;padding:24px;font:16px/1.6 system-ui,sans-serif;color:#18181b"><h1 style="font-size:1.5rem">Loading KindMeet…</h1><p>If this message stays on screen, the app scripts did not start. Try refreshing, or <a href="${p('index.html')}" style="color:#9f1239">open the home page</a>.</p><noscript><p>JavaScript is disabled. Enable JavaScript in your browser to use KindMeet.</p></noscript></main></div>
@@ -96,6 +98,7 @@ function page([file, key, title, description], { prefix = '', admin = false } = 
   <script src="${p('assets/js/redesign.js')}" defer></script>
   <script src="${p('assets/js/premium.js')}" defer></script>
   <script src="${p('assets/js/party.js')}" defer></script>
+  <script src="${p('assets/js/christmas.js')}" defer></script>
 </body>
 </html>
 `;

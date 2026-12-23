@@ -308,6 +308,7 @@ function profileCard(profile, { compact = false } = {}) {
 function home() {
   const interests = ['Music', 'Travel', 'Cooking', 'Fitness', 'Books', 'Film', 'Art', 'Outdoors', 'Coffee', 'Dancing', 'Photography', 'Faith'];
   return layout(`<main class="page" id="main">
+  <div data-christmas-home hidden></div>
   <section class="hero">
     <div class="hero-copy">
       <div class="eyebrow">KindMeet · Dating with intention</div>
@@ -984,7 +985,8 @@ function myProfile() {
   const session = getSession();
   setTimeout(hydrateMyProfile, 0);
   return layout(`<main class="page" id="main">${pageHero('Your profile', escapeHtml(session.name || 'Your profile'), 'This is how your profile appears to other members.')}
-    <div class="card panel preview-profile" id="real-profile">${loadingPanel('Loading your profile…')}</div></main>`, 'dashboard');
+    <div class="card panel preview-profile" id="real-profile">${loadingPanel('Loading your profile…')}</div>
+    <section data-christmas-profile-gifts hidden aria-label="Christmas gifts received"></section></main>`, 'dashboard');
 }
 
 /* ------------------------------------------------------------------ */
@@ -1484,6 +1486,9 @@ const render = {
   // Party Rooms & Games are rendered by assets/js/party.js (loaded after this
   // file), which replaces this placeholder inside the shared shell.
   games: () => layout('<main class="page" id="main"><section data-party-placeholder role="status"><h1>Party &amp; Games</h1><p class="muted">Loading Party &amp; Games…</p></section></main>', 'games'),
+  // Christmas Love Festival is rendered by assets/js/christmas.js (loaded
+  // after this file), which replaces this placeholder inside the shell.
+  christmas: () => layout('<main class="page" id="main"><section data-christmas-placeholder role="status"><h1>KindMeet Christmas Love Festival 2026 ❤️</h1><p class="muted">Loading the Christmas festival…</p></section></main>', 'christmas'),
 };
 
 (async () => {
