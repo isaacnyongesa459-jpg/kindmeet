@@ -24,3 +24,33 @@
   body[data-page="admin"]{padding-bottom:0}
   body[data-page="admin"] .km-quick-exit{bottom:12px}
 }
+
+/* Love Tap game — Aurora plum/rose/gold with a festive green arena.
+   Single-player, on-device; points never touch the wallet. */
+.tap-game{background:var(--party-surface);border:1px solid var(--party-line);border-radius:16px;padding:clamp(16px,3vw,24px);margin-bottom:16px;display:grid;gap:14px}
+.tap-head h2{margin:4px 0 6px;font-size:clamp(1.3rem,3.4vw,1.8rem)}
+.tap-head p{margin:0 0 6px}
+.tap-honest{font-size:.9rem;color:var(--km-amber,#d9b45b)}
+.tap-hud{display:grid;grid-template-columns:repeat(5,1fr);gap:8px}
+.tap-stat{background:var(--party-surface2);border:1px solid var(--party-line);border-radius:12px;padding:8px 6px;text-align:center;display:grid;gap:2px}
+.tap-stat span{font-size:11px;font-weight:650;letter-spacing:.07em;text-transform:uppercase;color:var(--party-muted)}
+.tap-stat b{font-size:1.25rem;color:var(--party-ink)}
+.tap-timer{height:8px;border-radius:99px;background:var(--party-surface2);overflow:hidden}
+.tap-timer span{display:block;height:100%;width:100%;border-radius:99px;background:linear-gradient(90deg,#c9a227,#c1272d);transition:width .12s linear}
+.tap-arena{position:relative;height:min(56vh,420px);min-height:300px;border-radius:16px;overflow:hidden;touch-action:none;user-select:none;-webkit-user-select:none;-webkit-tap-highlight-color:transparent;background:radial-gradient(circle at 50% 0%,rgba(201,162,39,.28),transparent 55%),linear-gradient(165deg,#14532d 0%,#123d2b 48%,#241126 115%)}
+.tap-heart{position:absolute;left:50%;top:50%;translate:-50% -50%;width:150px;height:150px;border:0;border-radius:50%;background:transparent;color:#c1272d;cursor:pointer;display:grid;place-items:center;filter:drop-shadow(0 14px 26px rgba(0,0,0,.45));transition:left .28s ease,top .28s ease}
+.tap-heart svg{width:128px;height:128px}
+.tap-heart:disabled{cursor:default;opacity:.75}
+.tap-heart:focus-visible{outline:3px solid #c9a227;outline-offset:4px}
+.tap-heart.tap-pop{animation:tap-pop .22s ease}
+@keyframes tap-pop{40%{scale:1.16}}
+.tap-float{position:absolute;translate:-50% -100%;display:inline-flex;align-items:center;gap:3px;font-weight:800;color:#f7ecd2;text-shadow:0 2px 8px rgba(0,0,0,.55);pointer-events:none;animation:tap-float .9s ease-out forwards}
+.tap-float svg{color:#ff8fa3}
+@keyframes tap-float{to{transform:translateY(-64px);opacity:0}}
+.tap-overlay{position:absolute;inset:0;display:grid;place-content:center;justify-items:center;gap:12px;text-align:center;padding:20px;background:rgba(11,42,30,.55);color:#fffdf8}
+.tap-overlay[hidden]{display:none}
+.tap-overlay p{margin:0;font-size:1.1rem;font-weight:650}
+.tap-start{min-height:52px;padding-inline:28px;font-size:1.05rem}
+.tap-status{min-height:1.4em;margin:0;text-align:center;color:var(--party-muted)}
+@media(max-width:560px){.tap-hud{grid-template-columns:repeat(3,1fr)}.tap-stat-time{grid-column:span 2}.tap-heart{width:132px;height:132px}.tap-heart svg{width:112px;height:112px}}
+@media(prefers-reduced-motion:reduce){.tap-heart{transition:none}.tap-heart.tap-pop{animation:none}.tap-float{animation:none}.tap-timer span{transition:none}}

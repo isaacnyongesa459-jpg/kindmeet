@@ -199,7 +199,7 @@ test('premium redesign layer is shipped on every page and precached', () => {
   assert.match(admin, /\.\.\/assets\/css\/redesign\.css/, 'admin redesign.css');
   assert.match(admin, /\.\.\/assets\/js\/redesign\.js/, 'admin redesign.js');
   const sw = read('sw.js');
-  assert.match(sw, /kindmeet-v23/, 'service worker cache bumped for Christmas festival');
+  assert.match(sw, /kindmeet-v24/, 'service worker cache bumped for Love Tap game');
   assert.match(sw, /assets\/css\/aurora\.css/, 'aurora.css precached');
   assert.match(read('assets/js/app.js'), /delegatedForms/, 'auth form handler delegated so re-renders cannot orphan Sign Up');
   assert.match(read('assets/js/app.js'), /Please complete:/, 'validation errors shown in status area');
@@ -282,7 +282,7 @@ test('account layer ships wallet/earnings/referrals/notifications/security/help 
   assert.ok(manifest.shortcuts.some((s) => s.url.includes('notifications.html')), 'notifications shortcut');
 });
 
-test('party and games page is an honest coming-soon page with no invented people or games', () => {
+test('party and games page: real Love Tap game, honest Party Rooms coming-soon, no invented people', () => {
   for (const [file] of PAGES) {
     const html = read(file);
     assert.match(html, /assets\/css\/party\.css/, `${file} party.css`);
@@ -304,11 +304,24 @@ test('party and games page is an honest coming-soon page with no invented people
   const manifest = JSON.parse(read('manifest.webmanifest'));
   assert.ok(manifest.shortcuts.some((s) => s.url.includes('games.html')), 'games shortcut');
   const party = read('assets/js/party.js');
-  assert.match(party, /Coming soon/, 'coming-soon state');
+  assert.match(party, /Party Rooms — coming soon/, 'party rooms coming-soon state kept below the game');
   assert.match(party, /no coins are needed or charged/i, 'no charge claim');
   assert.ok(!/fetch\(|api\(/.test(party), 'no invented rooms are fetched or faked');
-  assert.ok(!/ludo|chess|trivia|opponent|leaderboard/i.test(party), 'no playable invented games or opponents');
-  assert.ok(!/localStorage/.test(party), 'no local party state');
+  assert.ok(!/ludo|chess|trivia|opponent|leaderboard/i.test(party), 'no invented opponents or fake multiplayer');
+  // Love Tap: real on-device single-player game, honest points.
+  assert.match(party, /Love Tap/, 'Love Tap game present');
+  assert.match(party, /ROUND_SECONDS = 30/, '30-second rounds');
+  assert.match(party, /data-tap-heart/, 'tappable heart');
+  assert.match(party, /data-tap-start/, 'start/restart control');
+  assert.match(party, /multiplier/, 'combo multiplier');
+  assert.match(party, /tap-float/, 'floating points animation');
+  assert.match(party, /kindmeet_love_tap_best/, 'best score kept on device');
+  assert.match(party, /Points are game points only\. They do not become wallet coins, cash or earnings/, 'honest points copy, no coin crediting');
+  const partyCss = read('assets/css/party.css');
+  assert.match(partyCss, /\.tap-arena\{[^}]*touch-action:none/, 'mobile touch-friendly arena');
+  assert.match(partyCss, /prefers-reduced-motion:reduce\)\{\.tap-heart/, 'reduced-motion respected');
+  assert.match(read('assets/js/app.js'), /href="games\.html">\$\{icon\('heart', 20\)\}<b>Love Tap<\/b>/, 'dashboard links to Love Tap');
+  assert.match(read('assets/js/christmas.js'), /'Christmas Games', 'games\.html'/, 'Christmas quick action opens games');
   assert.match(read('assets/js/app.js'), /games: \(\) => layout/, 'render map covers games');
 });
 
@@ -598,7 +611,7 @@ test('christmas festival page, headline, quick actions and API contract', () => 
   assert.equal(NAV.NAV_BOTTOM.map((i) => i.label).join(','), 'Discover,Likes,Messages,Wallet,Profile', 'bottom nav unchanged');
   // Service worker precaches the festival and is bumped.
   const sw = read('sw.js');
-  assert.match(sw, /kindmeet-v23/, 'SW bumped to v22');
+  assert.match(sw, /kindmeet-v24/, 'SW bumped to v24');
   assert.match(sw, /assets\/css\/christmas\.css/, 'christmas.css precached');
   assert.match(sw, /assets\/js\/christmas\.js/, 'christmas.js precached');
   assert.match(sw, /'christmas\.html'/, 'christmas.html precached');

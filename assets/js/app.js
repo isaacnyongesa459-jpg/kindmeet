@@ -912,6 +912,7 @@ function dashboard() {
       <a href="likes.html">${icon('heart', 20)}<b>Likes</b><small>See who liked you</small></a>
       <a href="messages.html">${icon('message', 20)}<b>Messages</b><small>Chat with your matches</small></a>
       <a href="wallet.html">${icon('wallet', 20)}<b>Wallet</b><small>Balance, coins and plans</small></a>
+      <a href="games.html">${icon('heart', 20)}<b>Love Tap</b><small>Play the tap game</small></a>
     </nav>
     <div id="dashboard-data">${loadingPanel('Loading your dashboard…')}</div>
     ${socialStripMarkup()}
