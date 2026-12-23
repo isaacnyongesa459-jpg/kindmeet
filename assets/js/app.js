@@ -1496,10 +1496,14 @@ const render = {
   clearLegacyLocalData();
   const hadSessionHint = Boolean(getSession());
   const restorePromise = restoreSession();
-  // Render after at most 4s even if the free API is still waking; the
-  // refresh keeps running and API calls share it via the 401 retry path.
-  await Promise.race([restorePromise, new Promise((resolve) => setTimeout(resolve, 4000))]);
+  // Render immediately: restoreSession() has already applied the local
+  // session hint synchronously, and the token refresh continues in the
+  // background (API calls share it via the 401 retry path). Waiting on
+  // a sleeping free-tier API before first paint left users staring at
+  // the loading screen; the shell must never block on the network.
+  const safe = (label, fn) => { try { fn(); } catch (error) { console.error(`KindMeet ${label} failed:`, error); } };
   const renderCurrentPage = () => {
+   try {
     document.getElementById('app').innerHTML = (render[page] || home)();
     const translator = window.KINDMEET_I18N;
     if (translator) document.querySelectorAll('[data-i18n]').forEach((node) => {
@@ -1534,6 +1538,14 @@ const render = {
       if (main) main.insertAdjacentHTML('afterbegin', `<aside class="navigation-preview" role="status"><span class="tag">NOT AVAILABLE YET</span><b>${escapeHtml(title)}</b><span>${escapeHtml(detail)}</span></aside>`);
     }
     if (location.hash) setTimeout(() => { try { document.getElementById(decodeURIComponent(location.hash.slice(1)))?.scrollIntoView({ block: 'start', behavior: 'smooth' }); } catch {} }, 0);
+   } catch (error) {
+    // One broken page renderer must not strand the user on the loader.
+    console.error('KindMeet page render failed:', error);
+    const homeHref = page === 'admin' ? '../index.html' : 'index.html';
+    document.getElementById('app').innerHTML = `<main class="page" role="alert"><section class="page-hero"><div class="eyebrow">KindMeet</div><h1>We couldn’t load this page.</h1><p class="muted">Something interrupted this page. Retry, or return to the home page.</p><div class="hero-actions"><button class="btn btn-primary" type="button" id="render-retry">Retry</button><a class="btn btn-outline" href="${homeHref}">Go to Home</a></div></section></main>`;
+   }
+    document.getElementById('render-retry')?.addEventListener('click', () => location.reload());
+    window.__kmRendered = true;
     window.dispatchEvent(new CustomEvent('kindmeet:rendered'));
   };
   window.KINDMEET_RENDER_PAGE = renderCurrentPage;
@@ -1564,14 +1576,14 @@ const render = {
     }
   });
   document.body.classList.add('page-ready');
-  initShell(page === 'admin');
-  refreshHeader();
-  setupForm('auth-form', submitAuth);
+  safe('shell init', () => initShell(page === 'admin'));
+  safe('header refresh', refreshHeader);
+  safe('auth form setup', () => setupForm('auth-form', submitAuth));
   if (page === 'login' || page === 'register') wakeServer();
-  setupBrowse();
-  setupDiscoveryKeys();
-  setupContact();
-  setupProfileForm();
+  safe('browse setup', setupBrowse);
+  safe('discovery keys setup', setupDiscoveryKeys);
+  safe('contact setup', setupContact);
+  safe('profile form setup', setupProfileForm);
   document.addEventListener('submit', async (event) => {
     if (event.target.id !== 'real-chat-form') return;
     event.preventDefault();

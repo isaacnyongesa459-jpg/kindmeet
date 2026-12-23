@@ -967,7 +967,7 @@
       host.className = 'km-premium';
       host.dataset.kmAccountPage = page;
       placeholder.replaceWith(host);
-      try { await RENDERERS[page](host); } finally { rendering = false; }
+      try { await RENDERERS[page](host); } catch (error) { console.error('KindMeet account page failed:', error); host.innerHTML = '<div class="notice error" role="alert">This page could not load. <button type="button" data-km-retry>Retry</button></div>'; } finally { rendering = false; }
       return;
     }
     if (['membership', 'premium'].includes(page)) {
@@ -993,7 +993,7 @@
   });
 
   let queued = false;
-  const schedule = () => { if (!queued) { queued = true; requestAnimationFrame(() => { queued = false; renderAccountPage(); }); } };
+  const schedule = () => { if (!queued) { queued = true; requestAnimationFrame(() => { queued = false; renderAccountPage().catch((error) => console.error('KindMeet account module failed:', error)); }); } };
   schedule();
   const appRoot = document.getElementById('app');
   if (appRoot) new MutationObserver(schedule).observe(appRoot, { childList: true, subtree: true });

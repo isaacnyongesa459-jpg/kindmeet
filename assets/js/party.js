@@ -233,7 +233,7 @@
   }
 
   let queued = false;
-  const schedule = () => { if (!queued) { queued = true; requestAnimationFrame(() => { queued = false; renderGames(); }); } };
+  const schedule = () => { if (!queued) { queued = true; requestAnimationFrame(() => { queued = false; try { renderGames(); } catch (error) { console.error('KindMeet Games module failed:', error); } }); } };
   schedule();
   const appRoot = document.getElementById('app');
   if (appRoot) new MutationObserver(schedule).observe(appRoot, { childList: true, subtree: true });

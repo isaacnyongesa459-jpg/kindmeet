@@ -76,7 +76,7 @@
           const cached = sessionStorage.getItem(CONFIG_CACHE_KEY);
           if (cached) return JSON.parse(cached);
         } catch { /* storage unavailable: fetch fresh */ }
-        const config = await api('/api/christmas/config');
+        const config = await api('/api/christmas/config', { timeoutMs: 8000 });
         try { sessionStorage.setItem(CONFIG_CACHE_KEY, JSON.stringify(config)); } catch { /* ignore */ }
         return config;
       })().catch((error) => { configPromise = null; throw error; });
@@ -823,13 +823,13 @@
         host.className = 'xmas-wrap';
         host.dataset.xmasFestival = '1';
         placeholder.replaceWith(host);
-        renderFestival(host).finally(() => { festivalRendering = false; });
+        renderFestival(host).catch((error) => { console.error('KindMeet Christmas page failed:', error); host.innerHTML = '<div class="notice error" role="alert">The Christmas festival could not load. <a href="christmas.html">Retry</a></div>'; }).finally(() => { festivalRendering = false; });
       }
     }
   }
 
   let queued = false;
-  const schedule = () => { if (!queued) { queued = true; requestAnimationFrame(() => { queued = false; mount(); }); } };
+  const schedule = () => { if (!queued) { queued = true; requestAnimationFrame(() => { queued = false; try { mount(); } catch (error) { console.error('KindMeet Christmas module failed:', error); } }); } };
   schedule();
   const appRoot = document.getElementById('app');
   // childList only (not subtree): app.js replaces #app content per render,

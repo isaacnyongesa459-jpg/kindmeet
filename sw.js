@@ -1,19 +1,23 @@
 /*
  * KindMeet service worker.
  * - Pre-caches the app shell and key public pages on install.
- * - Navigations: network first, falling back to the cached page or offline.html.
- * - Static assets (CSS, JS, images, icons): stale-while-revalidate.
+ * - Navigations AND JS/CSS: network first (revalidated), cache only as
+ *   offline fallback. Serving JS stale-while-revalidate paired fresh
+ *   HTML with stale scripts after rapid deploys and left users stuck on
+ *   the loading screen; asset URLs are also versioned (?v=25, bump with
+ *   ASSET_VERSION in scripts/generate-pages.mjs).
+ * - Images/icons/locales: stale-while-revalidate, exact-URL match only.
  * Works from any base path (GitHub Pages project sites included) because all
  * URLs are resolved relative to the service worker's own location.
  */
-const VERSION = 'kindmeet-v24';
+const VERSION = 'kindmeet-v25';
 const url = (path) => new URL(path, self.location).toString();
 
 const CORE = [
   './', 'index.html', 'offline.html', 'manifest.webmanifest',
-  'assets/css/styles.css', 'assets/css/site.css', 'assets/css/upgrade.css', 'assets/css/redesign.css', 'assets/css/premium.css', 'assets/css/refined.css', 'assets/css/party.css', 'assets/css/aurora.css', 'assets/css/christmas.css',
-  'assets/js/i18n.js', 'assets/js/country-languages.json', 'locales/en.json', 'locales/sw.json',
-  'assets/js/config.js', 'assets/js/data.js', 'assets/js/ui.js', 'assets/js/app.js', 'assets/js/upgrade.js', 'assets/js/redesign.js', 'assets/js/premium.js', 'assets/js/party.js', 'assets/js/christmas.js',
+  'assets/css/styles.css?v=25', 'assets/css/site.css?v=25', 'assets/css/upgrade.css?v=25', 'assets/css/redesign.css?v=25', 'assets/css/premium.css?v=25', 'assets/css/refined.css?v=25', 'assets/css/party.css?v=25', 'assets/css/aurora.css?v=25', 'assets/css/christmas.css?v=25',
+  'assets/js/i18n.js?v=25', 'assets/js/country-languages.json', 'locales/en.json', 'locales/sw.json',
+  'assets/js/config.js?v=25', 'assets/js/data.js?v=25', 'assets/js/ui.js?v=25', 'assets/js/app.js?v=25', 'assets/js/upgrade.js?v=25', 'assets/js/redesign.js?v=25', 'assets/js/premium.js?v=25', 'assets/js/party.js?v=25', 'assets/js/christmas.js?v=25',
   'assets/icons/icon-192.png', 'assets/icons/icon-512.png', 'assets/icons/apple-touch-icon.png', 'assets/icons/favicon-64.png',
   'assets/images/hero.webp',
 ];
@@ -26,7 +30,7 @@ const PREFETCH = ['browse.html', 'discover.html', 'events.html', 'stores.html', 
 self.addEventListener('install', (event) => {
   event.waitUntil((async () => {
     const cache = await caches.open(VERSION);
-    await Promise.allSettled([...CORE, ...PREFETCH].map((path) => cache.add(url(path))));
+    await Promise.allSettled([...CORE, ...PREFETCH].map((path) => cache.add(new Request(url(path), { cache: 'reload' }))));
     await self.skipWaiting();
   })());
 });
@@ -66,9 +70,23 @@ async function networkFirst(request, fallbackPage = 'offline.html') {
   }
 }
 
+async function networkFirstAsset(request) {
+  const cache = await caches.open(VERSION);
+  try {
+    const response = await fetch(request, { cache: 'no-cache' });
+    if (response && response.ok) {
+      cache.put(request, response.clone());
+      return response;
+    }
+    return (await cache.match(request)) || response;
+  } catch {
+    return cache.match(request);
+  }
+}
+
 async function staleWhileRevalidate(request) {
   const cache = await caches.open(VERSION);
-  const cached = await cache.match(request, { ignoreSearch: true });
+  const cached = await cache.match(request);
   const network = fetch(request).then((response) => {
     if (response && response.ok) cache.put(request, response.clone());
     return response;
@@ -85,6 +103,10 @@ self.addEventListener('fetch', (event) => {
 
   if (request.mode === 'navigate') {
     event.respondWith(networkFirst(request));
+    return;
+  }
+  if (/\.(?:js|css)(?:\?|$)/.test(target.pathname + target.search)) {
+    event.respondWith(networkFirstAsset(request));
     return;
   }
   event.respondWith(staleWhileRevalidate(request));

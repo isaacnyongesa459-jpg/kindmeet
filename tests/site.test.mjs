@@ -33,13 +33,28 @@ test('every HTML page exists with correct metadata', () => {
   }
 });
 
-test('pages stay visible before JavaScript and show a fallback message', () => {
+test('pages show a branded loading screen with an inline boot watchdog', () => {
   for (const [file] of PAGES) {
     const html = read(file);
-    assert.match(html, /If this message stays on screen, the app scripts did not start\./, `${file} startup fallback`);
+    assert.match(html, /data-km-loading/, `${file} loading screen`);
+    assert.match(html, /km-boot-heart/, `${file} heart pulse`);
+    assert.match(html, /__kmBootTimer=setTimeout\(fail,8000\)/, `${file} 8s watchdog`);
+    assert.match(html, /km-boot-retry/, `${file} retry recovery`);
+    assert.match(html, /sha256-rMRISdNHBNNznEFGFMOFG8Z\+YjtGSQD9ktBORmmfXME=/, `${file} CSP allows watchdog`);
+    // Versioned assets: fresh HTML can never pair with stale cached JS/CSS.
+    assert.match(html, /assets\/js\/app\.js\?v=25/, `${file} versioned app.js`);
+    assert.match(html, /assets\/css\/aurora\.css\?v=25/, `${file} versioned aurora.css`);
   }
+  const admin = read('admin/index.html');
+  assert.match(admin, /\.\.\/assets\/js\/app\.js\?v=25/, 'admin versioned app.js');
+  assert.match(admin, /sha256-dkldVgwZvaCgGk185DeAXTQmkBmt\/AhWegeVXKHkZAY=/, 'admin CSP allows watchdog');
   assert.doesNotMatch(read('assets/css/site.css'), /body:not\(\.page-ready\)\s+#app\s*\{[^}]*opacity:\s*0/s);
   assert.match(read('assets/js/app.js'), /KindMeet failed to initialize:/, 'boot failures are caught and reported');
+  assert.doesNotMatch(read('assets/js/app.js'), /await Promise\.race\(\[restorePromise/, 'render never waits on session restore/API');
+  const sw = read('sw.js');
+  assert.match(sw, /networkFirstAsset/, 'JS/CSS network-first in SW');
+  assert.match(sw, /cache: 'reload'/, 'precache bypasses HTTP cache');
+  assert.match(sw, /assets\/js\/app\.js\?v=25/, 'versioned app.js precached');
 });
 
 test('navigation contains all 16 required public pages with real files', () => {
@@ -97,7 +112,7 @@ test('service worker precache lists existing files', () => {
   const prefetch = sw.match(/const PREFETCH = \[([\s\S]*?)\];/)[1];
   for (const [, path] of (core + ',' + prefetch).matchAll(/'([^']+)'/g)) {
     if (path === './') continue;
-    assert.ok(existsSync(join(root, path)), `sw cache missing ${path}`);
+    assert.ok(existsSync(join(root, path.split('?')[0])), `sw cache missing ${path}`);
   }
 });
 
@@ -199,7 +214,7 @@ test('premium redesign layer is shipped on every page and precached', () => {
   assert.match(admin, /\.\.\/assets\/css\/redesign\.css/, 'admin redesign.css');
   assert.match(admin, /\.\.\/assets\/js\/redesign\.js/, 'admin redesign.js');
   const sw = read('sw.js');
-  assert.match(sw, /kindmeet-v24/, 'service worker cache bumped for Love Tap game');
+  assert.match(sw, /kindmeet-v25/, 'service worker cache bumped for Love Tap game');
   assert.match(sw, /assets\/css\/aurora\.css/, 'aurora.css precached');
   assert.match(read('assets/js/app.js'), /delegatedForms/, 'auth form handler delegated so re-renders cannot orphan Sign Up');
   assert.match(read('assets/js/app.js'), /Please complete:/, 'validation errors shown in status area');
@@ -396,7 +411,7 @@ test('audit fixes: CSP, referrer, admin base paths and honest safety copy', () =
   assert.match(app, /\(admin\\\/\)\?\[a-z0-9-\]\+\\\.html/, 'safeNext allows returning to admin, still no open redirect');
   assert.match(app, /data-deck-id="\$\{escapeHtml\(p\.id\)\}"/, 'deck id escaped');
   assert.match(app, /safePhotoPosition/, 'photo position allowlisted');
-  assert.match(app, /Promise\.race\(\[restorePromise/, 'boot not held hostage by a waking API');
+  assert.doesNotMatch(app, /await Promise\.race\(\[restorePromise/, 'boot not held hostage by a waking API');
   assert.match(app, /subscriptionResult\.status !== 'fulfilled' \? '—'/, 'dashboard does not claim Free plan on fetch failure');
   assert.match(app, /file\.size > 8 \* 1024 \* 1024/, 'photo upload size guard');
   assert.ok(!/Block or report anyone instantly/.test(app), 'no fake instant block/report claim');
@@ -611,7 +626,7 @@ test('christmas festival page, headline, quick actions and API contract', () => 
   assert.equal(NAV.NAV_BOTTOM.map((i) => i.label).join(','), 'Discover,Likes,Messages,Wallet,Profile', 'bottom nav unchanged');
   // Service worker precaches the festival and is bumped.
   const sw = read('sw.js');
-  assert.match(sw, /kindmeet-v24/, 'SW bumped to v24');
+  assert.match(sw, /kindmeet-v25/, 'SW bumped to v25');
   assert.match(sw, /assets\/css\/christmas\.css/, 'christmas.css precached');
   assert.match(sw, /assets\/js\/christmas\.js/, 'christmas.js precached');
   assert.match(sw, /'christmas\.html'/, 'christmas.html precached');
