@@ -30,9 +30,12 @@ async function duplicateResult(db, userId, idempotencyKey, build) {
   return build(existing, walletBalances(wallet));
 }
 
-export async function buyCoinsWithUsd(db, { userId, packageId, idempotencyKey }) {
+export async function buyCoinsWithUsd(db, { userId, packageId, idempotencyKey, limits = DEFAULT_WALLET_LIMITS }) {
   const pkg = findCoinPackage(packageId);
   if (!pkg) throw codedError('UNKNOWN_PACKAGE_OR_PLAN');
+  if (pkg.priceUsdCents < (limits.buyCoinsMinUsdCents ?? DEFAULT_WALLET_LIMITS.buyCoinsMinUsdCents)) {
+    throw codedError('BUY_COINS_BELOW_MINIMUM', { buyCoinsMinUsdCents: limits.buyCoinsMinUsdCents });
+  }
   const key = `buy-coins:${userId}:${idempotencyKey}`;
   const reference = referenceFor('BC', userId, idempotencyKey);
   const build = (entry, balances) => ({

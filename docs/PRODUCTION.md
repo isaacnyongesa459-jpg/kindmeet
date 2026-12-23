@@ -68,7 +68,11 @@ frontend is a separate static site and is not covered here.
   retry fulfils it idempotently.
 - Deposit amounts are user-chosen but validated server-side against
   `DEPOSIT_MIN_USD_CENTS` / `DEPOSIT_MAX_USD_CENTS` (defaults 100 /
-  50000). Coin/premium prices still come only from the catalogue.
+  50000). Coin/premium prices still come only from the catalogue; smallest coin
+  package is 25 coins for $0.50 (`BUY_COINS_MIN_USD_CENTS`, default 50).
+  Coin withdrawal requests below $5.00 are rejected
+  (`WITHDRAWAL_MIN_USD_CENTS`, default 500; valued at 2 cents/coin =
+  250 coins minimum).
 - Buy-coins, buy-premium, and transfers each run in one DB transaction
   with a conditional debit (`WHERE balanceUsdCents >= amount`), so
   concurrent spends cannot overdraw or double-spend. Insufficient funds
@@ -116,6 +120,8 @@ feature flag in `/api/config/public` is `false`:
 | `DEPOSIT_MIN_USD_CENTS` / `DEPOSIT_MAX_USD_CENTS` (defaults 100 / 50000) | Deposit amount limits | defaults |
 | `TRANSFER_MIN_USD_CENTS` / `TRANSFER_MAX_USD_CENTS` (defaults 100 / 50000) | Per-transfer limits | defaults |
 | `TRANSFER_DAILY_MAX_USD_CENTS` (default 100000) | Daily outgoing transfer cap (UTC) | default |
+| `WITHDRAWAL_MIN_USD_CENTS` (default 500) | Minimum coin withdrawal ($5 = 250 coins) | default |
+| `BUY_COINS_MIN_USD_CENTS` (default 50) | Minimum coin purchase ($0.50) | default |
 
 `render.yaml` declares all of these (`sync: false`, except `PAYPAL_MODE` and
 `REFERRAL_REWARD_COINS`); fill values in Render → Environment, never in git.

@@ -3,6 +3,7 @@
 // (Deposits are the exception: the user chooses the amount, but it is
 // validated server-side against the wallet limits below.)
 export const COIN_PACKAGES = [
+  { id: 'coins-25', coins: 25, priceUsd: 0.5, priceUsdCents: 50 },
   { id: 'coins-100', coins: 100, priceUsd: 1.99, priceUsdCents: 199 },
   { id: 'coins-550', coins: 550, priceUsd: 9.99, priceUsdCents: 999 },
   { id: 'coins-1200', coins: 1200, priceUsd: 19.99, priceUsdCents: 1999 },
@@ -29,7 +30,17 @@ export const DEFAULT_WALLET_LIMITS = {
   transferMinUsdCents: 100,
   transferMaxUsdCents: 50000,
   transferDailyMaxUsdCents: 100000,
+  withdrawalMinUsdCents: 500,
+  buyCoinsMinUsdCents: 50,
 };
+
+// Coin withdrawals are requested in coins; the $5 minimum is valued at
+// the smallest package rate ($0.50 for 25 coins = 2 cents per coin), so
+// the default minimum is 250 coins. Payouts remain not activated.
+export const COIN_WITHDRAWAL_VALUE_USD_CENTS = 2;
+export const withdrawalMinCoins = (limits = DEFAULT_WALLET_LIMITS) =>
+  Math.ceil((limits.withdrawalMinUsdCents ?? DEFAULT_WALLET_LIMITS.withdrawalMinUsdCents)
+    / COIN_WITHDRAWAL_VALUE_USD_CENTS);
 
 export function walletLimitsFromEnv(env = {}) {
   return {
@@ -39,14 +50,18 @@ export function walletLimitsFromEnv(env = {}) {
     transferMaxUsdCents: env.TRANSFER_MAX_USD_CENTS ?? DEFAULT_WALLET_LIMITS.transferMaxUsdCents,
     transferDailyMaxUsdCents:
       env.TRANSFER_DAILY_MAX_USD_CENTS ?? DEFAULT_WALLET_LIMITS.transferDailyMaxUsdCents,
+    withdrawalMinUsdCents:
+      env.WITHDRAWAL_MIN_USD_CENTS ?? DEFAULT_WALLET_LIMITS.withdrawalMinUsdCents,
+    buyCoinsMinUsdCents:
+      env.BUY_COINS_MIN_USD_CENTS ?? DEFAULT_WALLET_LIMITS.buyCoinsMinUsdCents,
   };
 }
 
 // Resolve a purchase request to catalogue terms, or null if unknown.
-export function resolvePurchase({ kind, packageId, planId }) {
+export function resolvePurchase({ kind, packageId, planId }, limits = DEFAULT_WALLET_LIMITS) {
   if (kind === 'coins') {
     const pkg = findCoinPackage(packageId);
-    if (!pkg) return null;
+    if (!pkg || pkg.priceUsdCents < (limits.buyCoinsMinUsdCents ?? DEFAULT_WALLET_LIMITS.buyCoinsMinUsdCents)) return null;
     return { kind: 'COINS', packageId: pkg.id, planId: null, coins: pkg.coins, amountUsd: pkg.priceUsd, amountUsdCents: pkg.priceUsdCents, description: `KindMeet ${pkg.coins} coins` };
   }
   if (kind === 'premium') {
@@ -95,6 +110,6 @@ export function publicConfig({
     },
     coinPackages: COIN_PACKAGES,
     plans: PLANS,
-    wallet: { ...walletLimits, currency: 'USD' },
+    wallet: { ...walletLimits, withdrawalMinCoins: withdrawalMinCoins(walletLimits), currency: 'USD' },
   };
 }

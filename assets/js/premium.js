@@ -73,6 +73,9 @@
       maxDepositUsdCents: cents(wallet.maxDepositUsdCents, wallet.depositMaxUsdCents, limits.maxDepositUsdCents, deposit.maxUsdCents, deposit.maxCents) ?? dollars(wallet.maxDepositUsd, deposit.maxUsd),
       minTransferUsdCents: cents(wallet.minTransferUsdCents, wallet.transferMinUsdCents, limits.minTransferUsdCents, transfer.minUsdCents, transfer.minCents) ?? dollars(wallet.minTransferUsd, transfer.minUsd),
       maxTransferUsdCents: cents(wallet.maxTransferUsdCents, wallet.transferMaxUsdCents, limits.maxTransferUsdCents, transfer.maxUsdCents, transfer.maxCents) ?? dollars(wallet.maxTransferUsd, transfer.maxUsd),
+      withdrawalMinUsdCents: cents(wallet.withdrawalMinUsdCents, limits.withdrawalMinUsdCents) ?? 500,
+      withdrawalMinCoins: cents(wallet.withdrawalMinCoins, limits.withdrawalMinCoins) ?? 250,
+      buyCoinsMinUsdCents: cents(wallet.buyCoinsMinUsdCents, limits.buyCoinsMinUsdCents) ?? 50,
     };
   }
   const limitsText = (minCents, maxCents) => {
@@ -106,6 +109,8 @@
     AMOUNT_TOO_SMALL: 'That amount is below the minimum allowed.',
     AMOUNT_TOO_LARGE: 'That amount is above the maximum allowed.',
     LIMIT_EXCEEDED: 'That amount is above the limit allowed right now. Nothing was charged.',
+    WITHDRAWAL_BELOW_MINIMUM: 'The minimum withdrawal is $5.00 (250 coins). Your balance has not changed.',
+    BUY_COINS_BELOW_MINIMUM: 'The minimum coin purchase is $0.50. Nothing was charged.',
     PACKAGE_NOT_FOUND: 'That coin package is no longer available. Refresh the page to see current packages.',
     PLAN_NOT_FOUND: 'That plan is no longer available. Refresh the page to see current plans.',
     WALLET_NOT_FOUND: 'Your wallet could not be found. Please try again later.',
@@ -401,9 +406,11 @@
       ${rows.map((w) => `<tr><td>${esc(when(w.createdAt))}</td><td>${esc(w.method || '')}</td><td>${esc(w.status || 'pending')}</td><td>${esc(coins(w.amountCoins ?? w.amount))}</td></tr>`).join('')}
       </tbody></table></div>`;
   }
-  const withdrawalForm = (balance) => `<form id="km-withdrawal-form">
+  const withdrawalForm = (balance, limits = walletLimits({})) => `<form id="km-withdrawal-form" data-min-coins="${esc(limits.withdrawalMinCoins)}" data-min-usd-cents="${esc(limits.withdrawalMinUsdCents)}">
+      <p class="muted">Withdraw from ${esc(usdCents(limits.withdrawalMinUsdCents))} — minimum ${esc(limits.withdrawalMinCoins)} coins.</p>
       <div class="km-field"><label for="km-withdraw-amount">Amount (coins)</label>
-        <input class="input" id="km-withdraw-amount" name="amountCoins" type="number" min="1" step="1" ${balance != null ? `max="${esc(balance)}"` : ''} required></div>
+        <input class="input" id="km-withdraw-amount" name="amountCoins" type="number" min="${esc(limits.withdrawalMinCoins)}" step="1" ${balance != null ? `max="${esc(balance)}"` : ''} required>
+        <small class="muted">Minimum withdrawal ${esc(usdCents(limits.withdrawalMinUsdCents))} (${esc(limits.withdrawalMinCoins)} coins).</small></div>
       <div class="km-field"><label for="km-withdraw-method">Payout method</label>
         <select class="select" id="km-withdraw-method" name="method"><option value="paypal">PayPal</option><option value="bank">Bank transfer</option><option value="mobile_money">Mobile money</option></select></div>
       <div class="km-field"><label for="km-withdraw-destination">Payout destination</label>
@@ -418,6 +425,12 @@
       const status = form.querySelector('[data-status]');
       const raw = Object.fromEntries(new FormData(form).entries());
       const data = { coins: Number(raw.amountCoins), method: raw.method, details: { destination: raw.destination } };
+      const minCoins = Number(form.dataset.minCoins || 250);
+      if (!Number.isInteger(data.coins) || data.coins < minCoins) {
+        status.textContent = `The minimum withdrawal is ${usdCents(Number(form.dataset.minUsdCents || 500))} (${minCoins} coins). Your balance has not changed.`;
+        status.className = 'notice error';
+        return;
+      }
       const button = form.querySelector('button[type=submit]');
       button.disabled = true;
       try {
@@ -425,7 +438,7 @@
         toast('Withdrawal request submitted.', 'success');
         await rerender();
       } catch (error) {
-        status.textContent = error.status === 503 ? 'Withdrawals are not available yet. Your balance has not changed.' : messageFor(error);
+        status.textContent = error.status === 503 ? 'Withdrawals are not available yet. Your balance has not changed.' : walletError(error);
         status.className = 'notice error';
         button.disabled = false;
       }
@@ -561,7 +574,7 @@
         ${walletBalanceCards(wallet)}
         <section class="km-card km-anchor" id="deposit" data-checkout-scope>
           <h2>Deposit USD with PayPal</h2>
-          <p class="muted">Top up your wallet balance. ${esc(limitsText(limits.minDepositUsdCents, limits.maxDepositUsdCents))}
+          <p class="muted">Top up your wallet balance. Deposit from ${esc(usdCents(limits.minDepositUsdCents ?? 100))}. ${esc(limitsText(limits.minDepositUsdCents, limits.maxDepositUsdCents))}
             The deposit is credited only after KindMeet confirms the PayPal capture; pending deposits are not spendable.</p>
           <div class="km-field"><label for="km-deposit-amount">Deposit amount (USD)</label>
             <input class="input km-amount-input" id="km-deposit-amount" name="amountUsd" type="number" inputmode="decimal"
@@ -595,7 +608,7 @@
           <div data-send-status class="notice" role="status" hidden></div>
         </section>
         <section class="km-card km-anchor" id="buy-coins"><h2>Buy coins</h2>
-          <p class="muted">Pay from your wallet balance (${esc(usdCents(balanceUsdCents))} available), or pay directly with PayPal.</p>
+          <p class="muted">Coins from ${esc(usdCents(limits.buyCoinsMinUsdCents))}. Pay from your wallet balance (${esc(usdCents(balanceUsdCents))} available), or pay directly with PayPal.</p>
           ${packages.length ? `<div class="km-grid">${packages.map((pkg) => {
             const priceCents = priceCentsOf(pkg);
             const coinAmount = pkg.coins ?? pkg.amountCoins ?? pkg.coinAmount;
@@ -640,11 +653,13 @@
     if (!isSignedIn()) { host.innerHTML = head + signInPanel('earnings'); return; }
     host.innerHTML = head + loading;
     try {
-      const [wallet, referrals, withdrawals] = await Promise.all([
+      const [wallet, referrals, withdrawals, config] = await Promise.all([
         api('/api/wallet'),
         api('/api/referrals/me').catch((error) => ({ error })),
         api('/api/wallet/withdrawals').catch((error) => ({ error })),
+        publicConfig().catch(() => ({})),
       ]);
+      const limits = walletLimits(config);
       const earningTxs = listOf(wallet, 'transactions').filter((tx) => /earn|referral|reward|bonus/i.test(`${tx.type || ''} ${tx.description || ''}`));
       const referralUsd = referrals.error ? null : (referrals.earningsUsdCents ?? referrals.earningsUSDcents ?? null);
       host.innerHTML = `${head}
@@ -655,8 +670,8 @@
           <p class="km-stat-sub"><a href="referrals.html">Invite friends and earn</a> ·
           <a href="wallet.html#deposit">Deposit USD</a> · <a href="wallet.html#send-money">Send money</a></p></section>
         <section class="km-card"><h2>Request a coin withdrawal</h2>
-          <p class="muted">Withdrawals pay out your coin balance. Your USD wallet balance is spent or sent from the <a href="wallet.html">wallet page</a>.</p>
-          ${withdrawalForm(wallet.balanceCoins)}</section>
+          <p class="muted">Withdraw from ${esc(usdCents(limits.withdrawalMinUsdCents))} (${esc(limits.withdrawalMinCoins)} coins). Withdrawals pay out your coin balance. Your USD wallet balance is spent or sent from the <a href="wallet.html">wallet page</a>.</p>
+          ${withdrawalForm(wallet.balanceCoins, limits)}</section>
         <section class="km-card"><h2>Withdrawal history</h2>${withdrawals.error ? errorBox(withdrawals.error, 'earnings') : withdrawalRows(listOf(withdrawals, 'withdrawals'))}</section>
         <section class="km-card"><h2>Earning transactions</h2>${transactionRows(earningTxs)}
           <p class="muted small">Full history — deposits, transfers and purchases — is on the <a href="wallet.html#history">wallet page</a>.</p></section>`;

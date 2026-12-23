@@ -62,6 +62,14 @@ const schema = z.object({
     (value) => (typeof value === 'string' && value.trim() === '' ? undefined : value),
     z.coerce.number().int().min(1).max(100_000_000).default(100000),
   ),
+  WITHDRAWAL_MIN_USD_CENTS: z.preprocess(
+    (value) => (typeof value === 'string' && value.trim() === '' ? undefined : value),
+    z.coerce.number().int().min(1).max(10_000_000).default(500),
+  ),
+  BUY_COINS_MIN_USD_CENTS: z.preprocess(
+    (value) => (typeof value === 'string' && value.trim() === '' ? undefined : value),
+    z.coerce.number().int().min(1).max(10_000_000).default(50),
+  ),
 });
 
 const result = schema.safeParse({
@@ -85,6 +93,8 @@ const result = schema.safeParse({
   TRANSFER_MIN_USD_CENTS: process.env.TRANSFER_MIN_USD_CENTS,
   TRANSFER_MAX_USD_CENTS: process.env.TRANSFER_MAX_USD_CENTS,
   TRANSFER_DAILY_MAX_USD_CENTS: process.env.TRANSFER_DAILY_MAX_USD_CENTS,
+  WITHDRAWAL_MIN_USD_CENTS: process.env.WITHDRAWAL_MIN_USD_CENTS,
+  BUY_COINS_MIN_USD_CENTS: process.env.BUY_COINS_MIN_USD_CENTS,
 });
 
 if (!result.success) {

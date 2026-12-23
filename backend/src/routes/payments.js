@@ -41,7 +41,7 @@ paymentsRouter.post('/paypal/orders', requireAuth, validate(orderSchema), async 
     const limits = walletLimitsFromEnv(env);
     const purchase = req.body.kind === 'deposit'
       ? resolveDeposit(req.body.amountUsdCents, limits)
-      : resolvePurchase(req.body);
+      : resolvePurchase(req.body, limits);
     if (!purchase) {
       return req.body.kind === 'deposit'
         ? res.status(422).json({

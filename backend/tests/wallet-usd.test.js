@@ -2,7 +2,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { readFile } from 'node:fs/promises';
 import {
-  COIN_PACKAGES, PLANS, DEFAULT_WALLET_LIMITS, resolveDeposit, publicConfig,
+  COIN_PACKAGES, PLANS, DEFAULT_WALLET_LIMITS, resolveDeposit, resolvePurchase, publicConfig, withdrawalMinCoins, walletLimitsFromEnv,
 } from '../src/config/catalog.js';
 import {
   fulfillCapturedPayment, applyRefund, markPaymentFailed, adjustPendingUsd,
@@ -124,7 +124,7 @@ const seedUsd = (db, userId, cents) => { db.walletFor(userId).balanceUsdCents = 
 
 test('public config exposes wallet limits; deposit resolution enforces them', () => {
   const config = publicConfig({ paypalConfigured: false, photosConfigured: false });
-  assert.deepEqual(config.wallet, { ...DEFAULT_WALLET_LIMITS, currency: 'USD' });
+  assert.deepEqual(config.wallet, { ...DEFAULT_WALLET_LIMITS, withdrawalMinCoins: 250, currency: 'USD' });
   assert.equal(resolveDeposit(99), null);
   assert.equal(resolveDeposit(50001), null);
   assert.equal(resolveDeposit(10.5), null);
@@ -174,7 +174,7 @@ test('failed deposit releases pending exactly once', async () => {
 test('buy coins: atomic USD debit + coin credit, duplicate and insufficient safe', async () => {
   const db = fakeDb({ users: [{ id: 'u1' }] });
   seedUsd(db, 'u1', 1000);
-  const pkg = COIN_PACKAGES[1]; // 550 coins, 999 cents
+  const pkg = COIN_PACKAGES.find((p) => p.id === 'coins-550'); // 550 coins, 999 cents
   const result = await buyCoinsWithUsd(db, { userId: 'u1', packageId: pkg.id, idempotencyKey: 'key-0001' });
   assert.equal(result.balanceUsdCents, 1);
   assert.equal(result.balanceCoins, pkg.coins);
@@ -400,4 +400,29 @@ test('wallet routes are registered', async () => {
     'CHECKOUT.ORDER.VOIDED', 'markPaymentFailed']) {
     assert.ok(payments.includes(needle), `missing ${needle}`);
   }
+});
+
+test('money limits: deposit $1, withdrawal $5, coins from $0.50', async () => {
+  assert.equal(DEFAULT_WALLET_LIMITS.depositMinUsdCents, 100);
+  assert.equal(DEFAULT_WALLET_LIMITS.withdrawalMinUsdCents, 500);
+  assert.equal(DEFAULT_WALLET_LIMITS.buyCoinsMinUsdCents, 50);
+  assert.equal(withdrawalMinCoins(), 250);
+  assert.equal(resolveDeposit(99), null);
+  assert.ok(resolveDeposit(100));
+  const smallest = COIN_PACKAGES[0];
+  assert.equal(smallest.id, 'coins-25');
+  assert.equal(smallest.priceUsdCents, 50);
+  assert.equal(resolvePurchase({ kind: 'coins', packageId: 'coins-25' }).amountUsdCents, 50);
+  assert.equal(resolvePurchase({ kind: 'coins', packageId: 'coins-25' },
+    { ...DEFAULT_WALLET_LIMITS, buyCoinsMinUsdCents: 51 }), null);
+  const cfg = publicConfig({ paypalConfigured: false, walletLimits: walletLimitsFromEnv({}) });
+  assert.equal(cfg.wallet.depositMinUsdCents, 100);
+  assert.equal(cfg.wallet.withdrawalMinUsdCents, 500);
+  assert.equal(cfg.wallet.withdrawalMinCoins, 250);
+  assert.equal(cfg.wallet.buyCoinsMinUsdCents, 50);
+  const walletRoute = await backendFile('src/routes/wallet.js');
+  assert.match(walletRoute, /WITHDRAWAL_BELOW_MINIMUM/);
+  assert.match(walletRoute, /withdrawalMinCoins\(limits\)/);
+  const envSrc = await backendFile('src/config/env.js');
+  assert.match(envSrc, /WITHDRAWAL_MIN_USD_CENTS[\s\S]*?default\(500\)/);
 });

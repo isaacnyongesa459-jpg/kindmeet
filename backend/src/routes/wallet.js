@@ -3,7 +3,7 @@ import rateLimit from 'express-rate-limit';
 import { z } from 'zod';
 import { prisma } from '../config/db.js';
 import { env } from '../config/env.js';
-import { walletLimitsFromEnv } from '../config/catalog.js';
+import { walletLimitsFromEnv, withdrawalMinCoins } from '../config/catalog.js';
 import { requireAuth } from '../middleware/auth.js';
 import { validate } from '../middleware/http.js';
 import { applyWalletTransaction, ensureWallet, walletBalances } from '../services/fulfillment.js';
@@ -30,6 +30,8 @@ const WALLET_ERROR_STATUS = {
   UNKNOWN_PACKAGE_OR_PLAN: 422,
   SELF_TRANSFER: 422,
   TRANSFER_AMOUNT_OUT_OF_RANGE: 422,
+  BUY_COINS_BELOW_MINIMUM: 422,
+  WITHDRAWAL_BELOW_MINIMUM: 422,
   DAILY_TRANSFER_LIMIT_EXCEEDED: 422,
   RECIPIENT_NOT_FOUND: 404,
   IDEMPOTENCY_KEY_CONFLICT: 409,
@@ -83,7 +85,7 @@ walletRouter.get('/recipient', recipientLimiter, async (req, res, next) => {
 
 walletRouter.post('/buy-coins', moneyLimiter, validate(buyCoinsSchema), async (req, res, next) => {
   try {
-    const result = await buyCoinsWithUsd(prisma, { userId: req.auth.sub, ...req.body });
+    const result = await buyCoinsWithUsd(prisma, { userId: req.auth.sub, ...req.body, limits: walletLimitsFromEnv(env) });
     return res.status(result.duplicate ? 200 : 201).json(result);
   } catch (error) { return walletError(res, error) || next(error); }
 });
@@ -120,6 +122,16 @@ walletRouter.get('/transactions', async (req, res, next) => {
 walletRouter.post('/withdrawals', validate(withdrawalSchema), async (req, res, next) => {
   try {
     const { coins, method, details } = req.body;
+    const limits = walletLimitsFromEnv(env);
+    const minCoins = withdrawalMinCoins(limits);
+    if (coins < minCoins) {
+      return res.status(422).json({
+        error: 'WITHDRAWAL_BELOW_MINIMUM',
+        message: `The minimum withdrawal is $${(limits.withdrawalMinUsdCents / 100).toFixed(2)} (${minCoins} coins).`,
+        withdrawalMinUsdCents: limits.withdrawalMinUsdCents,
+        withdrawalMinCoins: minCoins,
+      });
+    }
     // Optional client idempotency: a retried/double-submitted request with
     // the same Idempotency-Key returns the original hold, never a second.
     const rawKey = req.get('idempotency-key');
