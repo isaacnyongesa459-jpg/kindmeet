@@ -199,7 +199,7 @@ test('premium redesign layer is shipped on every page and precached', () => {
   assert.match(admin, /\.\.\/assets\/css\/redesign\.css/, 'admin redesign.css');
   assert.match(admin, /\.\.\/assets\/js\/redesign\.js/, 'admin redesign.js');
   const sw = read('sw.js');
-  assert.match(sw, /kindmeet-v17/, 'service worker cache bumped for aurora redesign');
+  assert.match(sw, /kindmeet-v18/, 'service worker cache bumped for aurora redesign');
   assert.match(sw, /assets\/css\/aurora\.css/, 'aurora.css precached');
   assert.match(read('assets/js/app.js'), /delegatedForms/, 'auth form handler delegated so re-renders cannot orphan Sign Up');
   assert.match(read('assets/js/app.js'), /Please complete:/, 'validation errors shown in status area');
@@ -462,4 +462,31 @@ test('unified USD wallet: deposit, send, buy from balance and unified history co
     assert.ok(css.includes(selector), `wallet style ${selector}`);
   }
   assert.equal(PAGES.length + 1, 32, '32 pages preserved');
+});
+
+test('official social media integration uses exact URLs safely', () => {
+  const ui = read('assets/js/ui.js');
+  const app = read('assets/js/app.js');
+  const aurora = read('assets/css/aurora.css');
+  const urls = [
+    'https://www.instagram.com/kindmeet.love?lqvp=MWZwcDVraXoxcXl1dQ==',
+    'https://www.facebook.com/share/1FTSiqbqwh/',
+    'https://t.me/kindmeetlove',
+    'https://whatsapp.com/channel/0029VbDz7PX05MUVtqxl6F3q',
+    'https://www.tiktok.com/@kindmeet.love?_r=1&_t=ZS-9CTb6UzFzUn',
+  ];
+  for (const url of urls) assert.ok(ui.includes(url), `exact social URL ${url}`);
+  assert.match(ui, /const SOCIAL_LINKS = \[/, 'social links centralized in ui.js');
+  assert.match(ui, /rel="noopener noreferrer"/, 'external links use noopener noreferrer');
+  assert.match(ui, /target="_blank"/, 'external links open in new tab');
+  assert.match(ui, /aria-label="KindMeet on \$\{l\.name\}/, 'footer icons labelled');
+  assert.match(ui, /Stay Connected with KindMeet/, 'stay connected heading');
+  assert.match(ui, /Join our growing community, follow our latest updates, discover exciting opportunities and never miss what's happening at KindMeet\./, 'exact subtitle');
+  assert.match(ui, /socialIconsMarkup\(\)/, 'footer social icons');
+  assert.equal((app.match(/socialSectionMarkup\(\)/g) || []).length, 2, 'social section on landing and about');
+  assert.match(app, /socialStripMarkup\(\)/, 'dashboard community strip');
+  assert.equal((app.match(/socialPanelMarkup\(\)/g) || []).length, 2, 'settings social panel guest and member');
+  for (const selector of ['.footer-social', '.social-grid', '.social-card', '.social-strip']) {
+    assert.ok(aurora.includes(selector), `social style ${selector}`);
+  }
 });

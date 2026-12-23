@@ -380,6 +380,8 @@ function home() {
     <div class="km-intentions">${interests.map((i) => `<a href="browse.html?interest=${encodeURIComponent(i)}">${escapeHtml(i)}</a>`).join('')}</div>
   </section>
 
+  ${socialSectionMarkup()}
+
   <section class="cta-band">
     <div><h2>Ready when you are.</h2><p>Create a free profile and start connecting with real members.</p></div>
     <div class="cta-actions"><a class="btn btn-light" href="register.html">Create free profile</a><a class="btn btn-ghost-light" href="login.html">Log in</a></div>
@@ -911,6 +913,7 @@ function dashboard() {
       <a href="wallet.html">${icon('wallet', 20)}<b>Wallet</b><small>Balance, coins and plans</small></a>
     </nav>
     <div id="dashboard-data">${loadingPanel('Loading your dashboard…')}</div>
+    ${socialStripMarkup()}
   </main>`, 'dashboard');
 }
 
@@ -937,10 +940,10 @@ function settingsPage() {
       <p class="muted">Your matches, likes and messages appear in your KindMeet notifications. Push, email and SMS alerts are not available yet.</p>
       <a class="btn btn-soft" href="notifications.html">Open notifications</a>
     </section>`;
-  if (!session) return layout(`<main class="page" id="main">${pageHero('Settings', 'Settings', 'Manage your preferences.')}${languagePanel}${preferencesPanel}<section class="card panel"><h2>Account settings</h2><p class="muted">Sign in or create an account to manage your profile and privacy settings.</p><a class="btn btn-primary" href="login.html">Log in</a> <a class="btn btn-outline" href="register.html">Create account</a></section></main>`, 'settings');
+  if (!session) return layout(`<main class="page" id="main">${pageHero('Settings', 'Settings', 'Manage your preferences.')}${languagePanel}${preferencesPanel}${socialPanelMarkup()}<section class="card panel"><h2>Account settings</h2><p class="muted">Sign in or create an account to manage your profile and privacy settings.</p><a class="btn btn-primary" href="login.html">Log in</a> <a class="btn btn-outline" href="register.html">Create account</a></section></main>`, 'settings');
   setTimeout(hydrateSettingsProfile, 0);
   return layout(`<main class="page" id="main">${pageHero('Settings', 'Edit your profile', 'Update your details and choose how others see you.')}
-    ${languagePanel}${preferencesPanel}
+    ${languagePanel}${preferencesPanel}${socialPanelMarkup()}
     <div class="settings-grid">
       <form class="card panel" id="profile-form">
         <h2>Profile</h2>
@@ -1071,6 +1074,7 @@ function about() {
     </div>
     <section class="section"><div class="section-head"><div><h2>What we value</h2></div></div>
       <div class="value-grid">${coreValues.map((v) => `<div class="card value"><div class="feature-icon">${icon(v.icon === 'heart-handshake' ? 'handshake' : v.icon === 'shield-check' ? 'shield' : v.icon, 22)}</div><h3>${v.title}</h3><p class="muted">${v.text}</p></div>`).join('')}</div></section>
+    ${socialSectionMarkup()}
     <section class="cta-band"><div><h2>Want to partner with us?</h2><p>Venues, event hosts and brands — let’s build something kind together.</p></div><div class="cta-actions"><a class="btn btn-light" href="contact.html">Contact us</a></div></section>
   </main>`, 'about');
 }
