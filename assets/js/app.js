@@ -127,6 +127,10 @@ const messageFor = (error) => ({
   CLOUDINARY_NOT_CONFIGURED: 'Photo uploads are not available yet.',
   UPLOADS_NOT_CONFIGURED: 'Photo uploads are not available yet.',
   SERVICE_UNAVAILABLE: 'This service is not available yet.',
+  INSUFFICIENT_BALANCE: 'Your wallet balance is not enough for this. Deposit more USD first — nothing was charged.',
+  INSUFFICIENT_FUNDS: 'Your wallet balance is not enough for this. Deposit more USD first — nothing was charged.',
+  RECIPIENT_NOT_FOUND: 'No member was found for that ID, referral code or email.',
+  SELF_TRANSFER: 'You cannot send money to yourself.',
 }[error.message] || (connected() ? 'Something went wrong. Please try again.' : 'The KindMeet API is not connected yet. Set apiBase in assets/js/config.js after deploying the backend.'));
 
 function escapeHtml(value) {
@@ -796,7 +800,9 @@ async function hydrateDashboard() {
     ['Likes received', likesResult.status === 'fulfilled' ? likesRecords(likesResult.value).length : null],
     ['Conversations', count(conversationsResult, 'conversations')],
     ['Plan', planName],
-    ['Coin balance', walletResult.status === 'fulfilled' ? Number(walletResult.value.balanceCoins || 0).toLocaleString() : null],
+    ['Wallet (USD)', walletResult.status === 'fulfilled' && walletResult.value.balanceUsdCents != null
+      ? new Intl.NumberFormat(undefined, { style: 'currency', currency: 'USD' }).format(Number(walletResult.value.balanceUsdCents) / 100) : null],
+    ['Coin balance', walletResult.status === 'fulfilled' && walletResult.value.balanceCoins != null ? Number(walletResult.value.balanceCoins).toLocaleString() : null],
   ];
   const profile = profileResult.status === 'fulfilled' ? profileResult.value.profile : null;
   const completeness = profile
@@ -815,7 +821,7 @@ async function hydrateDashboard() {
           return `<a href="${match.conversation?.id ? `messages.html?chat=${encodeURIComponent(match.conversation.id)}` : 'matches.html'}">${avatarHtml(other, 56)}<span>${escapeHtml(other.profile.name)}</span></a>`;
         }).join('')}</div>` : '<p class="muted">No matches yet. Open Discover to meet people.</p>'}</section>
       <section class="card panel"><div class="panel-head"><h2>Wallet &amp; referrals</h2></div>
-        <p class="muted">Check your coin balance, invite friends and track earnings.</p>
+        <p class="muted">Deposit USD, send money, buy coins or premium from your wallet, invite friends and track earnings.</p>
         <div class="inline-actions"><a class="btn btn-soft" href="wallet.html">Wallet</a><a class="btn btn-outline" href="referrals.html">Referrals</a></div></section>
       <section class="card panel plan-card"><div class="panel-head"><h2>Your plan</h2><span class="tag">${escapeHtml(planName)}</span></div>
         <p class="muted">Upgrade for more likes, Super Likes and advanced filters.</p><a class="btn btn-primary" href="membership.html">View plans</a></section>
@@ -922,11 +928,11 @@ function howItWorks() {
 
 function membership() {
   return layout(`<main class="page" id="main">
-    ${pageHero('Membership plans', 'Choose how<br>you want to date.', 'Start free and upgrade whenever you are ready. Paid plans are billed through PayPal when checkout is enabled.')}
+    ${pageHero('Membership plans', 'Choose how<br>you want to date.', 'Start free and upgrade whenever you are ready. Pay for a plan from your USD wallet balance, or directly with PayPal.')}
     <section class="card panel" id="subscription-panel"><h2>Your subscription</h2><p class="muted">Loading your subscription…</p></section>
     <div class="plans" id="plans">${loadingPanel('Loading membership plans…')}</div>
     <section class="section card panel faq-panel"><h2>Membership FAQ</h2>
-      ${[['Can I cancel anytime?', 'Yes. Cancel above; your plan stays active until the end of the current period.'], ['Is my payment secure?', 'Payments run through PayPal. KindMeet confirms every purchase on the server after PayPal completes — never from the browser alone.'], ['What if checkout is unavailable?', 'If PayPal is not configured yet, checkout is shown as unavailable and nothing is charged. The free plan keeps working.']].map(([q, a]) => `<details class="faq"><summary>${q}</summary><p class="muted">${a}</p></details>`).join('')}
+      ${[['Can I cancel anytime?', 'Yes. Cancel above; your plan stays active until the end of the current period.'], ['How does paying from my wallet work?', 'Deposit USD into your KindMeet wallet with PayPal, then pay for plans and coins from that balance. You confirm every purchase before your wallet is charged, and KindMeet confirms it on the server.'], ['Is my payment secure?', 'Deposits and direct purchases run through PayPal. KindMeet confirms every payment on the server after PayPal completes — never from the browser alone.'], ['What if checkout is unavailable?', 'If PayPal is not configured yet, checkout is shown as unavailable and nothing is charged. The free plan keeps working.']].map(([q, a]) => `<details class="faq"><summary>${q}</summary><p class="muted">${a}</p></details>`).join('')}
     </section>
   </main>`, 'membership');
 }

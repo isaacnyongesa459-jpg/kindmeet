@@ -20,7 +20,7 @@ import { referralsRouter } from './routes/referrals.js';
 import { notificationsRouter } from './routes/notifications.js';
 import { accountRouter } from './routes/account.js';
 import { adminRouter } from './routes/admin.js';
-import { publicConfig } from './config/catalog.js';
+import { publicConfig, walletLimitsFromEnv } from './config/catalog.js';
 import { paypalConfigFromEnv, isPayPalConfigured } from './services/paypal.js';
 import { cloudinaryConfigFromEnv, isCloudinaryConfigured } from './services/cloudinary.js';
 import { errorHandler, notFound } from './middleware/http.js';
@@ -88,6 +88,7 @@ app.get('/api/config/public', (req, res) => {
     paypalClientId: paypalConfig.clientId,
     paypalMode: paypalConfig.mode,
     photosConfigured: isCloudinaryConfigured(cloudinaryConfigFromEnv(env)),
+    walletLimits: walletLimitsFromEnv(env),
   }));
 });
 app.use('/api/auth', authRouter);

@@ -40,6 +40,28 @@ const schema = z.object({
     (value) => (typeof value === 'string' && value.trim() === '' ? undefined : value),
     z.coerce.number().int().min(0).max(100000).default(50),
   ),
+  // Unified USD wallet limits, integer cents (optional; defaults in
+  // config/catalog.js DEFAULT_WALLET_LIMITS).
+  DEPOSIT_MIN_USD_CENTS: z.preprocess(
+    (value) => (typeof value === 'string' && value.trim() === '' ? undefined : value),
+    z.coerce.number().int().min(1).max(10_000_000).default(100),
+  ),
+  DEPOSIT_MAX_USD_CENTS: z.preprocess(
+    (value) => (typeof value === 'string' && value.trim() === '' ? undefined : value),
+    z.coerce.number().int().min(1).max(10_000_000).default(50000),
+  ),
+  TRANSFER_MIN_USD_CENTS: z.preprocess(
+    (value) => (typeof value === 'string' && value.trim() === '' ? undefined : value),
+    z.coerce.number().int().min(1).max(10_000_000).default(100),
+  ),
+  TRANSFER_MAX_USD_CENTS: z.preprocess(
+    (value) => (typeof value === 'string' && value.trim() === '' ? undefined : value),
+    z.coerce.number().int().min(1).max(10_000_000).default(50000),
+  ),
+  TRANSFER_DAILY_MAX_USD_CENTS: z.preprocess(
+    (value) => (typeof value === 'string' && value.trim() === '' ? undefined : value),
+    z.coerce.number().int().min(1).max(100_000_000).default(100000),
+  ),
 });
 
 const result = schema.safeParse({
@@ -58,6 +80,11 @@ const result = schema.safeParse({
   CLOUDINARY_API_KEY: process.env.CLOUDINARY_API_KEY,
   CLOUDINARY_API_SECRET: process.env.CLOUDINARY_API_SECRET,
   REFERRAL_REWARD_COINS: process.env.REFERRAL_REWARD_COINS,
+  DEPOSIT_MIN_USD_CENTS: process.env.DEPOSIT_MIN_USD_CENTS,
+  DEPOSIT_MAX_USD_CENTS: process.env.DEPOSIT_MAX_USD_CENTS,
+  TRANSFER_MIN_USD_CENTS: process.env.TRANSFER_MIN_USD_CENTS,
+  TRANSFER_MAX_USD_CENTS: process.env.TRANSFER_MAX_USD_CENTS,
+  TRANSFER_DAILY_MAX_USD_CENTS: process.env.TRANSFER_DAILY_MAX_USD_CENTS,
 });
 
 if (!result.success) {
@@ -83,6 +110,15 @@ if (result.data.NODE_ENV === 'production'
     && [result.data.JWT_ACCESS_SECRET, result.data.JWT_REFRESH_SECRET]
       .some((s) => /replace-with|change-me|example/i.test(s))) {
   crossProblems.push('JWT secrets must not be placeholder values in production');
+}
+if (result.data.DEPOSIT_MIN_USD_CENTS > result.data.DEPOSIT_MAX_USD_CENTS) {
+  crossProblems.push('DEPOSIT_MIN_USD_CENTS must not exceed DEPOSIT_MAX_USD_CENTS');
+}
+if (result.data.TRANSFER_MIN_USD_CENTS > result.data.TRANSFER_MAX_USD_CENTS) {
+  crossProblems.push('TRANSFER_MIN_USD_CENTS must not exceed TRANSFER_MAX_USD_CENTS');
+}
+if (result.data.TRANSFER_DAILY_MAX_USD_CENTS < result.data.TRANSFER_MIN_USD_CENTS) {
+  crossProblems.push('TRANSFER_DAILY_MAX_USD_CENTS must be at least TRANSFER_MIN_USD_CENTS');
 }
 if (!/^postgres(ql)?:\/\//.test(result.data.DATABASE_URL)) {
   crossProblems.push('DATABASE_URL must be a postgresql:// URL');

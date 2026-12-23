@@ -199,7 +199,7 @@ test('premium redesign layer is shipped on every page and precached', () => {
   assert.match(admin, /\.\.\/assets\/css\/redesign\.css/, 'admin redesign.css');
   assert.match(admin, /\.\.\/assets\/js\/redesign\.js/, 'admin redesign.js');
   const sw = read('sw.js');
-  assert.match(sw, /kindmeet-v14/, 'service worker cache bumped for audit fixes');
+  assert.match(sw, /kindmeet-v15/, 'service worker cache bumped for unified USD wallet');
   assert.match(read('assets/js/app.js'), /delegatedForms/, 'auth form handler delegated so re-renders cannot orphan Sign Up');
   assert.match(read('assets/js/app.js'), /Please complete:/, 'validation errors shown in status area');
   assert.match(sw, /assets\/css\/refined\.css/, 'refined.css precached');
@@ -244,7 +244,7 @@ test('account layer ships wallet/earnings/referrals/notifications/security/help 
     assert.match(sw, new RegExp(file.replace('.', '\\.')), `${file} prefetched`);
   }
   const premium = read('assets/js/premium.js');
-  for (const path of ['/api/wallet', '/api/payments/paypal/orders', '/capture', '/api/payments/history',
+  for (const path of ['/api/wallet', '/api/payments/paypal/orders', '/capture', '/api/wallet/buy-coins', '/api/wallet/buy-premium', '/api/wallet/recipient?q=', '/api/wallet/transfers',
     '/api/subscriptions/me', '/api/subscriptions/cancel', '/api/referrals/me', '/api/notifications',
     '/read', '/api/notifications/read-all', '/api/wallet/withdrawals',
     '/api/account/change-password', '/api/account']) {
@@ -379,4 +379,67 @@ test('audit fixes: CSP, referrer, admin base paths and honest safety copy', () =
   assert.match(read('assets/css/refined.css'), /\.input, \.select, textarea\.input \{ font-size: 16px; \}/, '16px inputs prevent iOS focus zoom');
   assert.match(read('assets/css/party.css'), /body\{padding-bottom:calc\(72px/, 'content clears mobile bottom nav');
   assert.ok(!/@import/.test(read('assets/css/styles.css')), 'fonts linked in head, no @import chain');
+});
+
+test('unified USD wallet: deposit, send, buy from balance and unified history contract', () => {
+  const premium = read('assets/js/premium.js');
+  const app = read('assets/js/app.js');
+  // Balances are integer USD cents from GET /api/wallet, formatted /100.
+  for (const field of ['balanceUsdCents', 'pendingUsdCents', 'balanceCoins', 'amountUsdCents', 'amountCoins', 'counterpartyUserId', 'reference']) {
+    assert.ok(premium.includes(field), `wallet field ${field}`);
+  }
+  assert.match(premium, /money\(value \/ 100/, 'cents formatted as USD');
+  assert.match(premium, /Available balance \(USD\)/, 'available USD balance shown');
+  assert.match(premium, /not spendable until KindMeet confirms/, 'pending is honestly not spendable');
+  // Deposit: typed amount within config limits, PayPal order kind deposit,
+  // capture through the existing endpoint, honest states.
+  assert.match(premium, /kind: 'deposit', amountUsdCents/, 'deposit order body');
+  assert.match(premium, /walletLimits\(config\)/, 'limits read from public config');
+  assert.match(premium, /minDepositUsdCents/, 'deposit minimum from config');
+  assert.match(premium, /maxTransferUsdCents/, 'transfer maximum from config');
+  assert.match(premium, /parseUsdToCents/, 'typed USD parsed to integer cents');
+  assert.match(premium, /Checkout cancelled\. Nothing was charged/, 'cancelled state honest');
+  assert.match(premium, /still confirming it/, 'pending capture state honest');
+  assert.match(premium, /Deposit confirmed by KindMeet and added to your wallet/, 'success only after capture');
+  // Send money: lookup, recipient identity, explicit confirm, idempotency.
+  assert.match(premium, /\/api\/wallet\/recipient\?q=\$\{encodeURIComponent\(q\)\}/, 'recipient lookup by ID/referral/email');
+  assert.match(premium, /Recipient member ID, referral code or email/, 'lookup accepts ID, referral code or email');
+  assert.match(premium, /found\.displayName/, 'recipient name shown before sending');
+  assert.match(premium, /found\.city/, 'recipient city shown before sending');
+  assert.match(premium, /Confirm transfer/, 'explicit confirm step before transfer');
+  assert.match(premium, /recipientId: recipient\.id,\s+amountUsdCents,\s+idempotencyKey:/, 'transfer body contract');
+  assert.match(premium, /cannot send money to yourself/i, 'self-transfer blocked in UI');
+  // Buy coins / premium from wallet balance with idempotency keys.
+  assert.match(premium, /\/api\/wallet\/buy-coins/, 'buy coins endpoint');
+  assert.match(premium, /\{ packageId: button\.dataset\.buyId, idempotencyKey:/, 'buy-coins body contract');
+  assert.match(premium, /\/api\/wallet\/buy-premium/, 'buy premium endpoint');
+  assert.match(premium, /\{ planId: button\.dataset\.buyId, idempotencyKey:/, 'buy-premium body contract');
+  assert.match(premium, /Confirm purchase/, 'explicit confirm step before wallet purchase');
+  assert.match(premium, /Insufficient wallet balance/, 'insufficient balance is honest, not a fake success');
+  assert.match(premium, /priceUsdCents/, 'catalogue prices read as cents');
+  // Direct PayPal remains only as a clearly labelled alternative.
+  assert.match(premium, /Or pay directly with PayPal<\/b> — this does not use or top up your wallet balance/, 'direct PayPal alternative is clear');
+  // Premium status/expiry and unified history with reference/time/status.
+  assert.match(premium, /subscriptionExpiry/, 'premium expiry shown');
+  assert.match(premium, /Wallet history/, 'unified history section');
+  assert.match(premium, /Incoming/, 'incoming transfers labelled');
+  assert.match(premium, /Outgoing/, 'outgoing transfers labelled');
+  assert.match(premium, /Ref \$\{esc\(tx\.reference\)\}/, 'transaction reference shown');
+  assert.match(premium, /statusChip\(tx\.status\)/, 'transaction status shown');
+  // Guests get sign-in prompts; nothing is persisted locally.
+  assert.match(premium, /Sign in to buy/, 'guest purchase prompt');
+  assert.ok(!/localStorage\.setItem/.test(premium), 'no local wallet state');
+  assert.ok(!/balanceUsdCents:\s*\d|pendingUsdCents:\s*\d/.test(premium), 'no invented balances');
+  // Earnings/referrals/membership/dashboard stay consistent with the wallet.
+  assert.match(premium, /walletBalanceCards\(wallet\)/, 'earnings shows the same balances');
+  assert.match(premium, /send you wallet money using this referral code/, 'referral code receives money');
+  assert.match(app, /Wallet \(USD\)/, 'dashboard shows USD wallet balance');
+  assert.match(app, /balanceUsdCents\) \/ 100/, 'dashboard formats cents');
+  assert.match(app, /Pay for a plan from your USD wallet balance, or directly with PayPal/, 'membership copy matches wallet flow');
+  // Wallet styles ship and pages stay at 32 generated files.
+  const css = read('assets/css/premium.css');
+  for (const selector of ['.km-tx', '.km-confirm', '.km-recipient', '.km-direct-paypal']) {
+    assert.ok(css.includes(selector), `wallet style ${selector}`);
+  }
+  assert.equal(PAGES.length + 1, 32, '32 pages preserved');
 });

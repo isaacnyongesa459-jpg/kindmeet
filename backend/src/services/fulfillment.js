@@ -1,9 +1,9 @@
-import { findPlan } from '../config/catalog.js';
+import { findPlan, usdToCents } from '../config/catalog.js';
 
 // Idempotent money movement. Every credit/debit carries a unique
 // idempotencyKey, and payment fulfilment runs in one DB transaction, so a
 // retried capture, a duplicate webhook, or both racing can never credit
-// coins or extend premium twice.
+// coins, USD, or extend premium twice.
 
 export function computePremiumUntil(currentPremiumUntil, durationDays, now = new Date()) {
   const base = currentPremiumUntil && new Date(currentPremiumUntil) > now
@@ -13,65 +13,153 @@ export function computePremiumUntil(currentPremiumUntil, durationDays, now = new
 }
 
 export async function ensureWallet(tx, userId) {
-  return tx.wallet.upsert({ where: { userId }, update: {}, create: { userId, balanceCoins: 0 } });
+  return tx.wallet.upsert({
+    where: { userId }, update: {},
+    create: { userId, balanceCoins: 0, balanceUsdCents: 0, pendingUsdCents: 0 },
+  });
 }
 
-const codedError = (code) => { const e = new Error(code); e.code = code; return e; };
+export const codedError = (code, details) => {
+  const e = new Error(code); e.code = code; if (details) e.details = details; return e;
+};
 
-// Signed amountCoins. Returns { balanceCoins, created } — created:false when
-// the idempotencyKey was already applied. Debits are conditional on the
-// current balance (atomic UPDATE ... WHERE balanceCoins >= debit), so two
-// concurrent withdrawals can never both hold the same coins or drive the
-// balance negative. Only a confirmed refund clawback may pass
-// allowNegative (the user may already have spent the coins; the negative
-// balance is a debt against future credits, never spendable).
+export const walletBalances = (wallet) => ({
+  balanceCoins: wallet?.balanceCoins ?? 0,
+  balanceUsdCents: wallet?.balanceUsdCents ?? 0,
+  pendingUsdCents: wallet?.pendingUsdCents ?? 0,
+});
+
+// Signed amountCoins and/or amountUsdCents (at least one nonzero; USD-only
+// entries pass amountCoins 0). Returns balances + { created } —
+// created:false when the idempotencyKey was already applied. Debits are
+// conditional on the current balance (atomic UPDATE ... WHERE balance >=
+// debit, for each currency debited), so concurrent spends/transfers can
+// never both use the same money or drive a balance negative. Only a
+// confirmed refund clawback may pass allowNegative (the user may already
+// have spent the coins/USD; the negative balance is a debt against future
+// credits, never spendable — the conditional debit blocks all spending
+// and transfers while the balance cannot cover them).
+// pendingUsdDeltaCents moves the pending-deposit total in the same update
+// (clamped so it can never go below zero).
 export async function applyWalletTransaction(tx, {
-  userId, type, amountCoins, description, referenceType, referenceId, idempotencyKey, metadata,
-  allowNegative = false,
+  userId, type, amountCoins = 0, amountUsdCents = null, currency, reference,
+  counterpartyUserId = null, status = 'COMPLETED',
+  description, referenceType, referenceId, idempotencyKey, metadata,
+  allowNegative = false, pendingUsdDeltaCents = 0,
 }) {
-  if (!Number.isInteger(amountCoins) || amountCoins === 0 || Math.abs(amountCoins) > 10_000_000) {
+  const usdCents = amountUsdCents === 0 ? null : amountUsdCents;
+  if (!Number.isInteger(amountCoins) || Math.abs(amountCoins) > 10_000_000
+    || (amountCoins === 0 && !usdCents)) {
     throw codedError('INVALID_COIN_AMOUNT');
+  }
+  if (usdCents !== null && (!Number.isInteger(usdCents) || Math.abs(usdCents) > 100_000_000)) {
+    throw codedError('INVALID_USD_AMOUNT');
   }
   const wallet = await ensureWallet(tx, userId);
   if (idempotencyKey) {
     const existing = await tx.walletTransaction.findUnique({ where: { idempotencyKey } });
     if (existing) {
-      if (existing.userId !== userId || existing.amountCoins !== amountCoins || existing.type !== type) {
+      if (existing.userId !== userId || existing.amountCoins !== amountCoins
+        || (existing.amountUsdCents ?? null) !== usdCents || existing.type !== type) {
         throw codedError('IDEMPOTENCY_KEY_CONFLICT');
       }
-      return { balanceCoins: wallet.balanceCoins, created: false, transaction: existing };
+      return { ...walletBalances(wallet), created: false, transaction: existing };
     }
   }
+  const where = { id: wallet.id };
+  if (!allowNegative && amountCoins < 0) where.balanceCoins = { gte: -amountCoins };
+  if (!allowNegative && usdCents !== null && usdCents < 0) where.balanceUsdCents = { gte: -usdCents };
+  const pendingDelta = pendingUsdDeltaCents < 0
+    ? -Math.min(-pendingUsdDeltaCents, wallet.pendingUsdCents ?? 0)
+    : pendingUsdDeltaCents;
   let updated;
   try {
     updated = await tx.wallet.update({
-      where: amountCoins < 0 && !allowNegative
-        ? { id: wallet.id, balanceCoins: { gte: -amountCoins } }
-        : { id: wallet.id },
-      data: { balanceCoins: { increment: amountCoins } },
+      where,
+      data: {
+        balanceCoins: { increment: amountCoins },
+        balanceUsdCents: { increment: usdCents ?? 0 },
+        pendingUsdCents: { increment: pendingDelta },
+      },
     });
   } catch (error) {
     // Extended-where update matched no row: balance too low for this debit.
-    if (error?.code === 'P2025' && amountCoins < 0 && !allowNegative) throw codedError('INSUFFICIENT_COINS');
+    if (error?.code === 'P2025' && !allowNegative && (amountCoins < 0 || (usdCents ?? 0) < 0)) {
+      throw codedError((usdCents ?? 0) < 0 ? 'INSUFFICIENT_FUNDS' : 'INSUFFICIENT_COINS');
+    }
     throw error;
   }
+  const balances = {
+    balanceCoins: updated.balanceCoins ?? (wallet.balanceCoins ?? 0) + amountCoins,
+    balanceUsdCents: updated.balanceUsdCents ?? (wallet.balanceUsdCents ?? 0) + (usdCents ?? 0),
+    pendingUsdCents: updated.pendingUsdCents ?? (wallet.pendingUsdCents ?? 0) + pendingDelta,
+  };
   const transaction = await tx.walletTransaction.create({
     data: {
       walletId: wallet.id, userId, type, amountCoins,
-      balanceAfter: updated.balanceCoins, description, referenceType, referenceId,
+      balanceAfter: amountCoins !== 0 ? balances.balanceCoins : null,
+      amountUsdCents: usdCents,
+      balanceUsdAfterCents: usdCents !== null ? balances.balanceUsdCents : null,
+      currency: currency || (usdCents !== null ? 'USD' : 'COIN'),
+      reference: reference ?? null,
+      counterpartyUserId,
+      status,
+      description, referenceType, referenceId,
       idempotencyKey, metadata,
     },
   });
-  return { balanceCoins: updated.balanceCoins, created: true, transaction };
+  return { ...balances, created: true, transaction };
+}
+
+// Move the pending-deposit total without a ledger entry (a deposit order
+// was created; it becomes a ledger entry only when captured). Decrements
+// are clamped at zero. Display-only money: never spendable.
+export async function adjustPendingUsd(tx, userId, deltaCents) {
+  const wallet = await ensureWallet(tx, userId);
+  const delta = deltaCents < 0
+    ? -Math.min(-deltaCents, wallet.pendingUsdCents ?? 0)
+    : deltaCents;
+  if (delta === 0) return walletBalances(wallet);
+  const updated = await tx.wallet.update({
+    where: { id: wallet.id },
+    data: {
+      balanceCoins: { increment: 0 },
+      balanceUsdCents: { increment: 0 },
+      pendingUsdCents: { increment: delta },
+    },
+  });
+  return walletBalances({
+    ...wallet, ...updated,
+    pendingUsdCents: updated.pendingUsdCents ?? (wallet.pendingUsdCents ?? 0) + delta,
+  });
+}
+
+// CREATED -> FAILED exactly once (declined/denied/voided capture or order
+// creation failure). A failed deposit also releases its pending amount.
+// Returns true when this call performed the transition.
+export async function markPaymentFailed(db, paymentId) {
+  return db.$transaction(async (tx) => {
+    const payment = await tx.payment.findUnique({ where: { id: paymentId } });
+    if (!payment || payment.status !== 'CREATED') return false;
+    const claimed = await tx.payment.updateMany({
+      where: { id: payment.id, status: 'CREATED' }, data: { status: 'FAILED' },
+    });
+    if (!claimed.count) return false;
+    if (payment.kind === 'DEPOSIT') {
+      await adjustPendingUsd(tx, payment.userId, -usdToCents(payment.amountUsd));
+    }
+    return true;
+  });
 }
 
 async function currentEntitlements(tx, payment) {
-  if (payment.kind === 'COINS') {
-    const wallet = await ensureWallet(tx, payment.userId);
-    return { balanceCoins: wallet.balanceCoins };
+  const wallet = await ensureWallet(tx, payment.userId);
+  const balances = walletBalances(wallet);
+  if (payment.kind === 'PREMIUM') {
+    const user = await tx.user.findUnique({ where: { id: payment.userId }, select: { premiumUntil: true } });
+    return { ...balances, premiumUntil: user?.premiumUntil || null };
   }
-  const user = await tx.user.findUnique({ where: { id: payment.userId }, select: { premiumUntil: true } });
-  return { premiumUntil: user?.premiumUntil || null };
+  return balances;
 }
 
 // capture: { captureId } already verified against the payment row.
@@ -100,14 +188,29 @@ export async function fulfillCapturedPayment(db, paymentId, capture) {
         throw error;
       }
       let result;
-      if (payment.kind === 'COINS') {
+      if (payment.kind === 'DEPOSIT') {
+        const amountUsdCents = usdToCents(payment.amountUsd);
+        const credited = await applyWalletTransaction(tx, {
+          userId: payment.userId, type: 'DEPOSIT', amountCoins: 0, amountUsdCents,
+          currency: 'USD', reference: `deposit:${payment.id}`,
+          description: 'Wallet deposit via PayPal',
+          referenceType: 'payment', referenceId: payment.id,
+          idempotencyKey: `paypal:capture:${capture.captureId}`,
+          pendingUsdDeltaCents: -amountUsdCents,
+        });
+        result = walletBalances(credited);
+        await tx.notification.create({
+          data: { userId: payment.userId, type: 'payment', title: 'Deposit added', body: `$${(amountUsdCents / 100).toFixed(2)} was added to your wallet.`, data: { paymentId: payment.id } },
+        });
+      } else if (payment.kind === 'COINS') {
         const credited = await applyWalletTransaction(tx, {
           userId: payment.userId, type: 'PURCHASE', amountCoins: payment.coins,
+          currency: 'COIN', reference: `payment:${payment.id}`,
           description: `Purchased ${payment.coins} coins`,
           referenceType: 'payment', referenceId: payment.id,
           idempotencyKey: `paypal:capture:${capture.captureId}`,
         });
-        result = { balanceCoins: credited.balanceCoins };
+        result = walletBalances(credited);
         await tx.notification.create({
           data: { userId: payment.userId, type: 'payment', title: 'Coins added', body: `${payment.coins} coins were added to your wallet.`, data: { paymentId: payment.id } },
         });
@@ -184,6 +287,24 @@ export async function applyRefund(db, paymentId, { refundId, amountUsd } = {}) {
       throw error;
     }
     let balanceCoins;
+    let balanceUsdCents;
+    if (payment.kind === 'DEPOSIT') {
+      // Debit the refunded cents even if already spent/transferred: the
+      // balance may go negative (debt). The conditional debit in
+      // applyWalletTransaction then blocks spending/transfers until new
+      // deposits cover it. This ledger entry is the audit trail.
+      const debited = await applyWalletTransaction(tx, {
+        userId: payment.userId, type: 'REFUND', amountCoins: 0,
+        amountUsdCents: -usdToCents(refundAmount),
+        currency: 'USD', reference: `refund:${refundId}`,
+        description: 'Refund of wallet deposit',
+        referenceType: 'payment', referenceId: payment.id,
+        idempotencyKey: `paypal:refund:${refundId}`,
+        allowNegative: true,
+      });
+      balanceCoins = debited.balanceCoins;
+      balanceUsdCents = debited.balanceUsdCents;
+    }
     if (payment.kind === 'COINS' && payment.coins) {
       const coinsToDebit = fullyRefunded
         ? payment.coins - Math.round((payment.coins * already) / total)
@@ -191,12 +312,14 @@ export async function applyRefund(db, paymentId, { refundId, amountUsd } = {}) {
       if (coinsToDebit > 0) {
         const debited = await applyWalletTransaction(tx, {
           userId: payment.userId, type: 'REFUND', amountCoins: -coinsToDebit,
+          currency: 'COIN', reference: `refund:${refundId}`,
           description: 'Refund of coin purchase',
           referenceType: 'payment', referenceId: payment.id,
           idempotencyKey: `paypal:refund:${refundId}`,
           allowNegative: true,
         });
         balanceCoins = debited.balanceCoins;
+        balanceUsdCents = debited.balanceUsdCents;
       }
     }
     if (payment.kind === 'PREMIUM' && fullyRefunded) {
@@ -222,6 +345,6 @@ export async function applyRefund(db, paymentId, { refundId, amountUsd } = {}) {
     await tx.notification.create({
       data: { userId: payment.userId, type: 'payment', title: 'Refund processed', body: `A refund of $${refundAmount.toFixed(2)} was processed via PayPal.`, data: { paymentId: payment.id } },
     });
-    return { status: updated.status, balanceCoins, alreadyApplied: false };
+    return { status: updated.status, balanceCoins, balanceUsdCents, alreadyApplied: false };
   });
 }

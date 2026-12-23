@@ -47,11 +47,18 @@ enum WalletTransactionType {
   SPEND
   EARN
   ADMIN_ADJUSTMENT
+  // Unified USD wallet.
+  DEPOSIT
+  TRANSFER_IN
+  TRANSFER_OUT
+  COIN_PURCHASE
+  PREMIUM_PURCHASE
 }
 
 enum PaymentKind {
   COINS
   PREMIUM
+  DEPOSIT
 }
 
 enum PaymentStatus {
@@ -124,6 +131,12 @@ model Wallet {
   userId       String              @unique
   user         User                @relation(fields: [userId], references: [id], onDelete: Cascade)
   balanceCoins Int                 @default(0)
+  // Unified USD wallet, integer cents. balanceUsdCents may go negative
+  // only via a confirmed deposit refund clawback (debt; spending and
+  // transfers stay blocked until deposits bring it back above the amount).
+  // pendingUsdCents tracks deposits created but not yet captured/failed.
+  balanceUsdCents Int              @default(0)
+  pendingUsdCents Int              @default(0)
   createdAt    DateTime            @default(now())
   updatedAt    DateTime            @updatedAt
   transactions WalletTransaction[]
@@ -136,9 +149,19 @@ model WalletTransaction {
   userId         String
   user           User                  @relation(fields: [userId], references: [id], onDelete: Cascade)
   type           WalletTransactionType
-  // Signed: credits positive, debits negative.
-  amountCoins    Int
+  // Signed: credits positive, debits negative. USD-only entries carry
+  // amountCoins 0 and a signed amountUsdCents (and vice versa); at least
+  // one of the two is always nonzero (DB CHECK).
+  amountCoins    Int                   @default(0)
   balanceAfter   Int?
+  amountUsdCents Int?
+  balanceUsdAfterCents Int?
+  currency       String                @default("COIN")
+  // Unique per ledger entry. Two-sided operations (transfer, buy-coins)
+  // share a base reference with :out/:in or :usd/:coin suffixes.
+  reference      String?               @unique
+  counterpartyUserId String?
+  status         String                @default("COMPLETED")
   description    String?
   referenceType  String?
   referenceId    String?
@@ -149,6 +172,7 @@ model WalletTransaction {
 
   @@index([userId, createdAt])
   @@index([walletId, createdAt])
+  @@index([userId, type, createdAt])
 }
 
 model Payment {

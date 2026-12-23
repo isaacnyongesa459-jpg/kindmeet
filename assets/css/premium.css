@@ -198,3 +198,44 @@
 @media (prefers-reduced-motion: reduce) {
   .km-strength .km-bar > span, .km-method { transition: none; }
 }
+
+/* Unified USD wallet: balances, deposit, send money, purchases, history.
+   Neutral surfaces and a single accent via the refined --km-* tokens. */
+.km-anchor { scroll-margin-top: 88px; }
+.km-balances .km-card { display: grid; align-content: start; gap: 4px; }
+.km-amount-input { max-width: 240px; }
+.km-confirm {
+  margin-top: 14px; padding: 16px; border: 1px solid var(--km-line);
+  border-radius: var(--km-radius-sm); background: var(--km-surface-2);
+}
+.km-confirm p { margin: 0 0 8px; }
+.km-confirm .km-actions { margin-top: 10px; }
+.km-recipient {
+  display: flex; flex-wrap: wrap; gap: 10px; align-items: center;
+  justify-content: space-between; padding: 14px 16px; margin-bottom: 8px;
+  border: 1px solid var(--km-line); border-radius: var(--km-radius-sm);
+  background: var(--km-surface-2);
+}
+.km-recipient p { margin: 2px 0 0; }
+.km-buy { display: grid; gap: 8px; margin-top: 12px; }
+.km-buy .notice, .km-direct-paypal .notice { margin-top: 8px; }
+.km-direct-paypal { margin-top: 14px; padding-top: 14px; border-top: 1px solid var(--km-line); }
+.km-direct-paypal p { margin: 0 0 10px; }
+.km-pack { display: grid; align-content: start; }
+.km-tx-list { display: grid; }
+.km-tx {
+  display: flex; gap: 14px; align-items: flex-start; justify-content: space-between;
+  padding: 14px 2px; border-bottom: 1px solid var(--km-line);
+}
+.km-tx:last-child { border-bottom: 0; }
+.km-tx-main { min-width: 0; }
+.km-tx-title { margin: 0; font-weight: 650; overflow-wrap: anywhere; }
+.km-tx-meta, .km-tx-ref { margin: 2px 0 0; color: var(--km-muted); font-size: .88rem; overflow-wrap: anywhere; }
+.km-tx-side { display: grid; gap: 6px; justify-items: end; text-align: end; white-space: nowrap; }
+.km-mono { font-family: ui-monospace, SFMono-Regular, Menlo, monospace; overflow-wrap: anywhere; }
+@media (max-width: 640px) {
+  .km-amount-input { max-width: none; }
+  .km-inline .btn { flex: 1 1 auto; }
+  .km-tx { gap: 10px; }
+  .km-confirm .km-actions .btn { flex: 1 1 auto; }
+}

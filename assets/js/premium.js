@@ -1,10 +1,12 @@
 /*
- * KindMeet account layer: wallet, earnings, referrals, notifications,
- * security, help, membership/premium checkout and the admin console.
+ * KindMeet account layer: unified USD wallet (PayPal deposit, send money,
+ * buy coins / premium from wallet balance), earnings, referrals,
+ * notifications, security, help, membership/premium and the admin console.
  * Everything reads/writes the real KindMeet API. There is no local balance,
  * inbox or account state: unconfigured endpoints (503) show an honest
  * unavailable state. PayPal orders are created and captured through the
- * backend; the browser never marks a payment successful on its own.
+ * backend; the browser never marks a payment, deposit or purchase
+ * successful on its own. USD amounts are integer cents from the API.
  */
 (() => {
   'use strict';
@@ -23,6 +25,105 @@
   };
   const coins = (v) => `${Number(v || 0).toLocaleString()} coins`;
   const when = (v) => { const d = v ? new Date(v) : null; return d && !Number.isNaN(d.getTime()) ? d.toLocaleString() : ''; };
+
+  /* USD is integer cents in the API; format only at display time. */
+  const usdCents = (cents, currency = 'USD') => {
+    const value = Number(cents);
+    return cents == null || !Number.isFinite(value) ? '—' : money(value / 100, currency || 'USD');
+  };
+  const signedUsdCents = (cents, currency = 'USD') => {
+    const value = Number(cents);
+    if (!Number.isFinite(value) || value === 0) return '';
+    return `${value > 0 ? '+' : '−'}${usdCents(Math.abs(value), currency)}`;
+  };
+  const signedCoins = (value) => {
+    const amount = Number(value);
+    if (!Number.isFinite(amount) || amount === 0) return '';
+    return `${amount > 0 ? '+' : '−'}${coins(Math.abs(amount))}`;
+  };
+  /* Catalogue prices: prefer explicit cents, fall back to dollar fields. */
+  function priceCentsOf(item) {
+    for (const key of ['priceUsdCents', 'amountUsdCents', 'priceCents', 'usdCents']) {
+      const value = Number(item?.[key]);
+      if (item?.[key] != null && Number.isFinite(value)) return Math.round(value);
+    }
+    for (const key of ['price', 'priceUsd', 'amount', 'amountUsd']) {
+      const value = Number(item?.[key]);
+      if (item?.[key] != null && Number.isFinite(value)) return Math.round(value * 100);
+    }
+    return null;
+  }
+  /* Wallet limits from public config; every field is optional and the
+     server remains the authority that enforces them. */
+  function walletLimits(config) {
+    const wallet = config?.wallet || {};
+    const limits = config?.walletLimits || config?.limits?.wallet || config?.limits || {};
+    const deposit = wallet.deposit || limits.deposit || {};
+    const transfer = wallet.transfer || wallet.transfers || limits.transfer || limits.transfers || {};
+    const cents = (...values) => {
+      for (const value of values) {
+        const amount = Number(value);
+        if (value != null && value !== '' && Number.isFinite(amount)) return Math.round(amount);
+      }
+      return null;
+    };
+    const dollars = (...values) => { const amount = cents(...values); return amount == null ? null : amount * 100; };
+    return {
+      minDepositUsdCents: cents(wallet.minDepositUsdCents, wallet.depositMinUsdCents, limits.minDepositUsdCents, deposit.minUsdCents, deposit.minCents) ?? dollars(wallet.minDepositUsd, deposit.minUsd),
+      maxDepositUsdCents: cents(wallet.maxDepositUsdCents, wallet.depositMaxUsdCents, limits.maxDepositUsdCents, deposit.maxUsdCents, deposit.maxCents) ?? dollars(wallet.maxDepositUsd, deposit.maxUsd),
+      minTransferUsdCents: cents(wallet.minTransferUsdCents, wallet.transferMinUsdCents, limits.minTransferUsdCents, transfer.minUsdCents, transfer.minCents) ?? dollars(wallet.minTransferUsd, transfer.minUsd),
+      maxTransferUsdCents: cents(wallet.maxTransferUsdCents, wallet.transferMaxUsdCents, limits.maxTransferUsdCents, transfer.maxUsdCents, transfer.maxCents) ?? dollars(wallet.maxTransferUsd, transfer.maxUsd),
+    };
+  }
+  const limitsText = (minCents, maxCents) => {
+    if (minCents != null && maxCents != null) return `Between ${usdCents(minCents)} and ${usdCents(maxCents)}.`;
+    if (minCents != null) return `Minimum ${usdCents(minCents)}.`;
+    if (maxCents != null) return `Maximum ${usdCents(maxCents)}.`;
+    return 'Limits are set by KindMeet and checked on the server.';
+  };
+  /* Parse a typed USD amount to integer cents without float rounding. */
+  function parseUsdToCents(value) {
+    const match = String(value ?? '').trim().match(/^(\d{1,9})(?:\.(\d{1,2}))?$/);
+    if (!match) return null;
+    return Number(match[1]) * 100 + Number((match[2] || '').padEnd(2, '0') || 0);
+  }
+  function amountError(centsValue, minCents, maxCents, label) {
+    if (centsValue == null || centsValue <= 0) return `Enter a ${label} amount in USD, for example 10 or 10.50.`;
+    if (minCents != null && centsValue < minCents) return `The minimum ${label} is ${usdCents(minCents)}.`;
+    if (maxCents != null && centsValue > maxCents) return `The maximum ${label} is ${usdCents(maxCents)}.`;
+    return '';
+  }
+  const idempotencyKey = () => (window.crypto?.randomUUID
+    ? window.crypto.randomUUID()
+    : `km-${Date.now()}-${Math.random().toString(36).slice(2)}-${Math.random().toString(36).slice(2)}`);
+  const WALLET_ERRORS = {
+    INSUFFICIENT_BALANCE: 'Your wallet balance is not enough for this. Deposit more USD first — nothing was charged.',
+    INSUFFICIENT_FUNDS: 'Your wallet balance is not enough for this. Deposit more USD first — nothing was charged.',
+    RECIPIENT_NOT_FOUND: 'No member was found for that ID, referral code or email. Check it and try again.',
+    USER_NOT_FOUND: 'No member was found for that ID, referral code or email. Check it and try again.',
+    SELF_TRANSFER: 'You cannot send money to yourself.',
+    CANNOT_TRANSFER_TO_SELF: 'You cannot send money to yourself.',
+    AMOUNT_TOO_SMALL: 'That amount is below the minimum allowed.',
+    AMOUNT_TOO_LARGE: 'That amount is above the maximum allowed.',
+    LIMIT_EXCEEDED: 'That amount is above the limit allowed right now. Nothing was charged.',
+    PACKAGE_NOT_FOUND: 'That coin package is no longer available. Refresh the page to see current packages.',
+    PLAN_NOT_FOUND: 'That plan is no longer available. Refresh the page to see current plans.',
+    WALLET_NOT_FOUND: 'Your wallet could not be found. Please try again later.',
+  };
+  const walletError = (error) => WALLET_ERRORS[error?.message]
+    || (error?.status === 404 ? WALLET_ERRORS.RECIPIENT_NOT_FOUND : messageFor(error));
+  const humanType = (type) => String(type || 'Wallet transaction').replace(/[_-]+/g, ' ')
+    .replace(/\b\w/g, (char) => char.toUpperCase());
+  const statusChip = (status) => (status ? `<span class="km-chip km-status-${esc(String(status).toLowerCase().replace(/[^a-z]+/g, '-'))}">${esc(humanType(status))}</span>` : '');
+  const subscriptionExpiry = (sub) => sub?.expiresAt || sub?.currentPeriodEnd || sub?.endsAt || sub?.expiry || sub?.validUntil || '';
+  const flashHtml = (flash) => (flash?.text
+    ? `<div class="notice${flash.kind === 'error' ? ' error' : ''}" role="status">${esc(flash.text)}</div>` : '');
+  const payPalFlash = (info) => {
+    if (info?.status === 'pending') return { kind: 'pending', text: 'PayPal approved the payment and KindMeet is still confirming it. It will appear in your wallet history once confirmed — please do not pay again.' };
+    return { kind: 'success', text: info?.kind === 'deposit'
+      ? 'Deposit confirmed by KindMeet and added to your wallet balance below.'
+      : 'Payment confirmed by KindMeet. Your updated wallet and plan are shown below.' };
+  };
   const hero = (eyebrow, title, copy) => `<section class="km-hero"><span class="eyebrow">${esc(eyebrow)}</span><h1>${esc(title)}</h1><p>${esc(copy)}</p></section>`;
   const emptyRow = (text) => `<div class="km-empty">${esc(text)}</div>`;
   const unavailable = (title, text) => `<div class="card panel empty-state" role="status"><div class="empty-icon">${icon('info', 28)}</div><h3>${esc(title)}</h3><p class="muted">${esc(text)}</p></div>`;
@@ -61,12 +162,28 @@
     return sdkPromise;
   }
 
+  /* PayPal checkout hosts: deposit (typed amount), coins and premium
+     (catalogue item). Orders are created by the backend and only the
+     backend capture response can mark anything successful; cancelled,
+     failed and still-pending states are shown honestly in place. */
+  function setCheckoutStatus(host, text, kind = '') {
+    const status = host.closest('[data-checkout-scope]')?.querySelector('[data-checkout-status]');
+    if (!status) return;
+    status.hidden = !text;
+    status.textContent = text || '';
+    status.className = `notice${kind === 'error' ? ' error' : ''}`;
+    status.dataset.checkoutState = kind;
+  }
+
   async function mountPayPalCheckouts(config, onCaptured) {
     const hosts = [...document.querySelectorAll('[data-paypal-checkout]')];
     if (!hosts.length) return;
     const paypal = config?.paypal || {};
     if (!paypal.configured || !paypal.clientId) {
-      hosts.forEach((host) => { host.innerHTML = '<p class="muted small">PayPal checkout is not available yet. Nothing will be charged.</p>'; });
+      hosts.forEach((host) => {
+        host.innerHTML = '<p class="muted small">PayPal checkout is not available yet. Nothing will be charged.</p>';
+        setCheckoutStatus(host, 'PayPal is not available yet, so no deposit or payment can be made right now. Nothing was charged.', 'error');
+      });
       return;
     }
     if (!isSignedIn()) {
@@ -76,7 +193,10 @@
     let sdk;
     try { sdk = await loadPayPalSdk(config); } catch { sdk = null; }
     if (!sdk?.Buttons) {
-      hosts.forEach((host) => { host.innerHTML = '<p class="muted small">PayPal could not be loaded. Please try again later.</p>'; });
+      hosts.forEach((host) => {
+        host.innerHTML = '<p class="muted small">PayPal could not be loaded. Please try again later.</p>';
+        setCheckoutStatus(host, 'PayPal could not be loaded. Nothing was charged — please try again later.', 'error');
+      });
       return;
     }
     hosts.forEach((host) => {
@@ -85,47 +205,195 @@
       const { kind, itemId } = host.dataset;
       sdk.Buttons({
         createOrder: async () => {
-          const body = kind === 'coins' ? { kind, packageId: itemId } : { kind, planId: itemId };
+          let body;
+          if (kind === 'deposit') {
+            const input = document.getElementById('km-deposit-amount');
+            const amountUsdCents = parseUsdToCents(input?.value);
+            const min = host.dataset.minCents === '' ? null : Number(host.dataset.minCents);
+            const max = host.dataset.maxCents === '' ? null : Number(host.dataset.maxCents);
+            const problem = amountError(amountUsdCents, min, max, 'deposit');
+            if (problem) {
+              setCheckoutStatus(host, problem, 'error');
+              input?.focus();
+              throw new Error('INVALID_DEPOSIT_AMOUNT');
+            }
+            body = { kind: 'deposit', amountUsdCents };
+          } else {
+            body = kind === 'coins' ? { kind, packageId: itemId } : { kind, planId: itemId };
+          }
+          setCheckoutStatus(host, 'Creating your PayPal order…', 'pending');
           try {
             const result = await api('/api/payments/paypal/orders', { method: 'POST', body: JSON.stringify(body) });
             const orderId = result?.orderId || result?.id || result?.order?.id;
             if (!orderId) throw new Error('ORDER_NOT_CREATED');
+            setCheckoutStatus(host, kind === 'deposit'
+              ? 'Complete the payment in PayPal. Your deposit is credited only after KindMeet confirms the capture.'
+              : 'Complete the payment in PayPal. KindMeet confirms every purchase on the server.', 'pending');
             return orderId;
           } catch (error) {
-            toast(error.status === 503 ? 'PayPal checkout is not available yet. Nothing was charged.' : messageFor(error), 'error');
+            const text = error.status === 503
+              ? 'PayPal checkout is not available yet. Nothing was charged.'
+              : `Could not start PayPal checkout. ${walletError(error)} Nothing was charged.`;
+            setCheckoutStatus(host, text, 'error');
+            toast(text, 'error');
             throw error;
           }
         },
         onApprove: async (data) => {
+          setCheckoutStatus(host, 'PayPal approved the payment — confirming it with KindMeet…', 'pending');
           try {
-            await api(`/api/payments/paypal/orders/${encodeURIComponent(data.orderID)}/capture`, {
+            const result = await api(`/api/payments/paypal/orders/${encodeURIComponent(data.orderID)}/capture`, {
               method: 'POST', body: JSON.stringify({ paypalOrderId: data.orderID }),
             });
-            toast('Payment confirmed by KindMeet. Thank you!', 'success');
-            if (onCaptured) await onCaptured();
+            const captureStatus = result?.status || result?.payment?.status || result?.transaction?.status || result?.deposit?.status || '';
+            if (/pending|processing/i.test(captureStatus)) {
+              setCheckoutStatus(host, 'PayPal approved the payment and KindMeet is still confirming it. It will appear in your wallet history once confirmed — please do not pay again.', 'pending');
+              toast('Payment pending confirmation by KindMeet.', 'info', 6000);
+              if (onCaptured) await onCaptured({ kind, status: 'pending', result });
+              return;
+            }
+            setCheckoutStatus(host, kind === 'deposit'
+              ? 'Deposit confirmed by KindMeet and added to your wallet.'
+              : 'Payment confirmed by KindMeet. Thank you!', 'success');
+            toast(kind === 'deposit' ? 'Deposit confirmed by KindMeet.' : 'Payment confirmed by KindMeet. Thank you!', 'success');
+            if (onCaptured) await onCaptured({ kind, status: 'success', result });
           } catch {
-            toast('PayPal approved the payment, but KindMeet could not confirm it yet. Check your payment history before paying again.', 'error', 6000);
+            setCheckoutStatus(host, 'PayPal approved the payment, but KindMeet could not confirm it yet. Check your wallet history before paying again — do not pay twice.', 'error');
+            toast('PayPal approved the payment, but KindMeet could not confirm it yet. Check your wallet history before paying again.', 'error', 6000);
           }
         },
-        onCancel: () => toast('Checkout cancelled. Nothing was charged.', 'info'),
-        onError: () => toast('PayPal checkout failed. Nothing was charged.', 'error'),
-      }).render(host).catch(() => { host.innerHTML = '<p class="muted small">PayPal checkout is unavailable right now.</p>'; });
+        onCancel: () => {
+          setCheckoutStatus(host, 'Checkout cancelled. Nothing was charged and your wallet balance has not changed.', 'cancelled');
+          toast('Checkout cancelled. Nothing was charged.', 'info');
+        },
+        onError: () => {
+          setCheckoutStatus(host, 'PayPal checkout failed. Nothing was charged and your wallet balance has not changed.', 'error');
+          toast('PayPal checkout failed. Nothing was charged.', 'error');
+        },
+      }).render(host).catch(() => {
+        host.innerHTML = '<p class="muted small">PayPal checkout is unavailable right now.</p>';
+        setCheckoutStatus(host, 'PayPal checkout is unavailable right now. Nothing was charged.', 'error');
+      });
     });
   }
-  const checkoutHost = (kind, id) => `<div data-paypal-checkout data-kind="${esc(kind)}" data-item-id="${esc(id)}"><p class="muted small">Loading checkout…</p></div>`;
+  const checkoutHost = (kind, id = '', extra = '') => `<div data-paypal-checkout data-kind="${esc(kind)}" data-item-id="${esc(id)}" ${extra}><p class="muted small">Loading checkout…</p></div>`;
+  /* Direct PayPal purchase: a clear alternative that neither spends nor
+     tops up the wallet balance. */
+  const directPayPal = (kind, id) => `<div class="km-direct-paypal" data-checkout-scope>
+      <p class="muted small"><b>Or pay directly with PayPal</b> — this does not use or top up your wallet balance.</p>
+      ${checkoutHost(kind, id)}
+      <div data-checkout-status class="notice" role="status" hidden></div></div>`;
+
+  /* Buy coins / premium from the wallet balance, with an explicit confirm
+     step. One idempotency key per attempt; a failed attempt keeps its key
+     so retrying cannot double-charge. */
+  function walletBuyBlock({ kind, id, label, priceCents, balanceUsdCents, signedIn = true, depositHref = 'wallet.html#deposit' }) {
+    if (!signedIn) return `<a class="btn btn-primary full" href="login.html?next=${esc(page)}.html">Sign in to buy</a>`;
+    const insufficient = priceCents != null && balanceUsdCents != null && priceCents > balanceUsdCents;
+    return `<div class="km-buy" data-buy-scope>
+      <button class="btn btn-primary full" type="button" data-buy-kind="${esc(kind)}" data-buy-id="${esc(id)}"
+        data-buy-label="${esc(label)}" data-buy-price-cents="${priceCents == null ? '' : esc(priceCents)}" ${insufficient ? 'disabled' : ''}>
+        Pay ${priceCents == null ? '' : `${esc(usdCents(priceCents))} `}from wallet</button>
+      ${insufficient ? `<p class="muted small">Insufficient wallet balance (${esc(usdCents(balanceUsdCents))} available).
+        <a href="${esc(depositHref)}">Deposit ${esc(usdCents(priceCents - balanceUsdCents))} more</a> to pay from your wallet, or pay directly with PayPal below.</p>` : ''}
+      <div data-buy-confirm></div>
+      <div data-buy-status class="notice" role="status" hidden></div>
+    </div>`;
+  }
+  function bindWalletPurchases(root, rerender) {
+    root.querySelectorAll('[data-buy-kind]').forEach((button) => {
+      button.addEventListener('click', () => {
+        const scope = button.closest('[data-buy-scope]');
+        const confirm = scope?.querySelector('[data-buy-confirm]');
+        const status = scope?.querySelector('[data-buy-status]');
+        if (!confirm || confirm.dataset.open) return;
+        confirm.dataset.open = '1';
+        confirm.dataset.idempotencyKey = idempotencyKey();
+        const price = button.dataset.buyPriceCents === '' ? 'the listed price' : usdCents(Number(button.dataset.buyPriceCents));
+        confirm.innerHTML = `<div class="km-confirm" role="group" aria-label="Confirm purchase">
+          <p><b>Confirm purchase</b></p>
+          <p class="muted">Pay ${esc(price)} from your KindMeet wallet for ${esc(button.dataset.buyLabel)}?
+            Your wallet is charged only if KindMeet confirms the purchase.</p>
+          <div class="km-actions">
+            <button class="btn btn-primary" type="button" data-buy-confirm-btn>Confirm — pay from wallet</button>
+            <button class="btn btn-outline" type="button" data-buy-cancel>Cancel</button>
+          </div></div>`;
+        button.disabled = true;
+        confirm.querySelector('[data-buy-cancel]').addEventListener('click', () => {
+          confirm.innerHTML = '';
+          delete confirm.dataset.open;
+          delete confirm.dataset.idempotencyKey;
+          button.disabled = false;
+        });
+        confirm.querySelector('[data-buy-confirm-btn]').addEventListener('click', async (event) => {
+          const confirmButton = event.target;
+          confirmButton.disabled = true;
+          if (status) { status.hidden = false; status.className = 'notice'; status.textContent = 'Processing… KindMeet is confirming your purchase.'; }
+          const isCoins = button.dataset.buyKind === 'coins';
+          const endpoint = isCoins ? '/api/wallet/buy-coins' : '/api/wallet/buy-premium';
+          const body = isCoins
+            ? { packageId: button.dataset.buyId, idempotencyKey: confirm.dataset.idempotencyKey }
+            : { planId: button.dataset.buyId, idempotencyKey: confirm.dataset.idempotencyKey };
+          try {
+            const result = await api(endpoint, { method: 'POST', body: JSON.stringify(body) });
+            toast('Purchase confirmed by KindMeet.', 'success');
+            await rerender({ kind: 'success', text: `Purchase confirmed by KindMeet: ${button.dataset.buyLabel}. Your updated balance and plan are shown on this page.`, result });
+          } catch (error) {
+            if (status) {
+              status.hidden = false;
+              status.className = 'notice error';
+              status.textContent = error.status === 503
+                ? 'Wallet purchases are not available yet. Your balance has not changed.'
+                : walletError(error);
+            }
+            confirmButton.disabled = false;
+          }
+        });
+      });
+    });
+  }
 
   /* Shared tables/forms */
+  /* Unified wallet history: deposits, transfers in/out, coin and premium
+     purchases — USD cents and coins, with reference, time and status. */
   function transactionRows(txs) {
-    if (!txs.length) return emptyRow('No transactions yet.');
-    return `<div class="km-table-wrap"><table class="km-table"><thead><tr><th>Date</th><th>Description</th><th>Status</th><th>Amount</th></tr></thead><tbody>
-      ${txs.map((tx) => { const amount = Number(tx.amountCoins ?? tx.amount ?? 0); return `<tr><td>${esc(when(tx.createdAt))}</td><td>${esc(tx.description || tx.reason || tx.type || 'Wallet transaction')}</td><td>${esc(tx.status || '')}</td><td class="${amount >= 0 ? 'km-amount-pos' : 'km-amount-neg'}">${amount >= 0 ? '+' : ''}${esc(coins(amount))}</td></tr>`; }).join('')}
-      </tbody></table></div>`;
+    if (!txs.length) return emptyRow('No wallet activity yet. Deposits, money you send or receive, and purchases will appear here.');
+    return `<div class="km-tx-list">${txs.map((tx) => {
+      const usd = tx.amountUsdCents == null ? null : Number(tx.amountUsdCents);
+      const coinAmount = tx.amountCoins == null ? null : Number(tx.amountCoins);
+      const primary = (usd || coinAmount || 0);
+      const direction = primary > 0 ? 'Incoming' : primary < 0 ? 'Outgoing' : '';
+      const amounts = [signedUsdCents(usd, tx.currency || 'USD'), signedCoins(coinAmount)].filter(Boolean);
+      const counterparty = tx.counterpartyUserId ? `Member ${String(tx.counterpartyUserId).slice(0, 8)}…` : '';
+      return `<article class="km-tx">
+        <div class="km-tx-main">
+          <p class="km-tx-title">${esc(tx.description || humanType(tx.type))}</p>
+          <p class="km-tx-meta">${esc([direction, when(tx.createdAt), counterparty].filter(Boolean).join(' · '))}</p>
+          ${tx.reference ? `<p class="km-tx-ref">Ref ${esc(tx.reference)}</p>` : ''}
+        </div>
+        <div class="km-tx-side">
+          ${amounts.length ? amounts.map((amount) => `<span class="${amount.startsWith('+') ? 'km-amount-pos' : 'km-amount-neg'}">${esc(amount)}</span>`).join('') : '<span class="muted">—</span>'}
+          ${statusChip(tx.status)}
+        </div>
+      </article>`;
+    }).join('')}</div>`;
   }
-  function paymentRows(payments) {
-    if (!payments.length) return emptyRow('No payments yet.');
-    return `<div class="km-table-wrap"><table class="km-table"><thead><tr><th>Date</th><th>Item</th><th>Status</th><th>Amount</th></tr></thead><tbody>
-      ${payments.map((p) => `<tr><td>${esc(when(p.createdAt))}</td><td>${esc(p.description || p.kind || p.type || 'PayPal payment')}</td><td>${esc(p.status || '')}</td><td>${esc(money(p.amount ?? p.price, p.currency || 'USD'))}</td></tr>`).join('')}
-      </tbody></table></div>`;
+  function walletBalanceCards(wallet, walletPrefix = '') {
+    const pending = wallet.pendingUsdCents;
+    return `<div class="km-grid km-balances">
+      <section class="km-card km-balance"><span class="km-stat-label">Available balance (USD)</span>
+        <div class="km-stat-value">${esc(usdCents(wallet.balanceUsdCents))}</div>
+        <p class="km-stat-sub">Spendable now: send money, buy coins or pay for premium.</p>
+        <div class="km-actions"><a class="btn btn-primary btn-sm" href="${walletPrefix}#deposit">Deposit</a>
+        <a class="btn btn-outline btn-sm" href="${walletPrefix}#send-money">Send money</a>
+        <a class="btn btn-outline btn-sm" href="earnings.html">Earnings &amp; withdrawals</a></div></section>
+      <section class="km-card"><span class="km-stat-label">Pending (USD)</span>
+        <div class="km-stat-value">${esc(usdCents(pending))}</div>
+        <p class="km-stat-sub">${pending ? 'Waiting for confirmation — not spendable until KindMeet confirms it.' : 'Nothing is waiting for confirmation.'}</p></section>
+      <section class="km-card"><span class="km-stat-label">Coin balance</span>
+        <div class="km-stat-value">${wallet.balanceCoins == null ? '—' : esc(coins(wallet.balanceCoins))}</div>
+        <p class="km-stat-sub">Coins are separate from your USD balance.</p></section>
+    </div>`;
   }
   function withdrawalRows(rows) {
     if (!rows.length) return emptyRow('No withdrawal requests yet.');
@@ -164,42 +432,211 @@
     });
   }
 
-  async function renderWallet(host) {
-    const head = hero('Wallet', 'Your KindMeet wallet', 'Coins, purchases and withdrawals in one place.');
+  /* Send money: look the recipient up first, show who they are, then an
+     explicit confirm step. One idempotency key per confirmed attempt. */
+  function bindSendMoney(host, wallet, limits, rerender) {
+    const queryInput = host.querySelector('#km-recipient-query');
+    const lookupButton = host.querySelector('[data-recipient-lookup]');
+    const resultBox = host.querySelector('[data-recipient-result]');
+    const details = host.querySelector('[data-send-details]');
+    const confirmBox = host.querySelector('[data-send-confirm]');
+    const status = host.querySelector('[data-send-status]');
+    if (!queryInput || !lookupButton) return;
+    let recipient = null;
+    const setStatus = (text, isError = false) => {
+      status.hidden = !text;
+      status.textContent = text || '';
+      status.className = `notice${isError ? ' error' : ''}`;
+    };
+    const clearAttempt = () => { confirmBox.innerHTML = ''; delete confirmBox.dataset.idempotencyKey; };
+    queryInput.addEventListener('input', () => {
+      recipient = null;
+      resultBox.innerHTML = '';
+      details.hidden = true;
+      clearAttempt();
+      setStatus('');
+    });
+    lookupButton.addEventListener('click', async () => {
+      const q = queryInput.value.trim();
+      if (!q) { setStatus('Enter the recipient’s member ID, referral code or email first.', true); queryInput.focus(); return; }
+      lookupButton.disabled = true;
+      setStatus('Looking up recipient…');
+      try {
+        const data = await api(`/api/wallet/recipient?q=${encodeURIComponent(q)}`);
+        const found = data?.recipient || data;
+        if (!found?.id) throw Object.assign(new Error('RECIPIENT_NOT_FOUND'), { status: 404 });
+        const myId = (typeof myUserId === 'function' ? myUserId() : '') || getSession()?.id || '';
+        if (myId && String(found.id) === String(myId)) {
+          recipient = null;
+          details.hidden = true;
+          resultBox.innerHTML = '';
+          setStatus('That is your own account — you cannot send money to yourself.', true);
+          return;
+        }
+        recipient = found;
+        clearAttempt();
+        setStatus('');
+        resultBox.innerHTML = `<div class="km-recipient" role="status">
+          <div><b>${esc(found.displayName || 'KindMeet member')}</b>
+          <p class="muted">${esc(found.city || 'City not shown')}</p></div>
+          <span class="km-chip">Recipient found</span></div>
+          <p class="muted small">Check this is the right person before sending. Money sent to the wrong member may not be recoverable.</p>`;
+        details.hidden = false;
+        host.querySelector('#km-send-amount')?.focus();
+      } catch (error) {
+        recipient = null;
+        details.hidden = true;
+        resultBox.innerHTML = '';
+        setStatus(error.status === 503
+          ? 'Sending money is not available yet. Your balance has not changed.'
+          : walletError(error), true);
+      } finally { lookupButton.disabled = false; }
+    });
+    host.querySelector('[data-send-review]')?.addEventListener('click', () => {
+      if (!recipient) { setStatus('Find the recipient first, so you can check who you are sending to.', true); return; }
+      const amountUsdCents = parseUsdToCents(host.querySelector('#km-send-amount')?.value);
+      const problem = amountError(amountUsdCents, limits.minTransferUsdCents, limits.maxTransferUsdCents, 'transfer');
+      if (problem) { setStatus(problem, true); return; }
+      if (wallet.balanceUsdCents != null && amountUsdCents > Number(wallet.balanceUsdCents)) {
+        setStatus(`Insufficient wallet balance: you have ${usdCents(wallet.balanceUsdCents)} available. Deposit more USD first — nothing was sent.`, true);
+        return;
+      }
+      const note = host.querySelector('#km-send-note')?.value.trim() || '';
+      confirmBox.dataset.idempotencyKey = idempotencyKey();
+      setStatus('');
+      confirmBox.innerHTML = `<div class="km-confirm" role="group" aria-label="Confirm transfer">
+        <p><b>Confirm transfer</b></p>
+        <p>Send <b>${esc(usdCents(amountUsdCents))}</b> to <b>${esc(recipient.displayName || 'KindMeet member')}</b>${recipient.city ? ` (${esc(recipient.city)})` : ''}?</p>
+        ${note ? `<p class="muted">Note: ${esc(note)}</p>` : ''}
+        <p class="muted">This moves money out of your wallet as soon as KindMeet confirms it. It cannot be undone from this page.</p>
+        <div class="km-actions">
+          <button class="btn btn-primary" type="button" data-send-confirm-btn>Confirm — send ${esc(usdCents(amountUsdCents))}</button>
+          <button class="btn btn-outline" type="button" data-send-back>Back</button>
+        </div></div>`;
+      confirmBox.querySelector('[data-send-back]').addEventListener('click', clearAttempt);
+      confirmBox.querySelector('[data-send-confirm-btn]').addEventListener('click', async (event) => {
+        const confirmButton = event.target;
+        confirmButton.disabled = true;
+        setStatus('Sending… KindMeet is confirming your transfer.');
+        try {
+          const result = await api('/api/wallet/transfers', {
+            method: 'POST',
+            body: JSON.stringify({
+              recipientId: recipient.id,
+              amountUsdCents,
+              idempotencyKey: confirmBox.dataset.idempotencyKey,
+              ...(note ? { note } : {}),
+            }),
+          });
+          const reference = result?.reference || result?.transaction?.reference || result?.transfer?.reference || '';
+          toast('Transfer confirmed by KindMeet.', 'success');
+          await rerender({ kind: 'success', text: `Sent ${usdCents(amountUsdCents)} to ${recipient.displayName || 'KindMeet member'}. Transfer confirmed by KindMeet.${reference ? ` Reference ${reference}.` : ''} Your updated balance and history are shown below.` });
+        } catch (error) {
+          setStatus(error.status === 503
+            ? 'Sending money is not available yet. Your balance has not changed.'
+            : walletError(error), true);
+          confirmButton.disabled = false;
+        }
+      });
+    });
+  }
+
+  async function renderWallet(host, flash) {
+    const head = hero('Wallet', 'Your KindMeet wallet', 'One USD balance for deposits, sending money, coins and premium — plus your coin balance.');
     if (!isSignedIn()) { host.innerHTML = head + signInPanel('wallet'); return; }
     host.innerHTML = head + loading;
     try {
-      const [wallet, config, history, withdrawals] = await Promise.all([
-        api('/api/wallet'), publicConfig().catch(() => ({})),
-        api('/api/payments/history').catch((error) => ({ error })),
-        api('/api/wallet/withdrawals').catch((error) => ({ error })),
+      const [wallet, config, mine] = await Promise.all([
+        api('/api/wallet'),
+        publicConfig().catch(() => ({})),
+        api('/api/subscriptions/me').catch((error) => ({ error })),
       ]);
+      const limits = walletLimits(config);
       const packages = listOf(config, 'coinPackages');
+      const plans = listOf(config, 'plans');
+      const subscription = mine && !mine.error ? (mine.subscription ?? mine) : null;
+      const balanceUsdCents = wallet.balanceUsdCents == null ? null : Number(wallet.balanceUsdCents);
       host.innerHTML = `${head}
-        <div class="km-grid">
-          <section class="km-card km-balance"><span class="km-stat-label">Coin balance</span>
-            <div class="km-stat-value">${esc(coins(wallet.balanceCoins))}</div>
-            <p class="km-stat-sub">Use coins for premium features as they become available.</p></section>
-          <section class="km-card"><h2>Withdraw</h2><p class="muted">Request a payout of your coin balance.</p>
-            <a class="btn btn-outline" href="earnings.html">Go to Earnings</a></section>
-        </div>
-        <section class="km-card"><h2>Buy coins</h2>
-          ${packages.length ? `<div class="km-grid">${packages.map((pkg) => `<article class="km-card">
-            <span class="km-stat-label">${esc(pkg.name || pkg.title || 'Coin package')}</span>
-            <div class="km-stat-value">${esc(coins(pkg.coins ?? pkg.amountCoins ?? pkg.coinAmount))}</div>
-            <p class="km-stat-sub">${esc(money(pkg.price ?? pkg.priceUsd ?? pkg.amount, pkg.currency || 'USD'))}</p>
-            ${checkoutHost('coins', pkg.id)}</article>`).join('')}</div>`
-            : unavailable('Coin packages unavailable', 'No coin packages are configured right now.')}
+        ${flashHtml(flash)}
+        ${walletBalanceCards(wallet)}
+        <section class="km-card km-anchor" id="deposit" data-checkout-scope>
+          <h2>Deposit USD with PayPal</h2>
+          <p class="muted">Top up your wallet balance. ${esc(limitsText(limits.minDepositUsdCents, limits.maxDepositUsdCents))}
+            The deposit is credited only after KindMeet confirms the PayPal capture; pending deposits are not spendable.</p>
+          <div class="km-field"><label for="km-deposit-amount">Deposit amount (USD)</label>
+            <input class="input km-amount-input" id="km-deposit-amount" name="amountUsd" type="number" inputmode="decimal"
+              min="${limits.minDepositUsdCents == null ? '0.01' : esc((limits.minDepositUsdCents / 100).toFixed(2))}"
+              ${limits.maxDepositUsdCents == null ? '' : `max="${esc((limits.maxDepositUsdCents / 100).toFixed(2))}"`}
+              step="0.01" placeholder="10.00" autocomplete="off"></div>
+          ${checkoutHost('deposit', '', `data-min-cents="${limits.minDepositUsdCents == null ? '' : esc(limits.minDepositUsdCents)}" data-max-cents="${limits.maxDepositUsdCents == null ? '' : esc(limits.maxDepositUsdCents)}"`)}
+          <div data-checkout-status class="notice" role="status" hidden></div>
         </section>
-        <section class="km-card"><h2>Wallet transactions</h2>${transactionRows(listOf(wallet, 'transactions'))}</section>
-        <section class="km-card"><h2>Payment history</h2>${history.error ? errorBox(history.error, 'wallet') : paymentRows(listOf(history, 'payments', 'history'))}</section>
-        <section class="km-card"><h2>Withdrawals</h2>${withdrawals.error ? errorBox(withdrawals.error, 'wallet') : withdrawalRows(listOf(withdrawals, 'withdrawals'))}</section>`;
-      await mountPayPalCheckouts(config, () => renderWallet(host));
+        <section class="km-card km-anchor" id="send-money">
+          <h2>Send money</h2>
+          <p class="muted">Send USD from your wallet to another KindMeet member. ${esc(limitsText(limits.minTransferUsdCents, limits.maxTransferUsdCents))}
+            You will see the recipient and confirm before anything is sent.</p>
+          <div class="km-field"><label for="km-recipient-query">Recipient member ID, referral code or email</label>
+            <div class="km-inline">
+              <input class="input" id="km-recipient-query" name="recipient" autocomplete="off" placeholder="Member ID, referral code or email">
+              <button class="btn btn-outline" type="button" data-recipient-lookup>Find recipient</button>
+            </div></div>
+          <div data-recipient-result></div>
+          <div data-send-details hidden>
+            <div class="km-field"><label for="km-send-amount">Amount (USD)</label>
+              <input class="input km-amount-input" id="km-send-amount" name="amountUsd" type="number" inputmode="decimal"
+                min="${limits.minTransferUsdCents == null ? '0.01' : esc((limits.minTransferUsdCents / 100).toFixed(2))}"
+                ${limits.maxTransferUsdCents == null ? '' : `max="${esc((limits.maxTransferUsdCents / 100).toFixed(2))}"`}
+                step="0.01" placeholder="5.00" autocomplete="off"></div>
+            <div class="km-field"><label for="km-send-note">Note (optional)</label>
+              <input class="input" id="km-send-note" name="note" maxlength="140" autocomplete="off" placeholder="What is this for?"></div>
+            <button class="btn btn-primary" type="button" data-send-review>Review transfer</button>
+          </div>
+          <div data-send-confirm></div>
+          <div data-send-status class="notice" role="status" hidden></div>
+        </section>
+        <section class="km-card km-anchor" id="buy-coins"><h2>Buy coins</h2>
+          <p class="muted">Pay from your wallet balance (${esc(usdCents(balanceUsdCents))} available), or pay directly with PayPal.</p>
+          ${packages.length ? `<div class="km-grid">${packages.map((pkg) => {
+            const priceCents = priceCentsOf(pkg);
+            const coinAmount = pkg.coins ?? pkg.amountCoins ?? pkg.coinAmount;
+            return `<article class="km-card km-pack">
+              <span class="km-stat-label">${esc(pkg.name || pkg.title || 'Coin package')}</span>
+              <div class="km-stat-value">${coinAmount == null ? '—' : esc(coins(coinAmount))}</div>
+              <p class="km-stat-sub">${priceCents == null ? 'Price shown at checkout' : esc(usdCents(priceCents))}</p>
+              ${walletBuyBlock({ kind: 'coins', id: pkg.id, label: `${coinAmount == null ? 'coins' : coins(coinAmount)} (${pkg.name || 'coin package'})`, priceCents, balanceUsdCents, depositHref: '#deposit' })}
+              ${directPayPal('coins', pkg.id)}
+            </article>`;
+          }).join('')}</div>`
+            : unavailable('Coin packages unavailable', 'No coin packages are configured right now. Nothing will be charged.')}
+        </section>
+        <section class="km-card km-anchor" id="premium"><h2>Premium</h2>
+          ${mine.error ? `<p class="muted">Your current plan could not be loaded right now.</p>`
+            : subscription && (subscription.planId || subscription.plan || subscription.status)
+              ? `<p><b>${esc(subscription.plan?.name || subscription.planName || subscription.planId || 'KindMeet plan')}</b>
+                 ${statusChip(subscription.status || 'active')}
+                 ${subscriptionExpiry(subscription) ? `<span class="muted">Until ${esc(when(subscriptionExpiry(subscription)))}</span>` : ''}</p>`
+              : '<p class="muted">You are on the free plan. Pay for premium from your wallet balance, or directly with PayPal.</p>'}
+          ${plans.length ? `<div class="plans">${plans.map((plan) => planCard(plan, {
+            currentPlanId: subscription?.planId || subscription?.plan?.id,
+            expiry: subscriptionExpiry(subscription),
+            balanceUsdCents, signedIn: true, depositHref: '#deposit',
+          })).join('')}</div>`
+            : unavailable('Plans unavailable', 'No membership plans are configured right now. The free plan remains available.')}
+        </section>
+        <section class="km-card km-anchor" id="history"><h2>Wallet history</h2>
+          <p class="muted">Deposits, transfers in and out, and coin and premium purchases in one history.</p>
+          ${transactionRows(listOf(wallet, 'transactions'))}</section>`;
+      bindSendMoney(host, wallet, limits, (nextFlash) => renderWallet(host, nextFlash));
+      bindWalletPurchases(host, (nextFlash) => renderWallet(host, nextFlash));
+      await mountPayPalCheckouts(config, (info) => renderWallet(host, payPalFlash(info)));
+      const anchor = ['deposit', 'send-money', 'buy-coins', 'premium', 'history'].includes(location.hash.slice(1))
+        ? document.getElementById(location.hash.slice(1)) : null;
+      if (anchor && !flash) anchor.scrollIntoView();
     } catch (error) { host.innerHTML = head + errorBox(error, 'wallet'); }
   }
 
   async function renderEarnings(host) {
-    const head = hero('Earnings', 'Your earnings', 'Referral rewards and payouts.');
+    const head = hero('Earnings', 'Your earnings', 'Your USD and coin balances, referral rewards and coin withdrawals.');
     if (!isSignedIn()) { host.innerHTML = head + signInPanel('earnings'); return; }
     host.innerHTML = head + loading;
     try {
@@ -208,37 +645,53 @@
         api('/api/referrals/me').catch((error) => ({ error })),
         api('/api/wallet/withdrawals').catch((error) => ({ error })),
       ]);
-      const earningTxs = listOf(wallet, 'transactions').filter((tx) => /earn|referral|reward|bonus/i.test(`${tx.type || ''} ${tx.description || ''} ${tx.reason || ''}`));
+      const earningTxs = listOf(wallet, 'transactions').filter((tx) => /earn|referral|reward|bonus/i.test(`${tx.type || ''} ${tx.description || ''}`));
+      const referralUsd = referrals.error ? null : (referrals.earningsUsdCents ?? referrals.earningsUSDcents ?? null);
       host.innerHTML = `${head}
-        <div class="km-grid">
-          <section class="km-card km-balance"><span class="km-stat-label">Coin balance</span><div class="km-stat-value">${esc(coins(wallet.balanceCoins))}</div></section>
-          <section class="km-card"><span class="km-stat-label">Referral earnings</span>
-            <div class="km-stat-value">${referrals.error ? '—' : esc(coins(referrals.earningsCoins))}</div>
-            <p class="km-stat-sub"><a href="referrals.html">Invite friends and earn coins</a></p></section>
-        </div>
-        <section class="km-card"><h2>Request a withdrawal</h2>${withdrawalForm(wallet.balanceCoins)}</section>
+        ${walletBalanceCards(wallet, 'wallet.html')}
+        <section class="km-card"><span class="km-stat-label">Referral earnings</span>
+          <div class="km-stat-value">${referrals.error ? '—' : esc(coins(referrals.earningsCoins))}</div>
+          ${referralUsd == null ? '' : `<p class="km-stat-sub">Plus ${esc(usdCents(referralUsd))} in USD referral earnings.</p>`}
+          <p class="km-stat-sub"><a href="referrals.html">Invite friends and earn</a> ·
+          <a href="wallet.html#deposit">Deposit USD</a> · <a href="wallet.html#send-money">Send money</a></p></section>
+        <section class="km-card"><h2>Request a coin withdrawal</h2>
+          <p class="muted">Withdrawals pay out your coin balance. Your USD wallet balance is spent or sent from the <a href="wallet.html">wallet page</a>.</p>
+          ${withdrawalForm(wallet.balanceCoins)}</section>
         <section class="km-card"><h2>Withdrawal history</h2>${withdrawals.error ? errorBox(withdrawals.error, 'earnings') : withdrawalRows(listOf(withdrawals, 'withdrawals'))}</section>
-        <section class="km-card"><h2>Earning transactions</h2>${transactionRows(earningTxs)}</section>`;
+        <section class="km-card"><h2>Earning transactions</h2>${transactionRows(earningTxs)}
+          <p class="muted small">Full history — deposits, transfers and purchases — is on the <a href="wallet.html#history">wallet page</a>.</p></section>`;
       bindWithdrawalForm(host, () => renderEarnings(host));
     } catch (error) { host.innerHTML = head + errorBox(error, 'earnings'); }
   }
 
   async function renderReferrals(host) {
-    const head = hero('Referrals', 'Invite friends', 'Share KindMeet and earn coins when friends join.');
+    const head = hero('Referrals', 'Invite friends', 'Share KindMeet, earn rewards when friends join, and receive wallet money with your referral code.');
     if (!isSignedIn()) { host.innerHTML = head + signInPanel('referrals'); return; }
     host.innerHTML = head + loading;
     try {
-      const data = await api('/api/referrals/me');
+      const [data, wallet] = await Promise.all([
+        api('/api/referrals/me'),
+        api('/api/wallet').catch(() => null),
+      ]);
       const referrals = listOf(data, 'referrals');
+      const referralUsd = data.earningsUsdCents ?? data.earningsUSDcents ?? null;
+      const memberId = getSession()?.id || '';
       host.innerHTML = `${head}
         <section class="km-card"><h2>Your referral code</h2>
           <div class="km-code-box"><span class="km-code">${esc(data.code || '—')}</span>
           ${data.code ? `<button class="btn btn-soft" type="button" data-km-copy="${esc(data.code)}">Copy code</button>` : ''}</div>
           ${data.link ? `<p class="km-link-text">${esc(data.link)}</p><div class="km-actions"><button class="btn btn-primary" type="button" data-km-copy="${esc(data.link)}">Copy invite link</button></div>` : ''}
+          <p class="muted">Friends can also send you wallet money using this referral code${memberId ? ', your member ID' : ''} or your email on the <a href="wallet.html#send-money">wallet page</a>.</p>
+          ${memberId ? `<p class="muted small">Your member ID: <span class="km-mono">${esc(memberId)}</span>
+            <button class="btn btn-soft btn-sm" type="button" data-km-copy="${esc(memberId)}">Copy member ID</button></p>` : ''}
         </section>
         <div class="km-grid">
           <section class="km-card"><span class="km-stat-label">Friends joined</span><div class="km-stat-value">${referrals.length}</div></section>
-          <section class="km-card"><span class="km-stat-label">Coins earned</span><div class="km-stat-value">${esc(coins(data.earningsCoins))}</div></section>
+          <section class="km-card"><span class="km-stat-label">Coins earned</span><div class="km-stat-value">${esc(coins(data.earningsCoins))}</div>
+            ${referralUsd == null ? '' : `<p class="km-stat-sub">Plus ${esc(usdCents(referralUsd))} USD earned.</p>`}</section>
+          ${wallet ? `<section class="km-card"><span class="km-stat-label">Wallet balance (USD)</span>
+            <div class="km-stat-value">${esc(usdCents(wallet.balanceUsdCents))}</div>
+            <p class="km-stat-sub">${esc(coins(wallet.balanceCoins))} · <a href="wallet.html">Open wallet</a></p></section>` : ''}
         </div>
         <section class="km-card"><h2>Your referrals</h2>
           ${referrals.length ? `<div class="km-list">${referrals.map((r) => `<div class="km-row"><div><b>${esc(r.displayName || r.name || r.email || 'KindMeet member')}</b><p>${esc(when(r.createdAt || r.joinedAt))}</p></div><span class="km-chip">${esc(r.status || 'joined')}</span></div>`).join('')}</div>`
@@ -364,41 +817,61 @@
     });
   }
 
-  /* Membership / premium plans from public config + current subscription */
-  function planCard(plan, currentPlanId) {
+  /* Membership / premium plans from public config + current subscription.
+     Pay from the USD wallet balance, or directly with PayPal as a clear
+     alternative that does not touch the wallet. */
+  function planCard(plan, ctx = {}) {
+    const priceCents = priceCentsOf(plan);
     const interval = plan.interval || plan.billingPeriod || plan.period || '';
+    const duration = plan.durationDays ? `${plan.durationDays} days` : '';
     const perks = plan.features || plan.perks || [];
-    const isCurrent = currentPlanId && String(currentPlanId) === String(plan.id);
+    const isCurrent = ctx.currentPlanId && String(ctx.currentPlanId) === String(plan.id);
+    const suffix = interval ? `per ${interval}` : duration ? `for ${duration}` : '';
     return `<article class="card plan${plan.popular ? ' popular' : ''}${isCurrent ? ' selected' : ''}">
       ${plan.popular ? '<span class="plan-flag">Most popular</span>' : ''}
       <h3>${esc(plan.name || 'KindMeet plan')}</h3><p class="muted">${esc(plan.description || plan.tagline || '')}</p>
-      <div class="price"><b>${esc(money(plan.price ?? plan.priceUsd ?? plan.amount, plan.currency || 'USD'))}</b><span>${esc(interval ? `per ${interval}` : '')}</span></div>
+      <div class="price"><b>${priceCents == null ? 'Price at checkout' : esc(usdCents(priceCents, plan.currency || 'USD'))}</b><span>${esc(suffix)}</span></div>
       ${Array.isArray(perks) && perks.length ? `<ul class="check-list">${perks.map((perk) => `<li>${esc(perk)}</li>`).join('')}</ul>` : ''}
-      ${isCurrent ? '<p class="notice">This is your current plan.</p>' : checkoutHost('premium', plan.id)}
+      ${isCurrent
+        ? `<p class="notice">This is your current plan.${ctx.expiry ? ` It runs until ${esc(when(ctx.expiry))}.` : ''}</p>`
+        : `${walletBuyBlock({
+            kind: 'premium', id: plan.id,
+            label: `${plan.name || 'KindMeet plan'}${suffix ? ` (${suffix})` : ''}`,
+            priceCents, balanceUsdCents: ctx.balanceUsdCents,
+            signedIn: ctx.signedIn !== false, depositHref: ctx.depositHref || 'wallet.html#deposit',
+          })}
+          ${ctx.signedIn === false ? '<p class="muted small">Sign in to pay from your wallet or with PayPal. Guests are never charged.</p>' : directPayPal('premium', plan.id)}`}
     </article>`;
   }
 
-  async function hydratePlans() {
+  async function hydratePlans(flash) {
     const plansHost = document.getElementById('plans');
     const subscriptionHost = document.getElementById('subscription-panel');
     if (!plansHost && !subscriptionHost) return;
     try {
-      const [config, mine] = await Promise.all([
+      const [config, mine, wallet] = await Promise.all([
         publicConfig(),
         isSignedIn() ? api('/api/subscriptions/me').catch((error) => ({ error })) : Promise.resolve(null),
+        isSignedIn() ? api('/api/wallet').catch(() => null) : Promise.resolve(null),
       ]);
       const subscription = mine && !mine.error ? (mine.subscription ?? mine) : null;
       const hasSubscription = subscription && (subscription.planId || subscription.plan || subscription.status);
+      const expiry = subscriptionExpiry(subscription);
+      const balanceUsdCents = wallet?.balanceUsdCents == null ? null : Number(wallet.balanceUsdCents);
       if (subscriptionHost) {
         if (!isSignedIn()) {
-          subscriptionHost.innerHTML = '<h2>Your subscription</h2><p class="muted">Sign in to see your current plan.</p><a class="btn btn-primary" href="login.html?next=membership.html">Sign in</a>';
+          subscriptionHost.innerHTML = `<h2>Your subscription</h2>${flashHtml(flash)}
+            <p class="muted">Sign in to see your current plan, wallet balance and expiry date. Guests can compare plans below and are never charged.</p>
+            <a class="btn btn-primary" href="login.html?next=${esc(page)}.html">Sign in</a>`;
         } else if (mine.error) {
-          subscriptionHost.innerHTML = `<h2>Your subscription</h2>${errorBox(mine.error, 'membership')}`;
+          subscriptionHost.innerHTML = `<h2>Your subscription</h2>${flashHtml(flash)}${errorBox(mine.error, page)}`;
         } else if (hasSubscription) {
-          subscriptionHost.innerHTML = `<h2>Your subscription</h2>
+          subscriptionHost.innerHTML = `<h2>Your subscription</h2>${flashHtml(flash)}
             <p><b>${esc(subscription.plan?.name || subscription.planName || subscription.planId || 'KindMeet plan')}</b>
-            <span class="km-chip">${esc(subscription.status || 'active')}</span></p>
-            ${subscription.currentPeriodEnd || subscription.endsAt ? `<p class="muted">Current period ends ${esc(when(subscription.currentPeriodEnd || subscription.endsAt))}.</p>` : ''}
+            ${statusChip(subscription.status || 'active')}</p>
+            ${expiry ? `<p class="muted">${subscription.status === 'cancelled' ? 'Access ends' : 'Current period ends'} ${esc(when(expiry))}.</p>` : ''}
+            <p class="muted">Wallet balance: <b>${esc(usdCents(balanceUsdCents))}</b> available${wallet?.pendingUsdCents ? `, ${esc(usdCents(wallet.pendingUsdCents))} pending` : ''}.
+              <a href="wallet.html#deposit">Deposit USD</a> · <a href="wallet.html#history">Wallet history</a></p>
             ${subscription.status !== 'cancelled' ? '<button class="btn btn-outline" type="button" data-km-cancel-subscription>Cancel subscription</button>' : '<p class="muted">Your subscription is cancelled and will not renew.</p>'}
             <div data-status class="notice" role="status"></div>`;
           subscriptionHost.querySelector('[data-km-cancel-subscription]')?.addEventListener('click', async (event) => {
@@ -406,7 +879,7 @@
             try {
               await api('/api/subscriptions/cancel', { method: 'POST' });
               toast('Subscription cancelled. It stays active until the end of the current period.', 'success');
-              await hydratePlans();
+              await hydratePlans({ kind: 'success', text: 'Subscription cancelled. It stays active until the end of the current period.' });
             } catch (error) {
               const status = subscriptionHost.querySelector('[data-status]');
               status.textContent = messageFor(error); status.className = 'notice error';
@@ -414,19 +887,26 @@
             }
           });
         } else {
-          subscriptionHost.innerHTML = '<h2>Your subscription</h2><p class="muted">You are on the free plan. Choose a paid plan below to upgrade.</p>';
+          subscriptionHost.innerHTML = `<h2>Your subscription</h2>${flashHtml(flash)}
+            <p class="muted">You are on the free plan. Choose a paid plan below and pay from your wallet balance, or directly with PayPal.</p>
+            <p class="muted">Wallet balance: <b>${esc(usdCents(balanceUsdCents))}</b> available${wallet?.pendingUsdCents ? `, ${esc(usdCents(wallet.pendingUsdCents))} pending` : ''}.
+              <a href="wallet.html#deposit">Deposit USD</a> · <a href="wallet.html">Open wallet</a></p>`;
         }
       }
       if (plansHost) {
         const plans = listOf(config, 'plans');
         plansHost.innerHTML = plans.length
-          ? plans.map((plan) => planCard(plan, subscription?.planId || subscription?.plan?.id)).join('')
+          ? plans.map((plan) => planCard(plan, {
+              currentPlanId: subscription?.planId || subscription?.plan?.id,
+              expiry, balanceUsdCents, signedIn: isSignedIn(),
+            })).join('')
           : unavailable('Plans unavailable', 'No membership plans are configured right now. The free plan remains available.');
-        await mountPayPalCheckouts(config, hydratePlans);
+        bindWalletPurchases(plansHost, (nextFlash) => hydratePlans(nextFlash));
+        await mountPayPalCheckouts(config, (info) => hydratePlans(payPalFlash(info)));
       }
     } catch (error) {
-      if (plansHost) plansHost.innerHTML = errorBox(error, 'membership');
-      if (subscriptionHost) subscriptionHost.innerHTML = `<h2>Your subscription</h2>${errorBox(error, 'membership')}`;
+      if (plansHost) plansHost.innerHTML = errorBox(error, page);
+      if (subscriptionHost) subscriptionHost.innerHTML = `<h2>Your subscription</h2>${errorBox(error, page)}`;
     }
   }
 

@@ -35,6 +35,7 @@ export function errorHandler(error, req, res, next) {
   if (error?.code === 'P2002') return res.status(409).json({ error: 'CONFLICT' });
   if (error?.code === 'P2025') return res.status(404).json({ error: 'NOT_FOUND' });
   if (error?.code === 'INSUFFICIENT_COINS') return res.status(422).json({ error: 'INSUFFICIENT_COINS' });
+  if (error?.code === 'INSUFFICIENT_FUNDS') return res.status(422).json({ error: 'INSUFFICIENT_FUNDS' });
   // Log identifiers only: Prisma/PayPal error messages can embed submitted
   // values (emails, payout details), which must not land in log storage.
   console.error(JSON.stringify({

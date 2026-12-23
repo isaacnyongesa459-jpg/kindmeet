@@ -6,7 +6,7 @@
  * Works from any base path (GitHub Pages project sites included) because all
  * URLs are resolved relative to the service worker's own location.
  */
-const VERSION = 'kindmeet-v14';
+const VERSION = 'kindmeet-v15';
 const url = (path) => new URL(path, self.location).toString();
 
 const CORE = [
