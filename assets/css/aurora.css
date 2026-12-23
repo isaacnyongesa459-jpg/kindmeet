@@ -1997,7 +1997,7 @@ input[type="checkbox"], input[type="radio"] { accent-color: var(--km-rose); }
 }
 .km-quick-exit:hover { opacity: 1; transform: translateY(-2px) !important; }
 .km-hidden-card { display: none !important; }
-.no-scroll { overflow: hidden; }
+.no-scroll { overflow: hidden; overscroll-behavior: none; }
 
 /* ------------------------------------------------------------------ */
 /* Empty, loading & skeleton states                                    */
@@ -2139,8 +2139,8 @@ body[data-page="admin"] .km-bottom-nav { display: none !important; }
   /* Mobile bottom navigation with safe-area inset */
   .km-bottom-nav {
     display: grid; grid-template-columns: repeat(5, minmax(0, 1fr));
-    position: fixed; left: 0; right: 0; bottom: 0; z-index: 999;
-    background: var(--km-glass);
+    position: fixed; left: 0; right: 0; bottom: 0; z-index: 9999;
+    background: color-mix(in srgb, var(--km-surface) 96%, transparent);
     backdrop-filter: saturate(1.4) blur(16px);
     -webkit-backdrop-filter: saturate(1.4) blur(16px);
     border-top: 1px solid color-mix(in srgb, var(--km-gold) 35%, var(--km-line));
@@ -2159,7 +2159,9 @@ body[data-page="admin"] .km-bottom-nav { display: none !important; }
   .km-bottom-nav a.active {
     color: var(--km-rose); background: var(--km-rose-soft);
   }
-  body { padding-bottom: calc(76px + env(safe-area-inset-bottom)); }
+  body { padding-bottom: calc(90px + env(safe-area-inset-bottom)); }
+  /* Drawer sits under the fixed nav; keep its last links clear of it. */
+  .drawer { padding-bottom: calc(90px + env(safe-area-inset-bottom)); }
   body[data-page="admin"] { padding-bottom: 0; }
   .km-quick-exit { bottom: calc(88px + env(safe-area-inset-bottom)); }
   body[data-page="admin"] .km-quick-exit { bottom: 12px; }

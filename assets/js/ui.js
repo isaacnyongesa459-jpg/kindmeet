@@ -183,6 +183,22 @@ function bottomNavMarkup(active) {
   </nav>`;
 }
 
+/* Relocate the single bottom nav to <body> level. position:fixed is trapped
+ * by any ancestor with transform/filter/will-change/contain (that was the
+ * original bug: the #app page-fade transform made the nav scroll with the
+ * page). As a direct child of body, no shell/page animation can ever
+ * displace it again. Re-renders replace #app, so this runs on every
+ * 'kindmeet:rendered' and de-duplicates: the freshly rendered nav (inside
+ * #app, first in DOM order) wins and carries the current active tab. */
+function mountBottomNav() {
+  if (document.body?.dataset.page === 'admin') return;
+  const navs = document.querySelectorAll('.km-bottom-nav');
+  if (!navs.length) return;
+  const [nav, ...duplicates] = navs;
+  duplicates.forEach((el) => el.remove());
+  if (nav.parentElement !== document.body) document.body.appendChild(nav);
+}
+
 /* ------------------------------------------------------------------ */
 /* Inline icons (stroke SVG, lucide-style)                              */
 /* ------------------------------------------------------------------ */
@@ -682,6 +698,8 @@ function initShell(admin = false) {
     }
     document.getElementById('gate-root')?.setAttribute('aria-hidden', 'false');
   }
+  mountBottomNav();
+  window.addEventListener('kindmeet:rendered', mountBottomNav);
   bindShellEvents();
   bindInstall();
   registerServiceWorker();

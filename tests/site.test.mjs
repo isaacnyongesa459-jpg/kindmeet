@@ -199,7 +199,7 @@ test('premium redesign layer is shipped on every page and precached', () => {
   assert.match(admin, /\.\.\/assets\/css\/redesign\.css/, 'admin redesign.css');
   assert.match(admin, /\.\.\/assets\/js\/redesign\.js/, 'admin redesign.js');
   const sw = read('sw.js');
-  assert.match(sw, /kindmeet-v19/, 'service worker cache bumped for aurora redesign');
+  assert.match(sw, /kindmeet-v20/, 'service worker cache bumped for bottom nav hardening');
   assert.match(sw, /assets\/css\/aurora\.css/, 'aurora.css precached');
   assert.match(read('assets/js/app.js'), /delegatedForms/, 'auth form handler delegated so re-renders cannot orphan Sign Up');
   assert.match(read('assets/js/app.js'), /Please complete:/, 'validation errors shown in status area');
@@ -489,4 +489,34 @@ test('official social media integration uses exact URLs safely', () => {
   for (const selector of ['.footer-social', '.social-grid', '.social-card', '.social-strip']) {
     assert.ok(aurora.includes(selector), `social style ${selector}`);
   }
+});
+
+test('persistent bottom navigation stays fixed at body level on every screen', () => {
+  const aurora = read('assets/css/aurora.css');
+  const ui = read('assets/js/ui.js');
+  // Fixed to the viewport edges, above content and the drawer.
+  assert.match(aurora, /\.km-bottom-nav \{[^}]*position: fixed; left: 0; right: 0; bottom: 0; z-index: 9999;/s, 'bottom nav fixed with z-index 9999');
+  // Near-solid blurred background so content never shows through.
+  assert.match(aurora, /\.km-bottom-nav \{[^}]*background: color-mix\(in srgb, var\(--km-surface\) 96%, transparent\);[^}]*backdrop-filter:/s, 'bottom nav solid blurred background');
+  // Safe-area inset inside the bar and clear space below page content.
+  assert.match(aurora, /\.km-bottom-nav \{[^}]*padding: 6px 4px calc\(6px \+ env\(safe-area-inset-bottom\)\);/s, 'bottom nav safe-area padding');
+  assert.match(aurora, /body \{ padding-bottom: calc\(90px \+ env\(safe-area-inset-bottom\)\); \}/, 'content clears the fixed nav');
+  assert.match(aurora, /\.drawer \{ padding-bottom: calc\(90px \+ env\(safe-area-inset-bottom\)\); \}/, 'drawer links clear the fixed nav');
+  // Rounded active-tab indicator.
+  assert.match(aurora, /\.km-bottom-nav a\.active \{\s*color: var\(--km-rose\); background: var\(--km-rose-soft\);/, 'active tab highlighted');
+  assert.match(ui, /aria-current="page"/, 'active tab announced');
+  // Single instance, relocated to <body> so no transformed/filtered ancestor
+  // (the original #app fade bug) can trap position:fixed again.
+  assert.match(ui, /function mountBottomNav\(\)/, 'mountBottomNav present');
+  assert.match(ui, /document\.querySelectorAll\('\.km-bottom-nav'\)/, 'mount finds all navs');
+  assert.match(ui, /duplicates\.forEach\(\(el\) => el\.remove\(\)\)/, 'duplicates removed');
+  assert.match(ui, /document\.body\.appendChild\(nav\)/, 'nav mounted at body level');
+  assert.match(ui, /addEventListener\('kindmeet:rendered', mountBottomNav\)/, 'nav re-mounted after re-renders');
+  assert.equal((ui.match(/\$\{bottomNavMarkup\(active\)\}/g) || []).length, 1, 'nav rendered once in the shell layout');
+  // #app animation must stay opacity-only; a transform there breaks fixed.
+  assert.match(aurora, /body\.page-ready #app \{ animation: aurora-fade /, 'page fade is opacity-only');
+  assert.ok(!/body\.page-ready #app \{ animation: aurora-fade-up/.test(aurora), 'no transform animation on #app');
+  // Drawer locks background scroll without displacing the nav.
+  assert.match(ui, /document\.body\.classList\.toggle\('no-scroll', open\)/, 'drawer toggles scroll lock');
+  assert.match(aurora, /\.no-scroll \{ overflow: hidden; overscroll-behavior: none; \}/, 'scroll lock style');
 });
