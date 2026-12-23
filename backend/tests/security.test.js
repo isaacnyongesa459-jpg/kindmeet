@@ -370,3 +370,6 @@ test('public profile strips birthDate and coordinates, exposes age', () => {
   assert.ok(out.age >= 35 && out.age <= 37);
   assert.equal(out.city, 'Nairobi');
 });
+
+import { readFileSync as readSrc } from 'node:fs';
+test('refresh TTL constant is defined (regression: login 500)', () => { const src=readSrc(new URL('../src/middleware/auth.js',import.meta.url),'utf8'); assert.match(src,/export const REFRESH_TTL_MS =/); });

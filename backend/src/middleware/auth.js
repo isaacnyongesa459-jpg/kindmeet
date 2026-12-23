@@ -14,6 +14,8 @@ export const verifyAccessToken = (token) => verifyToken(token, env.JWT_ACCESS_SE
 export const authenticateAccessToken = (db, token) =>
   authenticateToken(db, token, env.JWT_ACCESS_SECRET);
 
+export const REFRESH_TTL_MS = 30 * 24 * 60 * 60 * 1000;
+
 export function createRefreshToken() {
   return crypto.randomBytes(48).toString('base64url');
 }
