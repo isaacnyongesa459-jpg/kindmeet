@@ -245,7 +245,7 @@ const DEMO_FLAG_KEY = 'kindmeet_demo';
 
 function getSession() {
   if (state.user) {
-    return { name: state.user.displayName || state.user.email || 'Member', email: state.user.email || '', demo: false };
+    return { id: state.user.id || '', name: state.user.profile?.displayName || state.user.displayName || state.user.email || 'Member', email: state.user.email || '', demo: false };
   }
   try {
     const raw = localStorage.getItem(SESSION_KEY);

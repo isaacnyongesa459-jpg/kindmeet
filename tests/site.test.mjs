@@ -193,7 +193,7 @@ test('premium redesign layer is shipped on every page and precached', () => {
   assert.match(admin, /\.\.\/assets\/css\/redesign\.css/, 'admin redesign.css');
   assert.match(admin, /\.\.\/assets\/js\/redesign\.js/, 'admin redesign.js');
   const sw = read('sw.js');
-  assert.match(sw, /kindmeet-v10/, 'service worker cache bumped for party layer');
+  assert.match(sw, /kindmeet-v11/, 'service worker cache bumped for API integration');
   assert.match(sw, /assets\/css\/refined\.css/, 'refined.css precached');
   assert.match(sw, /assets\/css\/redesign\.css/, 'redesign.css precached');
   assert.match(sw, /assets\/js\/redesign\.js/, 'redesign.js precached');
@@ -305,4 +305,38 @@ test('party rooms and games layer ships, is demo-labelled and reuses the wallet'
   }
   const app = read('assets/js/app.js');
   assert.match(app, /games: \(\) => layout/, 'render map covers games');
+});
+
+test('frontend is connected to the Singapore API with secure token handling', () => {
+  const config = read('assets/js/config.js');
+  assert.match(config, /apiBase: 'https:\/\/kindmeet-api-sg\.onrender\.com'/, 'apiBase points at live Singapore API');
+  const app = read('assets/js/app.js');
+  // Real endpoints wired, matching backend response shapes.
+  for (const path of ['/api/discover', '/api/discover/matches', '/api/discover/swipes', '/api/messages/conversations', '/api/profile/me', '/api/auth/refresh']) {
+    assert.ok(app.includes(path), `wired ${path}`);
+  }
+  assert.match(app, /SUPERLIKE/, 'swipe enum matches backend zod schema');
+  assert.ok(!/SUPER_LIKE/.test(app), 'no invalid swipe enum');
+  // Access token memory-only; refresh via httpOnly cookie; one 401 retry.
+  assert.ok(!/localStorage\.setItem\([^)]*accessToken/.test(app), 'access token never persisted');
+  assert.match(app, /credentials: 'include'/, 'refresh cookie sent');
+  assert.match(app, /error\.status === 401/, '401 refresh-retry present');
+  assert.match(app, /Waking the KindMeet server/, 'cold-start notice present');
+  // Socket.IO realtime with graceful fallback.
+  assert.match(app, /window\.io\(API_BASE/, 'socket.io client connects with auth token');
+  assert.match(app, /conversation:join/, 'joins conversation room');
+  assert.match(app, /message:new/, 'listens for realtime messages');
+  assert.match(app, /refresh automatically every 15 seconds/, 'polling fallback labelled');
+  for (const [file] of PAGES) {
+    assert.match(read(file), /cdn\.socket\.io\/4\.8\.1\/socket\.io\.min\.js/, `${file} socket.io client`);
+  }
+  // Demo separation: guests/demo keep labelled demo; real likes list honest.
+  assert.match(app, /isRealMember/, 'real-member branch separate from demo');
+  assert.match(app, /Likes list is not available yet/, 'no fake real likes list');
+  assert.match(app, /badge-demo">Demo</, 'demo badge retained');
+  // render.yaml matches the live Singapore service.
+  const yaml = read('render.yaml');
+  assert.match(yaml, /name: kindmeet-api-sg/, 'service name');
+  assert.match(yaml, /region: singapore/, 'same region as kindmeet-db');
+  assert.match(yaml, /fromDatabase:/, 'database injected by Render');
 });

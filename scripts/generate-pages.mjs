@@ -87,6 +87,7 @@ function page([file, key, title, description], { prefix = '', admin = false } = 
   <script src="${p('assets/js/config.js')}" defer></script>
   <script src="${p('assets/js/data.js')}" defer></script>
   <script src="${p('assets/js/ui.js')}" defer></script>
+  <script src="https://cdn.socket.io/4.8.1/socket.io.min.js" defer></script>
   <script src="${p('assets/js/app.js')}" defer></script>
   <script src="${p('assets/js/upgrade.js')}" defer></script>
   <script src="${p('assets/js/redesign.js')}" defer></script>

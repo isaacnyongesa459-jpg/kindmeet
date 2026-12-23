@@ -1,5 +1,5 @@
-// Set this value to the public Render API URL when the backend is deployed.
-// Leave empty in a build that has not been connected to a backend.
+// Public KindMeet API (Render, Singapore). The access token is kept in
+// memory only; the refresh token is an httpOnly cookie set by the API.
 window.KINDMEET_CONFIG = {
-  apiBase: '',
+  apiBase: 'https://kindmeet-api-sg.onrender.com',
 };

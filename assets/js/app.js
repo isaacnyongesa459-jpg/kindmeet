@@ -16,10 +16,34 @@ const API_BASE = (window.KINDMEET_CONFIG?.apiBase || '').replace(/\/$/, '');
 const state = { accessToken: null, user: null };
 const page = document.body.dataset.page || 'home';
 
-const api = async (path, options = {}) => {
+const connected = () => Boolean(API_BASE);
+
+let refreshPromise = null;
+let slowNoticeShown = false;
+
+async function rawApi(path, options = {}) {
   const headers = { 'Content-Type': 'application/json', ...(options.headers || {}) };
   if (state.accessToken) headers.Authorization = `Bearer ${state.accessToken}`;
-  const response = await fetch(`${API_BASE}${path}`, { ...options, headers, credentials: 'include' });
+  const controller = new AbortController();
+  const timeout = setTimeout(() => controller.abort(), 90000);
+  // Render free tier sleeps: warn once instead of looking frozen.
+  const slow = setTimeout(() => {
+    if (!slowNoticeShown && typeof toast === 'function') {
+      slowNoticeShown = true;
+      toast('Waking the KindMeet server — the first request can take up to a minute.', 'info', 6000);
+    }
+  }, 4000);
+  let response;
+  try {
+    response = await fetch(`${API_BASE}${path}`, { ...options, headers, credentials: 'include', signal: controller.signal });
+  } catch {
+    const error = new Error('NETWORK_ERROR');
+    error.status = 0;
+    throw error;
+  } finally {
+    clearTimeout(timeout);
+    clearTimeout(slow);
+  }
   const payload = response.status === 204 ? null : await response.json().catch(() => ({}));
   if (!response.ok) {
     const error = new Error(payload.error || 'REQUEST_FAILED');
@@ -28,24 +52,65 @@ const api = async (path, options = {}) => {
     throw error;
   }
   return payload;
-};
+}
 
-const connected = () => Boolean(API_BASE);
+function persistRealSession(user) {
+  localStorage.setItem(SESSION_KEY, JSON.stringify({
+    id: user.id || '',
+    name: user.profile?.displayName || user.displayName || user.email,
+    email: user.email,
+    demo: false,
+  }));
+  localStorage.removeItem(DEMO_FLAG_KEY);
+}
+
+// Access token lives in memory only; refresh uses the httpOnly cookie.
+function refreshAccessToken() {
+  if (!refreshPromise) {
+    refreshPromise = rawApi('/api/auth/refresh', { method: 'POST' })
+      .then((result) => {
+        state.accessToken = result.accessToken;
+        state.user = result.user;
+        persistRealSession(result.user);
+        return result;
+      })
+      .finally(() => { refreshPromise = null; });
+  }
+  return refreshPromise;
+}
+
+const api = async (path, options = {}, retry = true) => {
+  try {
+    return await rawApi(path, options);
+  } catch (error) {
+    // One refresh-and-retry on an expired access token (never for auth calls).
+    if (retry && error.status === 401 && !path.startsWith('/api/auth/')) {
+      await refreshAccessToken();
+      return api(path, options, false);
+    }
+    throw error;
+  }
+};
 
 async function restoreSession() {
   try {
     const raw = localStorage.getItem(SESSION_KEY);
     if (raw) {
       const session = JSON.parse(raw);
-      if (!session.demo) state.user = { displayName: session.name, email: session.email };
+      if (!session.demo) state.user = { id: session.id || '', email: session.email, profile: { displayName: session.name } };
     }
   } catch {}
-  if (!connected() || state.accessToken) return;
+  if (!connected() || state.accessToken || !state.user) return;
   try {
-    const result = await api('/api/auth/refresh', { method: 'POST' });
-    state.accessToken = result.accessToken;
-    state.user = result.user;
-  } catch {}
+    await refreshAccessToken();
+  } catch (error) {
+    // Only a definite 401 ends the session; a sleeping server must not sign
+    // the member out — later API calls retry the refresh.
+    if (error.status === 401) {
+      state.user = null;
+      localStorage.removeItem(SESSION_KEY);
+    }
+  }
 }
 
 const messageFor = (error) => ({
@@ -55,6 +120,10 @@ const messageFor = (error) => ({
   VALIDATION_ERROR: 'Please check the form fields.',
   AUTH_REQUIRED: 'Please sign in to continue.',
   PROFILE_NOT_FOUND: 'Create your profile before continuing.',
+  NETWORK_ERROR: 'Could not reach the KindMeet server. It may be waking up — please try again in a moment.',
+  FORBIDDEN: 'You do not have access to that conversation.',
+  TARGET_NOT_FOUND: 'That member is no longer available.',
+  CANNOT_SWIPE_SELF: 'You cannot swipe on your own profile.',
 }[error.message] || (connected() ? 'Something went wrong. Please try again.' : 'The KindMeet API is not connected yet. Set apiBase in assets/js/config.js after deploying the backend.'));
 
 function escapeHtml(value) {
@@ -68,6 +137,59 @@ const store = {
   set: (key, value) => localStorage.setItem(key, JSON.stringify(value)),
 };
 const demoProfileById = (id) => demoProfiles.find((p) => p.id === id);
+
+/* ------------------------------------------------------------------ */
+/* Real API members (demo content stays separate and labelled)          */
+/* ------------------------------------------------------------------ */
+
+const isRealMember = () => connected() && Boolean(getSession()) && !getSession().demo;
+const myUserId = () => state.user?.id || getSession()?.id || '';
+
+function ageFromBirthDate(value) {
+  if (!value) return null;
+  const born = new Date(value);
+  if (Number.isNaN(born.getTime())) return null;
+  const now = new Date();
+  let age = now.getFullYear() - born.getFullYear();
+  if (now < new Date(now.getFullYear(), born.getMonth(), born.getDate())) age -= 1;
+  return age >= 18 && age < 120 ? age : null;
+}
+
+// Only https photos (or bundled demo assets) are ever rendered.
+const safePhotoUrl = (url) => (typeof url === 'string' && (/^https:\/\//.test(url) || url.startsWith('assets/')) ? url.replace(/["'\\()\s]/g, '') : '');
+
+// Backend discovery/match records: { id, profile: {...}, photos: [{publicUrl}] }
+function normalizeRealProfile(record) {
+  const pr = record?.profile || {};
+  const age = ageFromBirthDate(pr.birthDate);
+  const name = pr.displayName || 'KindMeet member';
+  return {
+    id: record.id,
+    real: true,
+    profile: {
+      displayName: age ? `${name}, ${age}` : name,
+      name,
+      age,
+      city: pr.city || '',
+      country: pr.country || '',
+      intention: pr.intention || '',
+      bio: pr.bio || '',
+      interests: Array.isArray(pr.interests) ? pr.interests : [],
+      photo: safePhotoUrl(record.photos?.[0]?.publicUrl),
+      photoPosition: 'center',
+      verified: false,
+      online: false,
+      lastActive: 'KindMeet member',
+    },
+    photos: record.photos || [],
+  };
+}
+
+const loadingPanel = (text) => `<div class="card panel" role="status"><p class="muted">${escapeHtml(text)}</p><p class="muted small">The free server may take up to a minute to wake on the first request.</p></div>`;
+const errorPanel = (error, action) => `<div class="card panel" role="alert"><p>${escapeHtml(messageFor(error))}</p><button class="btn btn-primary" type="button" data-action="${action}">Try again</button></div>`;
+const avatarHtml = (profile, size = 64) => profile.profile.photo
+  ? `<img class="match-avatar" src="${escapeHtml(profile.profile.photo)}" alt="" loading="lazy" width="${size}" height="${size}">`
+  : `<span class="match-avatar dash-avatar" aria-hidden="true">${escapeHtml((profile.profile.name || 'K').charAt(0).toUpperCase())}</span>`;
 
 /* ------------------------------------------------------------------ */
 /* Reusable blocks                                                      */
@@ -84,7 +206,7 @@ const pageHero = (eyebrow, title, copy, extra = '') => `<section class="page-her
 
 function profileCard(profile, { compact = false } = {}) {
   const p = profile.profile || {};
-  const photo = p.photo || profile.photos?.[0]?.publicUrl;
+  const photo = safePhotoUrl(p.photo || profile.photos?.[0]?.publicUrl);
   const favs = store.get('kindmeet_demo_favs', []);
   const fav = favs.includes(profile.id);
   const style = photo ? `background-image:url('${photo}');background-position:${p.photoPosition || 'center'}` : '';
@@ -92,7 +214,7 @@ function profileCard(profile, { compact = false } = {}) {
   return `<article class="card profile-card" data-profile-id="${profile.id}">
     <a class="profile-image${photo ? '' : ' no-photo'}" href="profile.html?id=${encodeURIComponent(profile.id)}" style="${style}" aria-label="View profile of ${name}">
       ${photo ? '' : `<span class="photo-fallback">${icon('user', 40)}</span>`}
-      <span class="photo-badges"><span class="badge-demo">Demo</span>${p.online ? '<span class="dot-online">Online</span>' : ''}${p.verified ? `<span class="badge-verified">${icon('shield', 12)} Verified</span>` : ''}</span>
+      <span class="photo-badges">${profile.real ? '<span class="badge-demo">Member</span>' : '<span class="badge-demo">Demo</span>'}${p.online ? '<span class="dot-online">Online</span>' : ''}${p.verified ? `<span class="badge-verified">${icon('shield', 12)} Verified</span>` : ''}</span>
       <div class="profile-info"><h3>${name}</h3><span>${icon('map', 13)} ${escapeHtml([p.city, p.country].filter(Boolean).join(', ') || 'Location hidden')}</span></div>
     </a>
     <button class="fav-btn${fav ? ' on' : ''}" type="button" data-action="favourite" data-id="${profile.id}" aria-pressed="${fav}" aria-label="Save to favourites">${icon('bookmark', 18)}</button>
@@ -195,24 +317,59 @@ function home() {
 
 function deckCard(p, depth) {
   const pr = p.profile;
+  const photo = safePhotoUrl(pr.photo);
+  const place = [pr.city, pr.country].filter(Boolean).join(', ');
   return `<article class="deck-card" data-deck-id="${p.id}" style="--depth:${depth}" ${depth > 0 ? 'aria-hidden="true"' : ''}>
-    <div class="deck-photo" style="background-image:url('${pr.photo}');background-position:${pr.photoPosition || 'center'}">
+    <div class="deck-photo"${photo ? ` style="background-image:url('${photo}');background-position:${pr.photoPosition || 'center'}"` : ''}>
+      ${photo ? '' : `<span class="photo-fallback">${icon('user', 48)}</span>`}
       <div class="deck-shade"></div>
-      <div class="deck-info"><h2>${escapeHtml(pr.displayName)}</h2><span>${icon('map', 14)} ${escapeHtml(pr.city)}, ${escapeHtml(pr.country)} · ${pr.lastActive}</span><p>${escapeHtml(pr.intention)}</p></div>
+      <div class="deck-info"><h2>${escapeHtml(pr.displayName)}</h2><span>${icon('map', 14)} ${escapeHtml(place || 'Location hidden')} · ${escapeHtml(pr.lastActive || '')}</span><p>${escapeHtml(pr.intention || '')}</p></div>
       <span class="stamp like">LIKE</span><span class="stamp nope">PASS</span>
     </div>
   </article>`;
 }
 
-function discover() {
-  const remaining = demoProfiles.filter((p) => !store.get('kindmeet_demo_seen', []).includes(p.id));
-  const deck = remaining.slice(0, 3).map((p, i) => deckCard(p, i)).reverse().join('');
+function deckHtml(list, { real = false } = {}) {
+  const deck = list.slice(0, 3).map((p, i) => deckCard(p, i)).reverse().join('');
   const controls = `<div class="deck-controls">
     <button class="deck-btn rewind" type="button" data-action="rewind" aria-label="Rewind">${icon('undo', 22)}</button>
-    <button class="deck-btn nope" type="button" data-action="pass" data-id="${remaining[0]?.id || ''}" aria-label="Pass">${icon('x', 28)}</button>
-    <button class="deck-btn super" type="button" data-action="superlike" data-id="${remaining[0]?.id || ''}" aria-label="Super like">${icon('star', 22)}</button>
-    <button class="deck-btn like" type="button" data-action="like" data-id="${remaining[0]?.id || ''}" aria-label="Like">${icon('heart', 28)}</button>
+    <button class="deck-btn nope" type="button" data-action="pass" data-id="${list[0]?.id || ''}" aria-label="Pass">${icon('x', 28)}</button>
+    <button class="deck-btn super" type="button" data-action="superlike" data-id="${list[0]?.id || ''}" aria-label="Super like">${icon('star', 22)}</button>
+    <button class="deck-btn like" type="button" data-action="like" data-id="${list[0]?.id || ''}" aria-label="Like">${icon('heart', 28)}</button>
   </div>`;
+  return `<div class="deck" id="deck" data-real="${real ? '1' : ''}">${deck}</div>${controls}<p class="deck-hint">Tip: use ← and → keys. ${list.length} ${real ? 'member' : 'demo profile'}${list.length === 1 ? '' : 's'} left.</p>`;
+}
+
+async function hydrateDiscover() {
+  const host = document.getElementById('real-discover');
+  if (!host || host.dataset.loading) return;
+  host.dataset.loading = '1';
+  try {
+    const { profiles } = await api('/api/discover');
+    const list = (profiles || []).filter((r) => r.profile).map(normalizeRealProfile);
+    host.innerHTML = list.length ? deckHtml(list, { real: true }) : emptyState({
+      iconName: 'sparkles',
+      title: 'No new members to show yet',
+      text: 'You have seen everyone currently discoverable, or no other members have joined yet. Check back soon — demo profiles remain available in Browse, clearly labelled.',
+      action: '<a class="btn btn-primary" href="browse.html">Browse demo profiles</a>',
+    });
+  } catch (error) {
+    host.innerHTML = errorPanel(error, 'retry-discover');
+  } finally {
+    delete host.dataset.loading;
+  }
+}
+
+function discover() {
+  if (isRealMember()) {
+    setTimeout(hydrateDiscover, 0);
+    return layout(`<main class="page discover-page" id="main">
+    <div class="section-head"><div><div class="eyebrow">Discover</div><h1>Discover people</h1><p class="muted">Real KindMeet members. Swipe or use the buttons — a mutual like opens a conversation.</p></div>
+      <div class="toolbar-inline"><a class="btn btn-outline" href="matches.html">${icon('heart', 16)} Your matches</a></div></div>
+    <div class="deck-wrap" id="real-discover">${loadingPanel('Loading members near you…')}</div>
+  </main>`, 'discover');
+  }
+  const remaining = demoProfiles.filter((p) => !store.get('kindmeet_demo_seen', []).includes(p.id));
   const empty = emptyState({
     iconName: 'sparkles',
     title: 'You have seen everyone for now',
@@ -224,7 +381,7 @@ function discover() {
       <div class="toolbar-inline"><a class="btn btn-outline" href="browse.html">${icon('search', 16)} Browse all profiles</a></div></div>
     ${demoBanner()}
     <div class="deck-wrap">
-      ${remaining.length ? `<div class="deck" id="deck">${deck}</div>${controls}<p class="deck-hint">Tip: use ← and → keys. ${remaining.length} demo profile${remaining.length === 1 ? '' : 's'} left.</p>` : empty}
+      ${remaining.length ? deckHtml(remaining) : empty}
     </div>
     <aside class="deck-side card panel">
       <h3>${icon('lock', 18)} Member features</h3>
@@ -348,7 +505,163 @@ function profileDetail() {
 /* Matches (demo preview)                                               */
 /* ------------------------------------------------------------------ */
 
+
+/* Real matches / messages / profile hydration (backend shapes matched
+ * exactly: {matches:[{userA,userB,conversation}]},
+ * {conversations:[{members:[{user}],messages:[last]}]},
+ * {messages:[{id,senderId,body,createdAt}]}, {profile:{...,user:{email}}}). */
+
+async function hydrateMatches() {
+  const host = document.getElementById('real-matches');
+  if (!host || host.dataset.loading) return;
+  host.dataset.loading = '1';
+  try {
+    const { matches } = await api('/api/discover/matches');
+    if (!matches?.length) {
+      host.innerHTML = emptyState({ iconName: 'heart', title: 'No matches yet', text: 'When you and another member like each other, your match and conversation will appear here.', action: '<a class="btn btn-primary" href="discover.html">Go to Discover</a>' });
+      return;
+    }
+    host.innerHTML = `<div class="match-list">${matches.map((m) => {
+      const other = normalizeRealProfile(m.userA?.id === myUserId() ? m.userB : m.userA);
+      const when = m.createdAt ? new Date(m.createdAt).toLocaleDateString() : '';
+      const chat = m.conversation?.id
+        ? `<a class="btn btn-soft btn-sm" href="messages.html?chat=${encodeURIComponent(m.conversation.id)}">${icon('message', 15)} Open conversation</a>`
+        : '<span class="muted small">Conversation is being set up.</span>';
+      return `<article class="card match-row">${avatarHtml(other)}<div class="match-main"><div class="match-top"><h3>${escapeHtml(other.profile.displayName)}</h3><span class="muted small">${escapeHtml(when)}</span></div><p class="muted chat-preview">${escapeHtml([other.profile.city, other.profile.country].filter(Boolean).join(', ') || other.profile.intention || 'KindMeet member')}</p>${chat}</div></article>`;
+    }).join('')}</div>`;
+  } catch (error) {
+    host.innerHTML = errorPanel(error, 'retry-matches');
+  } finally { delete host.dataset.loading; }
+}
+
+async function hydrateConversations() {
+  const host = document.getElementById('real-conversations');
+  if (!host || host.dataset.loading) return;
+  host.dataset.loading = '1';
+  try {
+    const { conversations } = await api('/api/messages/conversations');
+    if (!conversations?.length) {
+      host.innerHTML = emptyState({ iconName: 'message', title: 'No conversations yet', text: 'Match with someone in Discover and your conversation will open here.', action: '<a class="btn btn-primary" href="discover.html">Go to Discover</a>' });
+      return;
+    }
+    host.innerHTML = `<div class="match-list">${conversations.map((c) => {
+      const otherMember = (c.members || []).find((member) => member.user?.id !== myUserId()) || c.members?.[0];
+      const other = normalizeRealProfile(otherMember?.user || { id: '', profile: {} });
+      const last = c.messages?.[0];
+      const preview = last ? `${last.senderId === myUserId() ? 'You: ' : ''}${last.body}` : 'Say hello — you matched!';
+      return `<a class="card match-row link-row" href="messages.html?chat=${encodeURIComponent(c.id)}">${avatarHtml(other)}<div class="match-main"><div class="match-top"><h3>${escapeHtml(other.profile.displayName)}</h3></div><p class="muted chat-preview">${escapeHtml(preview)}</p></div></a>`;
+    }).join('')}</div>`;
+  } catch (error) {
+    host.innerHTML = errorPanel(error, 'retry-messages');
+  } finally { delete host.dataset.loading; }
+}
+
+let chatSocket = null;
+let chatPollTimer = null;
+
+function appendChatMessage(message) {
+  const bubbles = document.getElementById('real-bubbles');
+  document.getElementById('chat-empty')?.remove();
+  if (!bubbles || !message?.id || bubbles.querySelector(`[data-message-id="${CSS.escape(message.id)}"]`)) return;
+  const el = document.createElement('div');
+  el.className = `bubble ${message.senderId === myUserId() ? 'you' : 'them'}`;
+  el.dataset.messageId = message.id;
+  const body = document.createElement('p');
+  body.textContent = message.body || '';
+  const time = document.createElement('span');
+  time.textContent = message.createdAt ? new Date(message.createdAt).toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' }) : 'Now';
+  el.append(body, time);
+  bubbles.appendChild(el);
+  bubbles.scrollTop = bubbles.scrollHeight;
+}
+
+async function loadChatHistory(conversationId) {
+  const { messages } = await api(`/api/messages/conversations/${encodeURIComponent(conversationId)}/messages`);
+  (messages || []).forEach(appendChatMessage);
+  return messages || [];
+}
+
+function connectChatSocket(conversationId) {
+  const note = document.getElementById('chat-live-note');
+  const fallback = () => {
+    if (note) note.textContent = 'Live updates unavailable — messages refresh automatically every 15 seconds.';
+    clearInterval(chatPollTimer);
+    chatPollTimer = setInterval(() => {
+      if (!document.getElementById('real-bubbles')) { clearInterval(chatPollTimer); return; }
+      loadChatHistory(conversationId).catch(() => {});
+    }, 15000);
+  };
+  if (typeof window.io !== 'function' || !state.accessToken) { fallback(); return; }
+  try {
+    chatSocket?.disconnect();
+    chatSocket = window.io(API_BASE, { auth: { token: state.accessToken }, reconnectionAttempts: 3, timeout: 20000 });
+    chatSocket.on('connect', () => {
+      chatSocket.emit('conversation:join', conversationId, (ack) => {
+        if (note) note.textContent = ack?.ok ? 'Live — new messages appear instantly.' : 'Live updates unavailable — messages refresh automatically every 15 seconds.';
+        if (!ack?.ok) fallback();
+      });
+    });
+    chatSocket.on('message:new', appendChatMessage);
+    chatSocket.on('connect_error', fallback);
+  } catch { fallback(); }
+}
+
+async function hydrateChat(conversationId) {
+  const host = document.getElementById('real-bubbles');
+  if (!host || host.dataset.loading) return;
+  host.dataset.loading = '1';
+  try {
+    host.innerHTML = '';
+    const messages = await loadChatHistory(conversationId);
+    if (!messages.length) host.innerHTML = '<p class="muted" id="chat-empty">No messages yet. Say hello!</p>';
+    connectChatSocket(conversationId);
+  } catch (error) {
+    host.innerHTML = errorPanel(error, 'retry-chat');
+  } finally { delete host.dataset.loading; }
+}
+
+async function hydrateMyProfile() {
+  const host = document.getElementById('real-profile');
+  if (!host || host.dataset.loading) return;
+  host.dataset.loading = '1';
+  try {
+    const { profile } = await api('/api/profile/me');
+    const place = [profile.city, profile.country].filter(Boolean).join(', ');
+    host.innerHTML = `<div class="dash-avatar lg">${escapeHtml((profile.displayName || 'K').charAt(0).toUpperCase())}</div>
+      <h2>${escapeHtml(profile.displayName || 'KindMeet member')}</h2>
+      <p class="muted">${escapeHtml(place || 'Location not set')}${profile.intention ? ` · ${escapeHtml(profile.intention)}` : ''}</p>
+      <p class="muted">${escapeHtml(profile.bio || 'Your bio will appear here once you add one in Settings.')}</p>
+      ${(profile.interests || []).length ? `<div class="tags">${profile.interests.map((t) => `<span class="tag">${escapeHtml(t)}</span>`).join('')}</div>` : ''}
+      <p class="muted small">${escapeHtml(profile.user?.email || '')}</p>
+      <div class="inline-actions"><a class="btn btn-primary" href="settings.html">Edit profile</a><a class="btn btn-soft" href="discover.html">Discover members</a></div>`;
+  } catch (error) {
+    host.innerHTML = errorPanel(error, 'retry-profile');
+  } finally { delete host.dataset.loading; }
+}
+
+async function hydrateSettingsProfile() {
+  const form = document.getElementById('profile-form');
+  if (!form || form.dataset.loading) return;
+  form.dataset.loading = '1';
+  try {
+    const { profile } = await api('/api/profile/me');
+    for (const field of ['displayName', 'city', 'country', 'intention', 'bio']) {
+      const input = form.elements[field];
+      if (input && profile[field]) input.value = profile[field];
+    }
+  } catch { /* keep the form usable; saving surfaces any error */ }
+  finally { delete form.dataset.loading; }
+}
+
 function matches() {
+  if (isRealMember()) {
+    setTimeout(hydrateMatches, 0);
+    return layout(`<main class="page" id="main">
+    ${pageHero('Matches', 'Your matches', 'People who liked you back. Open a conversation and say hello.')}
+    <div id="real-matches">${loadingPanel('Loading your matches…')}</div>
+    <div class="info-band">${icon('info', 18)} Wallet, games and party rooms remain clearly labelled demo features until their backend is built. <a href="games.html">Open Party &amp; Games (demo) →</a></div>
+  </main>`, 'matches');
+  }
   const chats = demoMatches.map((m) => {
     const p = demoProfileById(m.profileId).profile;
     const last = m.messages[m.messages.length - 1];
@@ -378,6 +691,18 @@ function matches() {
 
 function chatThread(profileId) {
   if (!isSignedIn()) return lockedPage('Messages', 'Chat with people you have matched with.', 'messages');
+  if (isRealMember() && !demoProfileById(profileId)) {
+    setTimeout(() => hydrateChat(profileId), 0);
+    return layout(`<main class="page" id="main">
+    <a class="back-link" href="messages.html">${icon('arrow', 16)} Back to messages</a>
+    <section class="card chat card-thread">
+      <header class="chat-head"><div><h2>Conversation</h2><span class="muted small" id="chat-live-note">Connecting…</span></div>
+      <button class="btn btn-soft btn-sm" type="button" data-action="retry-chat">Refresh</button></header>
+      <div class="bubbles" id="real-bubbles">${loadingPanel('Loading messages…')}</div>
+      <form class="chat-input" id="real-chat-form" data-conversation="${escapeHtml(profileId)}"><input class="input" name="message" placeholder="Write a message…" aria-label="Message" maxlength="4000" required><button class="btn btn-primary" type="submit">Send</button></form>
+    </section>
+  </main>`, 'messages');
+  }
   const m = demoMatches.find((x) => x.profileId === profileId);
   if (!m) return messagesPage();
   const p = demoProfileById(profileId).profile;
@@ -405,6 +730,11 @@ function lockedPage(title, copy, active) {
 
 function likesPage() {
   if (!isSignedIn()) return lockedPage('Likes', 'See everyone who liked your profile and like them back.', 'likes');
+  if (isRealMember()) {
+    return layout(`<main class="page" id="main">${pageHero('Likes', 'People who liked you', 'Mutual likes become matches right away.')}
+    ${emptyState({ iconName: 'heart', title: 'Likes list is not available yet', text: 'The backend does not expose a likes-received list yet, so we will not show demo people here. Anyone who likes you back appears in Matches.', action: '<a class="btn btn-primary" href="matches.html">See your matches</a>' })}
+  </main>`, 'likes');
+  }
   const list = store.get('kindmeet_demo_likes', []);
   const liked = demoProfiles.filter((p) => list.includes(p.id));
   return layout(`<main class="page" id="main">${pageHero('Likes', 'People who liked you', 'Like them back to start a conversation.')}
@@ -414,6 +744,11 @@ function likesPage() {
 
 function messagesPage() {
   if (!isSignedIn()) return lockedPage('Messages', 'Chat with people you have matched with.', 'messages');
+  if (isRealMember()) {
+    setTimeout(hydrateConversations, 0);
+    return layout(`<main class="page" id="main">${pageHero('Messages', 'Your conversations', 'Messages are private to you and your matches.')}
+    <div id="real-conversations">${loadingPanel('Loading your conversations…')}</div></main>`, 'messages');
+  }
   return layout(`<main class="page" id="main">${pageHero('Messages', 'Your conversations', 'Messages are private to you and your matches.')}
     <div class="match-list">${demoMatches.map((m) => { const p = demoProfileById(m.profileId).profile; return `<a class="card match-row link-row" href="messages.html?chat=${m.profileId}"><img class="match-avatar" src="${p.photo}" alt="" width="64" height="64"><div class="match-main"><div class="match-top"><h3>${escapeHtml(p.name)}</h3><span class="muted small">${m.matchedAt}</span></div><p class="muted chat-preview">${escapeHtml(m.messages[m.messages.length - 1].text)}</p></div></a>`; }).join('')}</div>
   </main>`, 'messages');
@@ -433,7 +768,7 @@ function dashboard() {
   return layout(`<main class="page" id="main">
     <section class="dash-hero"><div><div class="eyebrow">Welcome back</div><h1>Hi, ${escapeHtml(s.name.split(' ')[0])}.</h1><p class="muted">Here is what is happening on KindMeet today.</p></div>
       <div class="dash-avatar">${escapeHtml(s.name.charAt(0).toUpperCase())}</div></section>
-    ${s.demo ? demoBanner('Demo account — likes, favourites and plan are saved in this browser only.') : ''}
+    ${s.demo ? demoBanner('Demo account — likes, favourites and plan are saved in this browser only.') : demoBanner('Real account connected. Discover, Matches, Messages and your profile use the KindMeet API; wallet, games, favourites and plans below remain labelled demo features.')}
     <div class="stat-grid">${stats.map(([k, v]) => `<div class="card stat"><span>${k}</span><b>${v}</b></div>`).join('')}</div>
     <div class="dash-grid">
       <section class="card panel"><div class="panel-head"><h2>Profile completeness</h2><span class="tag">72%</span></div><div class="progress"><span style="width:72%"></span></div><p class="muted small">Add photos and prompts to reach 100% and get more matches.</p><div class="inline-actions"><a class="btn btn-soft" href="settings.html">${icon('settings', 16)} Edit profile</a><a class="btn btn-outline" href="profile.html">View public profile</a></div></section>
@@ -499,6 +834,11 @@ function myProfile() {
       ${emptyState({ iconName: 'user', title: 'Sign in to see your profile', text: 'Your profile, photos and prompts are private until you sign in.', action: '<a class="btn btn-primary" href="login.html?next=profile.html">Sign in</a>' })}</main>`, 'dashboard');
   }
   const s = getSession();
+  if (isRealMember()) {
+    setTimeout(hydrateMyProfile, 0);
+    return layout(`<main class="page" id="main">${pageHero('Your profile', escapeHtml(s.name), 'This is how your profile appears to other members.')}
+    <div class="card panel preview-profile" id="real-profile">${loadingPanel('Loading your profile…')}</div></main>`, 'dashboard');
+  }
   return layout(`<main class="page" id="main">${pageHero('Your profile', escapeHtml(s.name), 'This is how your profile appears to other members.')}
     ${demoBanner('Demo profile — not visible to real members.')}
     <div class="card panel preview-profile"><div class="dash-avatar lg">${escapeHtml(s.name.charAt(0).toUpperCase())}</div><h2>${escapeHtml(s.name)}</h2><p class="muted">Nairobi, Kenya · Looking for something real</p><p class="muted">Your bio will appear here once you add one.</p><div class="inline-actions"><a class="btn btn-primary" href="settings.html">Edit profile</a><a class="btn btn-soft" href="browse.html">Browse profiles</a></div></div></main>`, 'dashboard');
@@ -724,8 +1064,7 @@ async function submitAuth(formData) {
   const result = await api(`/api/auth/${page}`, { method: 'POST', body: JSON.stringify(data) });
   state.accessToken = result.accessToken;
   state.user = result.user;
-  localStorage.setItem(SESSION_KEY, JSON.stringify({ name: result.user.displayName || result.user.email, email: result.user.email, demo: false }));
-  localStorage.removeItem(DEMO_FLAG_KEY);
+  persistRealSession(result.user);
   location.href = next;
 }
 
@@ -764,6 +1103,11 @@ function handleAction(action, el) {
       return requireAuth(() => toast(`Demo reservation for “${name}”. No payment was taken.`, 'success'), GATE_REASONS.reserve(name));
     case 'rewind':
       return requireAuth(() => rewindDeck(), GATE_REASONS.rewind());
+    case 'retry-discover': return hydrateDiscover();
+    case 'retry-matches': return hydrateMatches();
+    case 'retry-messages': return hydrateConversations();
+    case 'retry-profile': return hydrateMyProfile();
+    case 'retry-chat': return hydrateChat(query('chat') || '');
     case 'reset-deck':
       store.set('kindmeet_demo_seen', []);
       location.reload();
@@ -781,14 +1125,18 @@ function demoInteraction(action, el, profile) {
 
   // Real API members act against the backend.
   if (!isDemoMember && connected()) {
-    if (realId && (action === 'like' || action === 'superlike' || action === 'pass')) {
-      const type = action === 'pass' ? 'PASS' : action === 'superlike' ? 'SUPER_LIKE' : 'LIKE';
-      api('/api/discover/swipes', { method: 'POST', body: JSON.stringify({ targetUserId: realId, type }) })
-        .then((res) => toast(res?.match ? `It’s a match with ${pname}!` : action === 'pass' ? `Passed on ${pname}.` : `Liked ${pname}.`), (err) => toast(messageFor(err), 'error'));
-      return;
-    }
     if (!realId) return toast(`${pname} is a demo profile — real likes apply to members shown by the KindMeet API.`, 'info');
-    if (action === 'message') { toast('Messaging with real members opens from your Matches page.', 'info'); return; }
+    if (action === 'like' || action === 'superlike' || action === 'pass') {
+      const type = action === 'pass' ? 'PASS' : action === 'superlike' ? 'SUPERLIKE' : 'LIKE';
+      return api('/api/discover/swipes', { method: 'POST', body: JSON.stringify({ targetUserId: realId, type }) })
+        .then((res) => {
+          removeDeckCard(el);
+          toast(res?.match ? `It’s a match with ${pname}! Open Messages to say hello.` : action === 'pass' ? `Passed on ${pname}.` : `Liked ${pname}.`, res?.match ? 'success' : 'default');
+        })
+        .catch((err) => toast(messageFor(err), 'error'));
+    }
+    if (action === 'message') { location.href = 'matches.html'; return; }
+    if (action === 'favourite') return toast('Favourites are a demo feature for now — they are not saved to your real account yet.', 'info');
   }
 
   // Demo behaviour: keep state in localStorage so the dashboard reflects it.
@@ -837,12 +1185,13 @@ function removeDeckCard(el) {
     const next = rest[rest.length - 1];
     document.querySelectorAll('.deck-controls [data-id]').forEach((b) => { b.dataset.id = next?.dataset.deckId || ''; });
     const hint = document.querySelector('.deck-hint');
-    if (hint) hint.textContent = `Tip: use ← and → keys. ${rest.length} demo profile${rest.length === 1 ? '' : 's'} left.`;
+    if (hint) hint.textContent = `Tip: use ← and → keys. ${rest.length} ${deck.dataset.real ? 'member' : 'demo profile'}${rest.length === 1 ? '' : 's'} left.`;
     if (!rest.length) location.reload();
   }, 280);
 }
 
 function rewindDeck() {
+  if (isRealMember()) return toast('Rewind is a demo/Plus feature — real swipes cannot be undone yet.', 'info');
   const seen = store.get('kindmeet_demo_seen', []);
   if (!seen.length) return toast('Nothing to rewind yet.', 'info');
   store.set('kindmeet_demo_seen', seen.slice(0, -1));
@@ -935,6 +1284,7 @@ function setupContact() {
 function setupProfileForm() {
   const form = document.getElementById('profile-form');
   if (!form) return;
+  if (isRealMember()) hydrateSettingsProfile();
   form.addEventListener('submit', async (event) => {
     event.preventDefault();
     const data = Object.fromEntries(new FormData(form).entries());
@@ -950,7 +1300,8 @@ function setupProfileForm() {
         refreshHeader();
         return;
       }
-      await api('/api/profile/me', { method: 'PATCH', body: JSON.stringify(data) });
+      const { profile } = await api('/api/profile/me', { method: 'PATCH', body: JSON.stringify(data) });
+      if (state.user) { state.user.profile = { ...(state.user.profile || {}), ...profile }; persistRealSession(state.user); refreshHeader(); }
       status.textContent = 'Profile saved.';
       status.className = 'notice';
     } catch (error) {
@@ -1121,6 +1472,23 @@ const render = {
   setupProfileForm();
   setupMembershipToggle();
   setupChat();
+  document.addEventListener('submit', async (event) => {
+    if (event.target.id !== 'real-chat-form') return;
+    event.preventDefault();
+    const form = event.target;
+    const input = form.elements.message;
+    const body = input.value.trim();
+    if (!body) return;
+    const button = form.querySelector('button[type=submit]');
+    button.disabled = true;
+    try {
+      const { message } = await api(`/api/messages/conversations/${encodeURIComponent(form.dataset.conversation)}/messages`, { method: 'POST', body: JSON.stringify({ body }) });
+      appendChatMessage(message);
+      input.value = '';
+    } catch (error) {
+      toast(messageFor(error), 'error');
+    } finally { button.disabled = false; }
+  });
   window.addEventListener('kindmeet:session', refreshHeader);
 
   document.addEventListener('click', (event) => {

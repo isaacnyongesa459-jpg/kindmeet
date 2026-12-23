@@ -3,7 +3,8 @@ databases:
     plan: free
 services:
   - type: web
-    name: kindmeet-api
+    name: kindmeet-api-sg
+    region: singapore
     runtime: node
     plan: free
     rootDir: backend
