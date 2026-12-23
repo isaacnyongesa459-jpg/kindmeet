@@ -18,13 +18,67 @@ const connected = () => Boolean(API_BASE);
 
 let refreshPromise = null;
 let slowNoticeShown = false;
+let serverAwake = false;
+let wakePromise = null;
+
+const sleep = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
+
+function setAuthStatus(text, className = 'notice') {
+  const status = document.querySelector('#auth-form [data-status]');
+  if (status) { status.textContent = text; status.className = className; }
+}
+
+// Render free tier sleeps after inactivity; first request can take ~30-60s.
+// Ping health on auth pages so the wake starts before the user submits.
+function wakeServer() {
+  if (!connected() || serverAwake) return Promise.resolve(serverAwake);
+  if (!wakePromise) {
+    const runWake = async () => {
+      const deadline = Date.now() + 90000;
+      while (Date.now() < deadline) {
+        try {
+          const controller = new AbortController();
+          const timer = setTimeout(() => controller.abort(), 20000);
+          const response = await fetch(`${API_BASE}/api/health/live`, { credentials: 'include', signal: controller.signal });
+          clearTimeout(timer);
+          if (response.ok) { serverAwake = true; return true; }
+          console.error('[KindMeet API] health check HTTP', response.status);
+        } catch (cause) {
+          console.error('[KindMeet API] health check network error:', cause?.name || 'Error');
+        }
+        if (Date.now() + 3000 >= deadline) break;
+        await sleep(3000);
+      }
+      return false;
+    };
+    wakePromise = runWake().finally(() => { wakePromise = null; });
+  }
+  return wakePromise;
+}
+
+// Retry only network/timeout failures (status 0) — never HTTP responses
+// such as 401, which are real answers from an awake server.
+async function withColdStartRetry(label, attempt) {
+  const deadline = Date.now() + 90000;
+  let tries = 0;
+  for (;;) {
+    tries += 1;
+    try {
+      return await attempt();
+    } catch (error) {
+      if (error.status !== 0 || Date.now() + 3000 >= deadline) throw error;
+      setAuthStatus(`Waking the KindMeet server… retrying ${label} (attempt ${tries + 1}). This can take up to a minute.`);
+      await sleep(3000);
+    }
+  }
+}
 
 async function rawApi(path, options = {}) {
   const headers = { ...(options.headers || {}) };
   if (!(options.body instanceof FormData) && !headers['Content-Type']) headers['Content-Type'] = 'application/json';
   if (state.accessToken) headers.Authorization = `Bearer ${state.accessToken}`;
   const controller = new AbortController();
-  const timeout = setTimeout(() => controller.abort(), 90000);
+  const timeout = setTimeout(() => controller.abort(), options.timeoutMs || 90000);
   // Render free tier sleeps: warn once instead of looking frozen.
   const slow = setTimeout(() => {
     if (!slowNoticeShown && typeof toast === 'function') {
@@ -34,8 +88,11 @@ async function rawApi(path, options = {}) {
   }, 4000);
   let response;
   try {
-    response = await fetch(`${API_BASE}${path}`, { ...options, headers, credentials: 'include', signal: controller.signal });
-  } catch {
+    const { timeoutMs, ...fetchOptions } = options;
+    response = await fetch(`${API_BASE}${path}`, { ...fetchOptions, headers, credentials: 'include', signal: controller.signal });
+    serverAwake = true;
+  } catch (cause) {
+    console.error('[KindMeet API]', path, 'network/timeout error:', cause?.name || 'Error');
     const error = new Error('NETWORK_ERROR');
     error.status = 0;
     throw error;
@@ -45,6 +102,7 @@ async function rawApi(path, options = {}) {
   }
   const payload = response.status === 204 ? null : await response.json().catch(() => ({}));
   if (!response.ok) {
+    console.error('[KindMeet API]', path, 'HTTP', response.status, payload.error || '');
     const error = new Error(payload.error || 'REQUEST_FAILED');
     error.status = response.status;
     error.details = payload.details;
@@ -65,7 +123,7 @@ function persistRealSession(user) {
 // Access token lives in memory only; refresh uses the httpOnly cookie.
 function refreshAccessToken() {
   if (!refreshPromise) {
-    refreshPromise = rawApi('/api/auth/refresh', { method: 'POST' })
+    refreshPromise = withColdStartRetry('sign-in', () => rawApi('/api/auth/refresh', { method: 'POST', timeoutMs: 20000 }))
       .then((result) => {
         state.accessToken = result.accessToken;
         state.user = result.user;
@@ -118,7 +176,9 @@ const messageFor = (error) => ({
   VALIDATION_ERROR: 'Please check the form fields.',
   AUTH_REQUIRED: 'Please sign in to continue.',
   PROFILE_NOT_FOUND: 'Create your profile before continuing.',
-  NETWORK_ERROR: 'Could not reach the KindMeet server. It may be waking up — please try again in a moment.',
+  NETWORK_ERROR: 'The KindMeet server is still not responding after retrying for a minute. Please check your connection and try again shortly.',
+  SERVER_UNREACHABLE: 'The KindMeet server could not be woken up. Please try again in a moment — your details were not submitted.',
+  REGISTER_UNCERTAIN: 'The connection dropped while creating your account, so it may already exist. Please try signing in first; if that fails, register again.',
   FORBIDDEN: 'You do not have access to that conversation.',
   TARGET_NOT_FOUND: 'That member is no longer available.',
   CANNOT_SWIPE_SELF: 'You cannot swipe on your own profile.',
@@ -1090,7 +1150,23 @@ async function submitAuth(formData) {
   delete data.next;
   if (data.consentToTerms) data.consentToTerms = true;
   if (!connected()) throw new Error('API_NOT_CONNECTED');
-  const result = await api(`/api/auth/${page}`, { method: 'POST', body: JSON.stringify(data) });
+  let result;
+  if (page === 'register') {
+    // Never blindly retry registration: the account may have been created
+    // before the connection dropped. Wake the server first, then submit once.
+    if (!serverAwake) {
+      setAuthStatus('Waking the KindMeet server… this can take up to a minute.');
+      if (!(await wakeServer())) throw new Error('SERVER_UNREACHABLE');
+    }
+    try {
+      result = await api('/api/auth/register', { method: 'POST', body: JSON.stringify(data) });
+    } catch (error) {
+      if (error.status === 0) throw new Error('REGISTER_UNCERTAIN');
+      throw error;
+    }
+  } else {
+    result = await withColdStartRetry('sign-in', () => api('/api/auth/login', { method: 'POST', body: JSON.stringify(data), timeoutMs: 20000 }));
+  }
   state.accessToken = result.accessToken;
   state.user = result.user;
   persistRealSession(result.user);
@@ -1431,6 +1507,7 @@ const render = {
   initShell(page === 'admin');
   refreshHeader();
   setupForm('auth-form', submitAuth);
+  if (page === 'login' || page === 'register') wakeServer();
   setupBrowse();
   setupDiscoveryKeys();
   setupContact();

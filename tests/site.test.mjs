@@ -199,7 +199,7 @@ test('premium redesign layer is shipped on every page and precached', () => {
   assert.match(admin, /\.\.\/assets\/css\/redesign\.css/, 'admin redesign.css');
   assert.match(admin, /\.\.\/assets\/js\/redesign\.js/, 'admin redesign.js');
   const sw = read('sw.js');
-  assert.match(sw, /kindmeet-v15/, 'service worker cache bumped for unified USD wallet');
+  assert.match(sw, /kindmeet-v16/, 'service worker cache bumped for unified USD wallet');
   assert.match(read('assets/js/app.js'), /delegatedForms/, 'auth form handler delegated so re-renders cannot orphan Sign Up');
   assert.match(read('assets/js/app.js'), /Please complete:/, 'validation errors shown in status area');
   assert.match(sw, /assets\/css\/refined\.css/, 'refined.css precached');
@@ -313,6 +313,12 @@ test('frontend is connected to the Singapore API with secure token handling', ()
   assert.match(app, /credentials: 'include'/, 'refresh cookie sent');
   assert.match(app, /error\.status === 401/, '401 refresh-retry present');
   assert.match(app, /Waking the KindMeet server/, 'cold-start notice present');
+  assert.match(app, /\/api\/health\/live/, 'auth pages wake-ping health endpoint');
+  assert.match(app, /page === 'login' \|\| page === 'register'\) wakeServer\(\)/, 'wake ping fires on auth page load');
+  assert.match(app, /withColdStartRetry\('sign-in'/, 'login/refresh retry network errors while waking');
+  assert.match(app, /error\.status !== 0/, 'retry only on network errors, never HTTP 401');
+  assert.match(app, /REGISTER_UNCERTAIN/, 'register never blindly retries; uncertain outcome messaged');
+  assert.match(app, /SERVER_UNREACHABLE/, 'register pre-wake failure messaged before submit');
   // Socket.IO realtime with graceful fallback.
   assert.match(app, /window\.io\(API_BASE/, 'socket.io client connects with auth token');
   assert.match(app, /conversation:join/, 'joins conversation room');
