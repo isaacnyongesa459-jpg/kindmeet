@@ -19,7 +19,7 @@ export const CHRISTMAS_GIFTS = [
 
 export const findGift = (id) => CHRISTMAS_GIFTS.find((g) => g.id === id) || null;
 
-export const DEFAULT_DAILY_REWARD_COINS = 25;
+export const DEFAULT_DAILY_REWARD_COINS = 10;
 
 // Seasonal window: 1 Dec 00:00 UTC through 6 Jan 23:59:59.999 UTC,
 // crossing the year boundary. Returns the window containing `now`, or

@@ -42,11 +42,11 @@ test('pages show a branded loading screen with an inline boot watchdog', () => {
     assert.match(html, /km-boot-retry/, `${file} retry recovery`);
     assert.match(html, /sha256-rMRISdNHBNNznEFGFMOFG8Z\+YjtGSQD9ktBORmmfXME=/, `${file} CSP allows watchdog`);
     // Versioned assets: fresh HTML can never pair with stale cached JS/CSS.
-    assert.match(html, /assets\/js\/app\.js\?v=26/, `${file} versioned app.js`);
-    assert.match(html, /assets\/css\/aurora\.css\?v=26/, `${file} versioned aurora.css`);
+    assert.match(html, /assets\/js\/app\.js\?v=27/, `${file} versioned app.js`);
+    assert.match(html, /assets\/css\/aurora\.css\?v=27/, `${file} versioned aurora.css`);
   }
   const admin = read('admin/index.html');
-  assert.match(admin, /\.\.\/assets\/js\/app\.js\?v=26/, 'admin versioned app.js');
+  assert.match(admin, /\.\.\/assets\/js\/app\.js\?v=27/, 'admin versioned app.js');
   assert.match(admin, /sha256-dkldVgwZvaCgGk185DeAXTQmkBmt\/AhWegeVXKHkZAY=/, 'admin CSP allows watchdog');
   assert.doesNotMatch(read('assets/css/site.css'), /body:not\(\.page-ready\)\s+#app\s*\{[^}]*opacity:\s*0/s);
   assert.match(read('assets/js/app.js'), /KindMeet failed to initialize:/, 'boot failures are caught and reported');
@@ -54,7 +54,7 @@ test('pages show a branded loading screen with an inline boot watchdog', () => {
   const sw = read('sw.js');
   assert.match(sw, /networkFirstAsset/, 'JS/CSS network-first in SW');
   assert.match(sw, /cache: 'reload'/, 'precache bypasses HTTP cache');
-  assert.match(sw, /assets\/js\/app\.js\?v=26/, 'versioned app.js precached');
+  assert.match(sw, /assets\/js\/app\.js\?v=27/, 'versioned app.js precached');
 });
 
 test('navigation contains all 16 required public pages with real files', () => {
@@ -214,7 +214,7 @@ test('premium redesign layer is shipped on every page and precached', () => {
   assert.match(admin, /\.\.\/assets\/css\/redesign\.css/, 'admin redesign.css');
   assert.match(admin, /\.\.\/assets\/js\/redesign\.js/, 'admin redesign.js');
   const sw = read('sw.js');
-  assert.match(sw, /kindmeet-v26/, 'service worker cache bumped for Tap Game');
+  assert.match(sw, /kindmeet-v27/, 'service worker cache bumped for Tap Game');
   assert.match(sw, /assets\/css\/aurora\.css/, 'aurora.css precached');
   assert.match(read('assets/js/app.js'), /delegatedForms/, 'auth form handler delegated so re-renders cannot orphan Sign Up');
   assert.match(read('assets/js/app.js'), /Please complete:/, 'validation errors shown in status area');
@@ -300,8 +300,8 @@ test('account layer ships wallet/earnings/referrals/notifications/security/help 
 test('tap game page: server-backed KindMeet Tap Game, honest coins, Party Rooms coming-soon', () => {
   for (const [file] of PAGES) {
     const html = read(file);
-    assert.match(html, /assets\/css\/party\.css\?v=26/, `${file} party.css v26`);
-    assert.match(html, /assets\/js\/party\.js\?v=26/, `${file} party.js v26`);
+    assert.match(html, /assets\/css\/party\.css\?v=27/, `${file} party.css v27`);
+    assert.match(html, /assets\/js\/party\.js\?v=27/, `${file} party.js v27`);
     assert.ok(html.indexOf('assets/js/party.js') > html.indexOf('assets/js/premium.js'), `${file} party.js loads after premium.js`);
   }
   const gamesPage = PAGES.find(([f]) => f === 'games.html');
@@ -320,9 +320,9 @@ test('tap game page: server-backed KindMeet Tap Game, honest coins, Party Rooms 
   assert.match(read('assets/js/ui.js'), /\['Tap Game','games\.html','dice','Play'\]/, 'drawer Tap Game with Play badge');
   assert.equal(NAV.PAGE_TITLES.games, 'Tap Game', 'page title Tap Game');
   const sw = read('sw.js');
-  assert.match(sw, /kindmeet-v26/, 'SW bumped to v26 for Tap Game');
-  assert.match(sw, /assets\/css\/party\.css\?v=26/, 'party.css v26 precached');
-  assert.match(sw, /assets\/js\/party\.js\?v=26/, 'party.js v26 precached');
+  assert.match(sw, /kindmeet-v27/, 'SW bumped to v27 for Tap Game');
+  assert.match(sw, /assets\/css\/party\.css\?v=27/, 'party.css v27 precached');
+  assert.match(sw, /assets\/js\/party\.js\?v=27/, 'party.js v27 precached');
   assert.match(sw, /games\.html/, 'games.html prefetched');
   const manifest = JSON.parse(read('manifest.webmanifest'));
   assert.ok(manifest.shortcuts.some((s) => s.url.includes('games.html') && s.name === 'Tap Game'), 'Tap Game shortcut');
@@ -393,10 +393,10 @@ test('tap game page: server-backed KindMeet Tap Game, honest coins, Party Rooms 
   assert.match(party, /Max level/, 'maxed upgrade state');
   assert.match(party, /ensureSynced/, 'taps sync before spending game coins');
 
-  // Tasks: 500 follow / 100 daily (600 total), proof reviewed by an admin.
-  assert.match(party, /500 game coins per approved follow task/, 'follow tasks pay 500');
-  assert.match(party, /100 game coins per approved daily task/, 'daily tasks pay 100');
-  assert.match(party, /dailyTotal/, 'daily total computed from task rewards (600 for six tasks)');
+  // Tasks: 100 follow / 20 daily (120 total), proof reviewed by an admin.
+  assert.match(party, /follow\[0\]\?\.reward \?\? 100/, 'follow tasks pay 100 (server amount displayed)');
+  assert.match(party, /daily\[0\]\?\.reward \?\? 20/, 'daily tasks pay 20 (server amount displayed)');
+  assert.match(party, /dailyTotal/, 'daily total computed from task rewards (120 for six tasks)');
   assert.match(party, /dateKey/, 'daily tasks carry today\'s date key');
   assert.match(party, /Screenshot image URL or your username\/handle/, 'proof input guidance');
   assert.match(party, /never auto-awarded/, 'tasks are never auto-awarded');
@@ -422,7 +422,7 @@ test('tap game page: server-backed KindMeet Tap Game, honest coins, Party Rooms 
   assert.match(party, /navigator\.share/, 'guarded native share');
   assert.match(party, /navigator\.clipboard\?\.writeText/, 'guarded clipboard copy');
   assert.match(party, /genuine referral/, 'referral bonus is for genuine referrals only');
-  assert.match(party, /\[25, 35, 50, 60, 75, 100, 200\]/, '7-day rewards 25 to 200');
+  assert.match(party, /\[5, 10, 15, 20, 25, 35, 50\]/, '7-day rewards 5 to 50');
   assert.match(party, /claimedToday/, 'claimed-today state');
   assert.match(party, /Date\.UTC\(now\.getUTCFullYear\(\), now\.getUTCMonth\(\), now\.getUTCDate\(\) \+ 1\)/, 'countdown to UTC midnight');
   assert.match(party, /boardPeriod/, 'weekly/all-time leaderboard toggle');
@@ -730,7 +730,7 @@ test('christmas festival page, headline, quick actions and API contract', () => 
   assert.equal(NAV.NAV_BOTTOM.map((i) => i.label).join(','), 'Discover,Likes,Messages,Wallet,Profile', 'bottom nav unchanged');
   // Service worker precaches the festival and is bumped.
   const sw = read('sw.js');
-  assert.match(sw, /kindmeet-v26/, 'SW bumped to v26');
+  assert.match(sw, /kindmeet-v27/, 'SW bumped to v27');
   assert.match(sw, /assets\/css\/christmas\.css/, 'christmas.css precached');
   assert.match(sw, /assets\/js\/christmas\.js/, 'christmas.js precached');
   assert.match(sw, /'christmas\.html'/, 'christmas.html precached');

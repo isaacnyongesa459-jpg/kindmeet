@@ -85,7 +85,7 @@ function fakeDb({ users = [], config = null } = {}) {
       upsert: async ({ update, create }) => {
         state.config = state.config
           ? { ...state.config, ...update, updatedAt: new Date() }
-          : { enabled: true, startDate: null, endDate: null, dailyRewardCoins: 25, ...create, updatedAt: new Date() };
+          : { enabled: true, startDate: null, endDate: null, dailyRewardCoins: 10, ...create, updatedAt: new Date() };
         return state.config;
       },
     },
@@ -169,7 +169,7 @@ test('config gating: seasonal window, admin switch, explicit dates', () => {
   const jan = seasonalWindow(new Date('2027-01-03T00:00:00Z'));
   assert.equal(jan.startsAt.toISOString(), '2026-12-01T00:00:00.000Z');
   assert.equal(jan.endsAt.toISOString(), '2027-01-06T23:59:59.999Z');
-  assert.equal(resolveFestivalConfig(null, IN_SEASON).dailyRewardCoins, 25);
+  assert.equal(resolveFestivalConfig(null, IN_SEASON).dailyRewardCoins, 10);
   // Admin switch off wins even in season.
   assert.equal(resolveFestivalConfig({ enabled: false }, IN_SEASON).enabled, false);
   // Explicit dates override the season (e.g. a July festival).
@@ -284,25 +284,25 @@ test('daily reward: once per UTC day, credit + ledger + notification', async () 
   seedCoins(db, 'u1', 5);
   const before = await dailyRewardStatus(db, { userId: 'u1', now: IN_SEASON });
   assert.equal(before.claimedToday, false);
-  assert.equal(before.dailyRewardCoins, 25);
+  assert.equal(before.dailyRewardCoins, 10);
 
   const claim = await claimDailyReward(db, { userId: 'u1', now: IN_SEASON });
   assert.equal(claim.claim.claimDate, '2026-12-24');
-  assert.equal(claim.claim.coins, 25);
-  assert.equal(claim.balanceCoins, 30);
+  assert.equal(claim.claim.coins, 10);
+  assert.equal(claim.balanceCoins, 15);
   assert.equal(db.state.transactions[0].type, 'DAILY_REWARD');
-  assert.equal(db.state.transactions[0].amountCoins, 25);
+  assert.equal(db.state.transactions[0].amountCoins, 10);
   assert.equal(db.state.notifications[0].type, 'christmas_daily_reward');
 
   await assert.rejects(
     claimDailyReward(db, { userId: 'u1', now: new Date('2026-12-24T23:59:00Z') }),
     (e) => e.code === 'ALREADY_CLAIMED' && e.details.claimedToday === true);
-  assert.equal(db.walletFor('u1').balanceCoins, 30);
+  assert.equal(db.walletFor('u1').balanceCoins, 15);
   assert.equal(db.state.claims.length, 1);
 
   // Next UTC day claims again; status carries history.
   const next = await claimDailyReward(db, { userId: 'u1', now: new Date('2026-12-25T00:01:00Z') });
-  assert.equal(next.balanceCoins, 55);
+  assert.equal(next.balanceCoins, 25);
   const status = await dailyRewardStatus(db, { userId: 'u1', now: new Date('2026-12-25T10:00:00Z') });
   assert.equal(status.claimedToday, true);
   assert.deepEqual(status.history.map((c) => c.claimDate), ['2026-12-25', '2026-12-24']);

@@ -32,7 +32,7 @@
     ['tap', 'Tap'], ['upgrades', 'Upgrades'], ['tasks', 'Tasks'],
     ['friends', 'Friends'], ['daily', 'Daily'], ['league', 'League'],
   ];
-  const DEFAULT_DAILY_REWARDS = [25, 35, 50, 60, 75, 100, 200];
+  const DEFAULT_DAILY_REWARDS = [5, 10, 15, 20, 25, 35, 50];
 
   /* Official KindMeet social links (same exact URLs as ui.js SOCIAL_LINKS),
    * used only as a fallback if a task arrives without its own URL. */
@@ -429,10 +429,10 @@
       screenshot image URL or your username/handle. An admin reviews every submission and coins are
       never auto-awarded, so please only submit tasks you have genuinely completed.</p>
       <h2 class="tg-section-title">Follow KindMeet</h2>
-      <p class="tg-section-sub">500 game coins per approved follow task.</p>
+      <p class="tg-section-sub">${fmt(follow[0]?.reward ?? 100)} game coins per approved follow task.</p>
       <div class="tg-grid">${follow.length ? follow.map(taskCardHtml).join('') : '<p class="tg-empty">No follow tasks right now.</p>'}</div>
       <h2 class="tg-section-title">Daily tasks${dateLabel ? ` — ${esc(dateLabel)}` : ''}</h2>
-      <p class="tg-section-sub">100 game coins per approved daily task${dailyTotal > 0 ? ` — up to ${fmt(dailyTotal)} game coins today` : ''}. New daily tasks arrive each day (UTC).</p>
+      <p class="tg-section-sub">${fmt(daily[0]?.reward ?? 20)} game coins per approved daily task${dailyTotal > 0 ? ` — up to ${fmt(dailyTotal)} game coins today` : ''}. New daily tasks arrive each day (UTC).</p>
       <div class="tg-grid">${daily.length ? daily.map(taskCardHtml).join('') : '<p class="tg-empty">No daily tasks today. Check back tomorrow.</p>'}</div>`;
   }
 

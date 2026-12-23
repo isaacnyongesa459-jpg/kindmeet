@@ -37,16 +37,16 @@ export const LEAGUE_NAMES = [
   { name: 'Master', badge: '👑' },
   { name: 'Legendary', badge: '🏆' },
 ];
-export const DEFAULT_LEAGUE_THRESHOLDS = [0, 1000, 5000, 15000, 40000, 100000, 250000];
-export const DEFAULT_DAILY_REWARDS = [25, 35, 50, 60, 75, 100, 200];
+export const DEFAULT_LEAGUE_THRESHOLDS = [0, 500, 2000, 5000, 12000, 30000, 75000];
+export const DEFAULT_DAILY_REWARDS = [5, 10, 15, 20, 25, 35, 50];
 
 export const DEFAULT_GAME_CONFIG = {
   enabled: true,
-  basePerTap: 2,
-  dailyTapLimit: 2000,
-  followTaskReward: 500,
-  dailyTaskReward: 100,
-  referralBonus: 500,
+  basePerTap: 1,
+  dailyTapLimit: 1000,
+  followTaskReward: 100,
+  dailyTaskReward: 20,
+  referralBonus: 100,
   leagueThresholds: DEFAULT_LEAGUE_THRESHOLDS,
   dailyRewards: DEFAULT_DAILY_REWARDS,
 };
@@ -117,9 +117,9 @@ export function leagueFor(config, totalEarned) {
 // ---- Derived stats -------------------------------------------------------
 export const coinsPerTapFor = (config, profile) =>
   (config.basePerTap + profile.perTapLevel) * (1 + profile.multiplierLevel);
-export const profitPerHourFor = (profile) => profile.autoLevel * 10;
+export const profitPerHourFor = (profile) => profile.autoLevel * 5;
 export const dailyLimitFor = (config, profile) =>
-  config.dailyTapLimit + profile.dailyLimitLevel * 500;
+  config.dailyTapLimit + profile.dailyLimitLevel * 250;
 
 export const utcDateKey = (now = new Date()) => now.toISOString().slice(0, 10);
 const yesterdayKey = (now) => utcDateKey(new Date(now.getTime() - 24 * 60 * 60 * 1000));
@@ -137,25 +137,25 @@ export const GAME_UPGRADES = [
   {
     id: 'per-tap', field: 'perTapLevel', name: 'Stronger Tap', maxLevel: 50,
     description: '+1 base coin on every tap.',
-    priceFor: (level) => 100 * (level + 1) ** 2,
+    priceFor: (level) => 50 * (level + 1) ** 2,
     nextBenefit: (profile, config) => `${coinsPerTapFor(config, { ...profile, perTapLevel: profile.perTapLevel + 1 })} coins per tap`,
   },
   {
     id: 'auto', field: 'autoLevel', name: 'Auto Tapper', maxLevel: 50,
     description: 'Earns coins automatically, even while you are away (up to 8 hours).',
-    priceFor: (level) => 250 * (level + 1) ** 2,
-    nextBenefit: (profile) => `${(profile.autoLevel + 1) * 10} coins per hour`,
+    priceFor: (level) => 100 * (level + 1) ** 2,
+    nextBenefit: (profile) => `${(profile.autoLevel + 1) * 5} coins per hour`,
   },
   {
     id: 'daily-limit', field: 'dailyLimitLevel', name: 'Daily Limit Boost', maxLevel: 50,
-    description: '+500 coins on your daily tap limit.',
-    priceFor: (level) => 150 * (level + 1) ** 2,
+    description: '+250 coins on your daily tap limit.',
+    priceFor: (level) => 75 * (level + 1) ** 2,
     nextBenefit: (profile, config) => `${dailyLimitFor(config, { ...profile, dailyLimitLevel: profile.dailyLimitLevel + 1 })} coins per day`,
   },
   {
     id: 'multiplier', field: 'multiplierLevel', name: 'Tap Multiplier', maxLevel: 4,
     description: 'Multiplies every tap: x2, x3, x4, then x5.',
-    priceFor: (level) => 1000 * (level + 1) ** 2,
+    priceFor: (level) => 300 * (level + 1) ** 2,
     nextBenefit: (profile) => `x${profile.multiplierLevel + 2} on every tap`,
   },
 ];

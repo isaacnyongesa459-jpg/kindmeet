@@ -88,8 +88,8 @@ function fakeDb({ users = [], config = null } = {}) {
         state.config = state.config
           ? { ...state.config, ...update, updatedAt: new Date() }
           : {
-            id: 1, enabled: true, basePerTap: 2, dailyTapLimit: 2000,
-            followTaskReward: 500, dailyTaskReward: 100, referralBonus: 500,
+            id: 1, enabled: true, basePerTap: 1, dailyTapLimit: 1000,
+            followTaskReward: 100, dailyTaskReward: 20, referralBonus: 100,
             leagueThresholds: null, dailyRewards: null, ...create, updatedAt: new Date(),
           };
         return state.config;
@@ -226,7 +226,7 @@ test('catalogues, defaults, derived stats and leagues', () => {
   assert.deepEqual(
     [config.enabled, config.basePerTap, config.dailyTapLimit,
       config.followTaskReward, config.dailyTaskReward, config.referralBonus],
-    [true, 2, 2000, 500, 100, 500]);
+    [true, 1, 1000, 100, 20, 100]);
   assert.deepEqual(config.leagueThresholds, DEFAULT_LEAGUE_THRESHOLDS);
   assert.deepEqual(config.dailyRewards, DEFAULT_DAILY_REWARDS);
   // Malformed stored JSON falls back to defaults.
@@ -238,18 +238,18 @@ test('catalogues, defaults, derived stats and leagues', () => {
     perTapLevel: 3, autoLevel: 2, dailyLimitLevel: 1, multiplierLevel: 1,
     lastAutoAt: new Date(NOW.getTime() - 24 * 60 * 60 * 1000),
   };
-  assert.equal(coinsPerTapFor(config, profile), 10); // (2+3) x2
-  assert.equal(profitPerHourFor(profile), 20);
-  assert.equal(dailyLimitFor(config, profile), 2500);
-  assert.equal(pendingAutoFor(profile, NOW), 160); // capped at 8 hours
+  assert.equal(coinsPerTapFor(config, profile), 8); // (1+3) x2
+  assert.equal(profitPerHourFor(profile), 10);
+  assert.equal(dailyLimitFor(config, profile), 1250);
+  assert.equal(pendingAutoFor(profile, NOW), 80); // capped at 8 hours
   assert.equal(pendingAutoFor({ ...profile, autoLevel: 0 }, NOW), 0);
 
   assert.deepEqual(
     GAME_UPGRADES.map((u) => [u.id, u.priceFor(0), u.priceFor(1), u.maxLevel]),
-    [['per-tap', 100, 400, 50], ['auto', 250, 1000, 50],
-      ['daily-limit', 150, 600, 50], ['multiplier', 1000, 4000, 4]]);
+    [['per-tap', 50, 200, 50], ['auto', 100, 400, 50],
+      ['daily-limit', 75, 300, 50], ['multiplier', 300, 1200, 4]]);
 
-  const league = leagueFor(config, 3000);
+  const league = leagueFor(config, 1250);
   assert.equal(league.name, 'Silver');
   assert.equal(league.nextName, 'Gold');
   assert.equal(league.progressPercent, 50);
@@ -265,8 +265,8 @@ test('catalogues, defaults, derived stats and leagues', () => {
     'daily-telegram', 'daily-whatsapp', 'daily-instagram',
     'daily-facebook', 'daily-tiktok', 'daily-x',
   ]);
-  assert.ok(follow.every((t) => t.reward === 500 && t.url.startsWith('https://')));
-  assert.ok(daily.every((t) => t.reward === 100 && t.instructions.length > 20));
+  assert.ok(follow.every((t) => t.reward === 100 && t.url.startsWith('https://')));
+  assert.ok(daily.every((t) => t.reward === 20 && t.instructions.length > 20));
   assert.equal(follow[0].url, 'https://t.me/kindmeetlove');
   assert.equal(follow[5].url, 'https://x.com/kindmeetlove');
   assert.equal(tapSchema.safeParse({ count: 51, idempotencyKey: 'tap-key-1' }).success, false);
@@ -278,13 +278,13 @@ test('state auto-creates profile and reports league/upgrades/user', async () => 
   const state = await getGameState(db, { userId: 'u1', now: NOW });
   assert.equal(state.enabled, true);
   assert.equal(state.profile.balance, 0);
-  assert.equal(state.profile.coinsPerTap, 2);
-  assert.equal(state.profile.dailyLimit, 2000);
+  assert.equal(state.profile.coinsPerTap, 1);
+  assert.equal(state.profile.dailyLimit, 1000);
   assert.equal(state.profile.pendingAuto, 0);
   assert.equal(state.league.name, 'Bronze');
   assert.equal(state.leagues.length, 7);
   assert.equal(state.upgrades.length, 4);
-  assert.equal(state.upgrades[0].price, 100);
+  assert.equal(state.upgrades[0].price, 50);
   assert.deepEqual(state.dailyRewards, DEFAULT_DAILY_REWARDS);
   assert.equal(state.claimedToday, false);
   assert.deepEqual(state.user, {
@@ -300,23 +300,27 @@ test('tap: credit + ledger, duplicate key, daily cap, next-day reset', async () 
   });
   assert.deepEqual(
     [first.credited, first.balance, first.dailyEarned, first.duplicate],
-    [8, 8, 8, false]);
+    [4, 4, 4, false]);
   assert.equal(db.state.ledger.length, 1);
   assert.equal(db.state.ledger[0].type, 'TAP');
-  assert.equal(db.state.ledger[0].balanceAfter, 8);
+  assert.equal(db.state.ledger[0].balanceAfter, 4);
   assert.equal(db.state.ledger[0].ref, 'tap:u1:tap-key-1');
 
   const dup = await tap(db, {
     userId: 'u1', count: 4, idempotencyKey: 'tap-key-1', now: NOW,
   });
-  assert.deepEqual([dup.credited, dup.balance, dup.duplicate], [0, 8, true]);
+  assert.deepEqual([dup.credited, dup.balance, dup.duplicate], [0, 4, true]);
   assert.equal(db.state.ledger.length, 1);
 
   // Partial credit up to the cap, then the cap blocks further taps.
   const capped = await tap(db, {
     userId: 'u1', count: 4, idempotencyKey: 'tap-key-2', now: NOW,
   });
-  assert.deepEqual([capped.credited, capped.dailyEarned], [2, 10]);
+  assert.deepEqual([capped.credited, capped.dailyEarned], [4, 8]);
+  const partial = await tap(db, {
+    userId: 'u1', count: 4, idempotencyKey: 'tap-key-2b', now: NOW,
+  });
+  assert.deepEqual([partial.credited, partial.dailyEarned], [2, 10]);
   await assert.rejects(
     tap(db, { userId: 'u1', count: 1, idempotencyKey: 'tap-key-3', now: NOW }),
     (e) => e.code === 'DAILY_LIMIT_REACHED' && e.details.dailyLimit === 10);
@@ -326,33 +330,33 @@ test('tap: credit + ledger, duplicate key, daily cap, next-day reset', async () 
     userId: 'u1', count: 1, idempotencyKey: 'tap-key-4',
     now: new Date(NOW.getTime() + DAY),
   });
-  assert.deepEqual([nextDay.credited, nextDay.dailyEarned, nextDay.balance], [2, 2, 12]);
+  assert.deepEqual([nextDay.credited, nextDay.dailyEarned, nextDay.balance], [1, 1, 11]);
 });
 
 test('upgrades: conditional debit, insufficient, max level, duplicate', async () => {
   const db = twoUsers();
-  db.seedProfile('u1', { balance: 900, totalEarned: 900 });
+  db.seedProfile('u1', { balance: 250, totalEarned: 250 });
   const bought = await buyUpgrade(db, {
     userId: 'u1', upgradeId: 'per-tap', idempotencyKey: 'up-key-1', now: NOW,
   });
-  assert.deepEqual([bought.level, bought.price, bought.balance], [1, 100, 800]);
-  assert.equal(bought.profile.coinsPerTap, 3);
+  assert.deepEqual([bought.level, bought.price, bought.balance], [1, 50, 200]);
+  assert.equal(bought.profile.coinsPerTap, 2);
   assert.equal(db.state.ledger[0].type, 'UPGRADE');
-  assert.equal(db.state.ledger[0].amount, -100);
+  assert.equal(db.state.ledger[0].amount, -50);
 
   const dup = await buyUpgrade(db, {
     userId: 'u1', upgradeId: 'per-tap', idempotencyKey: 'up-key-1', now: NOW,
   });
   assert.equal(dup.duplicate, true);
-  assert.equal(db.state.profiles.get('u1').balance, 800);
+  assert.equal(db.state.profiles.get('u1').balance, 200);
   assert.equal(db.state.profiles.get('u1').perTapLevel, 1);
 
   await assert.rejects(
     buyUpgrade(db, {
       userId: 'u1', upgradeId: 'multiplier', idempotencyKey: 'up-key-2', now: NOW,
     }),
-    (e) => e.code === 'INSUFFICIENT_GAME_COINS' && e.details.price === 1000);
-  assert.equal(db.state.profiles.get('u1').balance, 800);
+    (e) => e.code === 'INSUFFICIENT_GAME_COINS' && e.details.price === 300);
+  assert.equal(db.state.profiles.get('u1').balance, 200);
 
   db.state.profiles.get('u1').multiplierLevel = 4;
   db.state.profiles.get('u1').balance = 999999;
@@ -383,12 +387,12 @@ test('auto: buying starts the clock, claim pays once, 8h cap', async () => {
 
   const twoHoursLater = new Date(NOW.getTime() + 2 * 60 * 60 * 1000);
   const state = await getGameState(db, { userId: 'u1', now: twoHoursLater });
-  assert.equal(state.profile.pendingAuto, 20);
-  assert.equal(state.profile.profitPerHour, 10);
+  assert.equal(state.profile.pendingAuto, 10);
+  assert.equal(state.profile.profitPerHour, 5);
   const claimed = await claimAuto(db, {
     userId: 'u1', idempotencyKey: 'auto-claim-1', now: twoHoursLater,
   });
-  assert.deepEqual([claimed.credited, claimed.balance], [20, 770]); // 1000-250+20
+  assert.deepEqual([claimed.credited, claimed.balance], [10, 910]); // 1000-100+10
   const dup = await claimAuto(db, {
     userId: 'u1', idempotencyKey: 'auto-claim-1', now: twoHoursLater,
   });
@@ -412,7 +416,7 @@ test('tasks: submit never auto-awards, duplicate, approve once, reject + resubmi
     userId: 'u1', taskId: 'follow-telegram', proof: '@amina254', now: NOW,
   });
   assert.equal(submission.status, 'PENDING');
-  assert.equal(submission.reward, 500);
+  assert.equal(submission.reward, 100);
   assert.equal(submission.dateKey, 'once');
   // Nothing paid until an admin approves.
   assert.equal(db.state.profiles.get('u1').balance, 0);
@@ -433,7 +437,7 @@ test('tasks: submit never auto-awards, duplicate, approve once, reject + resubmi
   const approved = await approveSubmission(db, {
     submissionId: submission.id, adminId: 'admin', now: NOW,
   });
-  assert.deepEqual([approved.credited, approved.balance], [500, 500]);
+  assert.deepEqual([approved.credited, approved.balance], [100, 100]);
   assert.equal(approved.submission.status, 'APPROVED');
   assert.equal(db.state.ledger[0].type, 'TASK');
   assert.equal(db.state.ledger[0].ref, `task-approve:${submission.id}`);
@@ -444,7 +448,7 @@ test('tasks: submit never auto-awards, duplicate, approve once, reject + resubmi
   await assert.rejects(
     rejectSubmission(db, { submissionId: submission.id, adminId: 'admin', now: NOW }),
     (e) => e.code === 'ALREADY_REVIEWED');
-  assert.equal(db.state.profiles.get('u1').balance, 500); // paid exactly once
+  assert.equal(db.state.profiles.get('u1').balance, 100); // paid exactly once
   await assert.rejects(
     approveSubmission(db, { submissionId: 'missing', adminId: 'admin', now: NOW }),
     (e) => e.code === 'SUBMISSION_NOT_FOUND');
@@ -454,12 +458,12 @@ test('tasks: submit never auto-awards, duplicate, approve once, reject + resubmi
     userId: 'u1', taskId: 'daily-instagram', proof: '@amina254', now: NOW,
   });
   assert.equal(daily.submission.dateKey, '2026-12-24');
-  assert.equal(daily.submission.reward, 100);
+  assert.equal(daily.submission.reward, 20);
   const rejected = await rejectSubmission(db, {
     submissionId: daily.submission.id, adminId: 'admin', now: NOW,
   });
   assert.equal(rejected.submission.status, 'REJECTED');
-  assert.equal(db.state.profiles.get('u1').balance, 500);
+  assert.equal(db.state.profiles.get('u1').balance, 100);
   const resubmitted = await submitTask(db, {
     userId: 'u1', taskId: 'daily-instagram',
     proof: 'https://example.com/proof.png', now: NOW,
@@ -470,7 +474,7 @@ test('tasks: submit never auto-awards, duplicate, approve once, reject + resubmi
   await approveSubmission(db, {
     submissionId: daily.submission.id, adminId: 'admin', now: NOW,
   });
-  assert.equal(db.state.profiles.get('u1').balance, 600);
+  assert.equal(db.state.profiles.get('u1').balance, 120);
 
   const after = await listTasks(db, { userId: 'u1', now: NOW });
   assert.equal(after.follow[0].status, 'APPROVED');
@@ -480,19 +484,19 @@ test('tasks: submit never auto-awards, duplicate, approve once, reject + resubmi
 test('daily reward: once per UTC day, streak grows then resets', async () => {
   const db = twoUsers();
   const day1 = await claimDaily(db, { userId: 'u1', now: NOW });
-  assert.deepEqual([day1.reward, day1.streak, day1.balance], [25, 1, 25]);
+  assert.deepEqual([day1.reward, day1.streak, day1.balance], [5, 1, 5]);
   await assert.rejects(
     claimDaily(db, { userId: 'u1', now: new Date('2026-12-24T23:59:00Z') }),
     (e) => e.code === 'ALREADY_CLAIMED');
   const day2 = await claimDaily(db, {
     userId: 'u1', now: new Date(NOW.getTime() + DAY),
   });
-  assert.deepEqual([day2.reward, day2.streak, day2.balance], [35, 2, 60]);
+  assert.deepEqual([day2.reward, day2.streak, day2.balance], [10, 2, 15]);
   // Skipping a day resets the streak to day 1.
   const day4 = await claimDaily(db, {
     userId: 'u1', now: new Date(NOW.getTime() + 3 * DAY),
   });
-  assert.deepEqual([day4.reward, day4.streak], [25, 1]);
+  assert.deepEqual([day4.reward, day4.streak], [5, 1]);
   assert.equal(db.state.ledger.filter((l) => l.type === 'DAILY').length, 3);
   const state = await getGameState(db, {
     userId: 'u1', now: new Date(NOW.getTime() + 3 * DAY),
@@ -562,7 +566,7 @@ test('leaderboard and friends shapes', async () => {
     [['Brian', 6000], ['Amina', 3000]]);
   assert.equal(board.me.weeklyCoins, 200);
   assert.equal(board.me.totalEarned, 3000);
-  assert.equal(board.me.league.name, 'Silver');
+  assert.equal(board.me.league.name, 'Gold'); // 3000 total earned
 
   db.state.walletTransactions.push(
     { userId: 'u1', type: 'REFERRAL_REWARD', amountCoins: 50 },
@@ -575,7 +579,7 @@ test('leaderboard and friends shapes', async () => {
   assert.equal(friends.invitedCount, 1);
   assert.equal(friends.referrals[0].displayName, 'Brian');
   assert.equal(friends.earningsCoins, 100);
-  assert.equal(friends.referralBonus, 500);
+  assert.equal(friends.referralBonus, 100);
   // Code is stable across calls.
   assert.equal(
     (await getFriends(db, { userId: 'u1', origin: 'https://kindmeet.love' })).code,
@@ -629,11 +633,11 @@ test('admin config validation/merge, submissions list, suspend, stats', async ()
 
   const stats = await getGameStats(enabled, { now: NOW });
   assert.equal(stats.players, 2);
-  assert.equal(stats.totalBalance, 20);
-  assert.equal(stats.totalEarned, 20);
+  assert.equal(stats.totalBalance, 10);
+  assert.equal(stats.totalEarned, 10);
   assert.equal(stats.pendingSubmissions, 1);
   assert.equal(stats.suspended, 1);
-  assert.deepEqual(stats.suspicious.map((s) => [s.userId, s.dailyEarned]), [['u1', 20]]);
+  assert.deepEqual(stats.suspicious.map((s) => [s.userId, s.dailyEarned]), [['u1', 10]]);
 });
 
 test('routes, admin guard, schema and migration are wired additively', async () => {

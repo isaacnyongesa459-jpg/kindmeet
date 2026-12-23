@@ -477,7 +477,7 @@ model FestivalConfig {
   enabled          Boolean   @default(true)
   startDate        DateTime?
   endDate          DateTime?
-  dailyRewardCoins Int       @default(25)
+  dailyRewardCoins Int       @default(10)
   updatedAt        DateTime  @updatedAt
 }
 
@@ -553,11 +553,11 @@ model GameTaskSubmission {
 model GameConfig {
   id               Int      @id @default(1)
   enabled          Boolean  @default(true)
-  basePerTap       Int      @default(2)
-  dailyTapLimit    Int      @default(2000)
-  followTaskReward Int      @default(500)
-  dailyTaskReward  Int      @default(100)
-  referralBonus    Int      @default(500)
+  basePerTap       Int      @default(1)
+  dailyTapLimit    Int      @default(1000)
+  followTaskReward Int      @default(100)
+  dailyTaskReward  Int      @default(20)
+  referralBonus    Int      @default(100)
   leagueThresholds Json?
   dailyRewards     Json?
   updatedAt        DateTime @updatedAt
