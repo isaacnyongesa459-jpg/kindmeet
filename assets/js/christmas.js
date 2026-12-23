@@ -57,12 +57,21 @@
     AUTH_REQUIRED: 'Please sign in to continue.',
   };
   const isInsufficient = (error) => /INSUFFICIENT/.test(error?.message || '');
-  const errorText = (error) => ERRORS[error?.message]
+  /* A bare 404 / NOT_FOUND from /api/christmas/* means the festival
+   * backend has not been deployed yet — a launch state, not an error.
+   * Specific codes (GIFT_NOT_FOUND, RECIPIENT_NOT_FOUND, …) keep theirs. */
+  const LAUNCHING_SOON = 'The Christmas festival is launching very soon — check back shortly. Nothing was charged or changed.';
+  const isNotDeployed = (error) => error?.status === 404
+    && (!error?.message || error.message === 'NOT_FOUND' || error.message === 'REQUEST_FAILED');
+  const errorText = (error) => (isNotDeployed(error) ? LAUNCHING_SOON
+    : ERRORS[error?.message]
     || (error?.status === 503 ? 'The Christmas festival service is not available yet. Nothing was charged or changed.'
       : error?.status === 401 ? ERRORS.AUTH_REQUIRED
-        : messageFor(error));
-  const errorHtml = (error) => `<div class="notice error" role="alert">${esc(errorText(error))}${isInsufficient(error)
-    ? ' <a href="wallet.html#buy-coins">Buy coins in your wallet</a>' : ''}</div>`;
+        : messageFor(error)));
+  const errorHtml = (error) => (isNotDeployed(error)
+    ? `<div class="notice" role="status">🎄 ${esc(LAUNCHING_SOON)}</div>`
+    : `<div class="notice error" role="alert">${esc(errorText(error))}${isInsufficient(error)
+      ? ' <a href="wallet.html#buy-coins">Buy coins in your wallet</a>' : ''}</div>`);
 
   /* ---------------------------------------------------------------- */
   /* Festival config: fetched once, cached in sessionStorage           */
@@ -425,7 +434,15 @@
     try {
       config = await getConfig();
     } catch (error) {
-      host.innerHTML = `${heroMarkup(null, 'disabled')}
+      host.innerHTML = isNotDeployed(error)
+        ? `${heroMarkup(null, 'disabled')}
+        <section class="xmas-card" role="status"><h2>🎄 The Christmas festival is launching very soon — check back shortly</h2>
+        <p class="xmas-muted">Gifts, daily rewards and the wishes board are being prepared and will open
+        here as soon as the festival goes live. Nothing is wrong with your account, and nothing
+        has been charged or changed.</p>
+        <div class="inline-actions"><button class="btn btn-primary" type="button" data-xmas-retry>Retry</button>
+        <a class="btn btn-outline" href="discover.html">Go to Discover</a></div></section>`
+        : `${heroMarkup(null, 'disabled')}
         <section class="xmas-card" role="alert"><h2>The festival could not be loaded</h2>
         ${errorHtml(error)}
         <p class="xmas-muted">We could not reach the KindMeet server, so we cannot show gifts, rewards or wishes right now. Nothing has been charged or changed.</p>

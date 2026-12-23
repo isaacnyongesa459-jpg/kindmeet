@@ -52,7 +52,7 @@ export const PAGES = [
  * JS/CSS (GitHub Pages serves max-age=600 and the old SW served JS
  * stale-while-revalidate — that mismatch left users on the loading
  * fallback after rapid deploys). */
-export const ASSET_VERSION = '27';
+export const ASSET_VERSION = '28';
 
 /* Inline boot watchdog: runs even if every external script fails. After
  * 8s without a render it swaps the loading screen for a friendly error

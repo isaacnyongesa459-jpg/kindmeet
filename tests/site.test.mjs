@@ -42,11 +42,11 @@ test('pages show a branded loading screen with an inline boot watchdog', () => {
     assert.match(html, /km-boot-retry/, `${file} retry recovery`);
     assert.match(html, /sha256-rMRISdNHBNNznEFGFMOFG8Z\+YjtGSQD9ktBORmmfXME=/, `${file} CSP allows watchdog`);
     // Versioned assets: fresh HTML can never pair with stale cached JS/CSS.
-    assert.match(html, /assets\/js\/app\.js\?v=27/, `${file} versioned app.js`);
-    assert.match(html, /assets\/css\/aurora\.css\?v=27/, `${file} versioned aurora.css`);
+    assert.match(html, /assets\/js\/app\.js\?v=28/, `${file} versioned app.js`);
+    assert.match(html, /assets\/css\/aurora\.css\?v=28/, `${file} versioned aurora.css`);
   }
   const admin = read('admin/index.html');
-  assert.match(admin, /\.\.\/assets\/js\/app\.js\?v=27/, 'admin versioned app.js');
+  assert.match(admin, /\.\.\/assets\/js\/app\.js\?v=28/, 'admin versioned app.js');
   assert.match(admin, /sha256-dkldVgwZvaCgGk185DeAXTQmkBmt\/AhWegeVXKHkZAY=/, 'admin CSP allows watchdog');
   assert.doesNotMatch(read('assets/css/site.css'), /body:not\(\.page-ready\)\s+#app\s*\{[^}]*opacity:\s*0/s);
   assert.match(read('assets/js/app.js'), /KindMeet failed to initialize:/, 'boot failures are caught and reported');
@@ -54,7 +54,7 @@ test('pages show a branded loading screen with an inline boot watchdog', () => {
   const sw = read('sw.js');
   assert.match(sw, /networkFirstAsset/, 'JS/CSS network-first in SW');
   assert.match(sw, /cache: 'reload'/, 'precache bypasses HTTP cache');
-  assert.match(sw, /assets\/js\/app\.js\?v=27/, 'versioned app.js precached');
+  assert.match(sw, /assets\/js\/app\.js\?v=28/, 'versioned app.js precached');
 });
 
 test('navigation contains all 16 required public pages with real files', () => {
@@ -214,7 +214,7 @@ test('premium redesign layer is shipped on every page and precached', () => {
   assert.match(admin, /\.\.\/assets\/css\/redesign\.css/, 'admin redesign.css');
   assert.match(admin, /\.\.\/assets\/js\/redesign\.js/, 'admin redesign.js');
   const sw = read('sw.js');
-  assert.match(sw, /kindmeet-v27/, 'service worker cache bumped for Tap Game');
+  assert.match(sw, /kindmeet-v28/, 'service worker cache bumped for Tap Game');
   assert.match(sw, /assets\/css\/aurora\.css/, 'aurora.css precached');
   assert.match(read('assets/js/app.js'), /delegatedForms/, 'auth form handler delegated so re-renders cannot orphan Sign Up');
   assert.match(read('assets/js/app.js'), /Please complete:/, 'validation errors shown in status area');
@@ -300,8 +300,8 @@ test('account layer ships wallet/earnings/referrals/notifications/security/help 
 test('tap game page: server-backed KindMeet Tap Game, honest coins, Party Rooms coming-soon', () => {
   for (const [file] of PAGES) {
     const html = read(file);
-    assert.match(html, /assets\/css\/party\.css\?v=27/, `${file} party.css v27`);
-    assert.match(html, /assets\/js\/party\.js\?v=27/, `${file} party.js v27`);
+    assert.match(html, /assets\/css\/party\.css\?v=28/, `${file} party.css v28`);
+    assert.match(html, /assets\/js\/party\.js\?v=28/, `${file} party.js v28`);
     assert.ok(html.indexOf('assets/js/party.js') > html.indexOf('assets/js/premium.js'), `${file} party.js loads after premium.js`);
   }
   const gamesPage = PAGES.find(([f]) => f === 'games.html');
@@ -320,9 +320,9 @@ test('tap game page: server-backed KindMeet Tap Game, honest coins, Party Rooms 
   assert.match(read('assets/js/ui.js'), /\['Tap Game','games\.html','dice','Play'\]/, 'drawer Tap Game with Play badge');
   assert.equal(NAV.PAGE_TITLES.games, 'Tap Game', 'page title Tap Game');
   const sw = read('sw.js');
-  assert.match(sw, /kindmeet-v27/, 'SW bumped to v27 for Tap Game');
-  assert.match(sw, /assets\/css\/party\.css\?v=27/, 'party.css v27 precached');
-  assert.match(sw, /assets\/js\/party\.js\?v=27/, 'party.js v27 precached');
+  assert.match(sw, /kindmeet-v28/, 'SW bumped to v28 for Tap Game');
+  assert.match(sw, /assets\/css\/party\.css\?v=28/, 'party.css v28 precached');
+  assert.match(sw, /assets\/js\/party\.js\?v=28/, 'party.js v28 precached');
   assert.match(sw, /games\.html/, 'games.html prefetched');
   const manifest = JSON.parse(read('manifest.webmanifest'));
   assert.ok(manifest.shortcuts.some((s) => s.url.includes('games.html') && s.name === 'Tap Game'), 'Tap Game shortcut');
@@ -338,6 +338,12 @@ test('tap game page: server-backed KindMeet Tap Game, honest coins, Party Rooms 
   assert.match(party, /window\.KindMeet\?\.escapeHtml/, 'uses KindMeet escapeHtml');
   assert.match(party, /kindmeet_session/, 'session check reads kindmeet_session');
   assert.ok(!/localStorage\.setItem/.test(party), 'no local game balance or invented state persisted');
+  // Undeployed backend (404 NOT_FOUND) is a friendly launching-soon state, not a generic error.
+  assert.match(party, /Tap Game is launching very soon — check back shortly/, 'launching-soon copy on 404');
+  assert.match(party, /isNotDeployed/, '404 NOT_FOUND detected as not-yet-deployed');
+  assert.match(party, /S\.status = 'launching'/, 'launching status set on 404');
+  assert.match(party, /coinPreviewHtml\(\)/, 'coin preview shown while launching');
+  assert.match(party, /data-tg-action="retry-state">Retry</, 'Retry button on launching state');
 
   // Full API contract.
   for (const endpoint of [
@@ -714,6 +720,9 @@ test('christmas festival page, headline, quick actions and API contract', () => 
   assert.match(xmas, /no pictures, comments or group chat/, 'community honestly described as wishes only');
   assert.match(xmas, /festival is not running right now/, 'disabled state is honest');
   assert.match(xmas, /festival has ended/, 'ended state is honest');
+  assert.match(xmas, /Christmas festival is launching very soon — check back shortly/, 'christmas launching-soon copy on 404');
+  assert.match(xmas, /isNotDeployed/, 'christmas 404 NOT_FOUND detected as not-yet-deployed');
+  assert.match(xmas, /data-xmas-retry>Retry</, 'Retry button on christmas launching state');
   // Config gating: fetched once, cached in sessionStorage, hidden on error/disabled.
   assert.match(xmas, /sessionStorage\.getItem\(CONFIG_CACHE_KEY\)/, 'config read from sessionStorage cache');
   assert.match(xmas, /sessionStorage\.setItem\(CONFIG_CACHE_KEY/, 'config cached in sessionStorage');
@@ -730,7 +739,7 @@ test('christmas festival page, headline, quick actions and API contract', () => 
   assert.equal(NAV.NAV_BOTTOM.map((i) => i.label).join(','), 'Discover,Likes,Messages,Wallet,Profile', 'bottom nav unchanged');
   // Service worker precaches the festival and is bumped.
   const sw = read('sw.js');
-  assert.match(sw, /kindmeet-v27/, 'SW bumped to v27');
+  assert.match(sw, /kindmeet-v28/, 'SW bumped to v28');
   assert.match(sw, /assets\/css\/christmas\.css/, 'christmas.css precached');
   assert.match(sw, /assets\/js\/christmas\.js/, 'christmas.js precached');
   assert.match(sw, /'christmas\.html'/, 'christmas.html precached');

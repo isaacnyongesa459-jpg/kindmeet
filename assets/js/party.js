@@ -96,17 +96,25 @@
     AUTH_REQUIRED: 'Please sign in to play the Tap Game.',
     VALIDATION_ERROR: 'Please check what you entered and try again.',
   };
-  const errorText = (error) => ERRORS[error?.message]
+  /* A bare 404 / NOT_FOUND from /api/game/* means the game backend has
+   * not been deployed to the server yet — that is a launch state, not a
+   * user error, so it gets a friendly "launching soon" screen instead of
+   * a generic failure. Specific *_NOT_FOUND codes keep their own copy. */
+  const LAUNCHING_SOON = 'Tap Game is launching very soon — check back shortly.';
+  const isNotDeployed = (error) => error?.status === 404
+    && (!error?.message || error.message === 'NOT_FOUND' || error.message === 'REQUEST_FAILED');
+  const errorText = (error) => (isNotDeployed(error) ? LAUNCHING_SOON
+    : ERRORS[error?.message]
     || (error?.status === 401 ? ERRORS.AUTH_REQUIRED
       : error?.status === 0 ? ERRORS.NETWORK_ERROR
-        : 'Something went wrong. Please try again.');
+        : 'Something went wrong. Please try again.'));
 
   /* ---------------------------------------------------------------- */
   /* State                                                             */
   /* ---------------------------------------------------------------- */
 
   const S = {
-    status: 'idle', // idle | loading | guest | ready | disabled | suspended | error
+    status: 'idle', // idle | loading | guest | ready | disabled | suspended | launching | error
     data: null,
     error: null,
     activeTab: 'tap',
@@ -654,10 +662,8 @@
       ${partyRoomsHtml()}`;
   }
 
-  function guestHtml(expired = false) {
+  function coinPreviewHtml() {
     return `
-      ${heroHtml()}
-      <section class="tg-guest" aria-labelledby="tg-guest-title">
         <div class="tg-coin-stage tg-coin-stage-guest" aria-hidden="true">
           <span class="tg-coin tg-coin-preview">
             <span class="tg-coin-face">
@@ -666,7 +672,14 @@
               <span class="tg-coin-word">KindMeet</span>
             </span>
           </span>
-        </div>
+        </div>`;
+  }
+
+  function guestHtml(expired = false) {
+    return `
+      ${heroHtml()}
+      <section class="tg-guest" aria-labelledby="tg-guest-title">
+        ${coinPreviewHtml()}
         <h2 id="tg-guest-title">${expired ? 'Your session has expired' : 'Log in to start tapping'}</h2>
         <p>${expired
           ? 'Please log in again to see your game coins, league and rewards.'
@@ -686,6 +699,23 @@
   }
 
   function stateHtml(kind) {
+    if (kind === 'launching') {
+      return `
+      ${heroHtml()}
+      <section class="tg-state" role="status" aria-labelledby="tg-launching-title">
+        ${coinPreviewHtml()}
+        <h2 id="tg-launching-title">Tap Game is launching very soon — check back shortly</h2>
+        <p>We are putting the finishing touches on the gold coin, leagues, upgrades and daily
+        tasks. Nothing is wrong with your account — tap Retry in a little while and the game
+        will open as soon as it goes live.</p>
+        <div class="tg-actions tg-actions-center">
+          <button type="button" class="tg-btn tg-btn-gold" data-tg-action="retry-state">Retry</button>
+          <a class="tg-btn tg-btn-ghost" href="discover.html">Go to Discover</a>
+        </div>
+        <p class="tg-honest">${esc(HONEST)}</p>
+      </section>
+      ${partyRoomsHtml()}`;
+    }
     const copy = {
       loading: ['Loading the Tap Game…', 'Waking the KindMeet server can take up to a minute on the first request.'],
       disabled: ['The Tap Game is not available right now', 'It may be paused for maintenance. Your game coins and league are safe — please check back soon.'],
@@ -799,6 +829,7 @@
       if (error?.message === 'AUTH_REQUIRED' || error?.status === 401) S.status = 'guest';
       else if (error?.message === 'GAME_DISABLED') S.status = 'disabled';
       else if (error?.message === 'GAME_SUSPENDED') S.status = 'suspended';
+      else if (isNotDeployed(error) && !S.data) S.status = 'launching';
       else if (!S.data) S.status = 'error';
       else setNotice(S.activeTab, 'error', errorText(error));
     }
