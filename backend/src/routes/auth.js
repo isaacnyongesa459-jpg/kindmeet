@@ -2,14 +2,20 @@ import express from 'express';
 import bcrypt from 'bcryptjs';
 import { prisma } from '../config/db.js';
 import { env } from '../config/env.js';
-import { clearRefreshCookie, createRefreshToken, hashToken, persistRefreshToken, requireAuth, setRefreshCookie, signAccessToken } from '../middleware/auth.js';
-import { validate } from '../middleware/http.js';
+import { clearRefreshCookie, createRefreshToken, hashToken, persistRefreshToken, requireAuth, setRefreshCookie, signAccessToken, verifyAccessToken } from '../middleware/auth.js';
+import { validate, originGuard } from '../middleware/http.js';
+import { rotateRefreshToken } from '../services/sessions.js';
+import crypto from 'node:crypto';
 import { loginSchema, registerSchema } from './schemas.js';
 import { generateReferralCode } from './referrals.js';
 import { applyWalletTransaction } from '../services/fulfillment.js';
-import jwt from 'jsonwebtoken';
 
 export const authRouter = express.Router();
+const cookieOriginGuard = originGuard(env.FRONTEND_ORIGIN.split(','));
+// Compared against when the email is unknown (or the stored hash is a
+// tombstone), so login timing does not reveal whether an account exists.
+const DUMMY_HASH = bcrypt.hashSync(crypto.randomBytes(32).toString('hex'), 12);
+export const REFERRAL_DAILY_CAP = 10;
 const publicUser = (user) => ({ id: user.id, email: user.email, role: user.role, status: user.status, emailVerifiedAt: user.emailVerifiedAt, profile: user.profile });
 
 async function issueSession(user, req, res) {
@@ -46,7 +52,16 @@ authRouter.post('/register', validate(registerSchema), async (req, res, next) =>
         },
         include: { profile: true },
       });
-      if (referrer && env.REFERRAL_REWARD_COINS > 0) {
+      // Sybil mitigation: cap rewarded referrals per referrer per day
+      // (accounts are not email-verified yet, so uncapped instant rewards
+      // would be farmable with throwaway registrations).
+      const rewardsToday = referrer ? await tx.walletTransaction.count({
+        where: {
+          userId: referrer.id, type: 'REFERRAL_REWARD',
+          createdAt: { gt: new Date(Date.now() - 24 * 60 * 60 * 1000) },
+        },
+      }) : 0;
+      if (referrer && env.REFERRAL_REWARD_COINS > 0 && rewardsToday < REFERRAL_DAILY_CAP) {
         await applyWalletTransaction(tx, {
           userId: referrer.id, type: 'REFERRAL_REWARD',
           amountCoins: env.REFERRAL_REWARD_COINS,
@@ -65,34 +80,60 @@ authRouter.post('/register', validate(registerSchema), async (req, res, next) =>
       return created;
     });
     return res.status(201).json(await issueSession(user, req, res));
-  } catch (error) { return next(error); }
+  } catch (error) {
+    // Lost a duplicate-registration race on the unique email index.
+    if (error?.code === 'P2002' && String(error?.meta?.target || '').includes('email')) {
+      return res.status(409).json({ error: 'EMAIL_IN_USE' });
+    }
+    return next(error);
+  }
 });
 
 authRouter.post('/login', validate(loginSchema), async (req, res, next) => {
   try {
     const user = await prisma.user.findUnique({ where: { email: req.body.email }, include: { profile: true } });
-    if (!user || !(await bcrypt.compare(req.body.password, user.passwordHash))) return res.status(401).json({ error: 'INVALID_CREDENTIALS' });
+    const hashToCheck = user && /^\$2[aby]\$/.test(user.passwordHash) ? user.passwordHash : DUMMY_HASH;
+    const passwordOk = await bcrypt.compare(req.body.password, hashToCheck);
+    if (!user || !passwordOk) return res.status(401).json({ error: 'INVALID_CREDENTIALS' });
     if (user.status !== 'ACTIVE') return res.status(403).json({ error: 'ACCOUNT_UNAVAILABLE' });
     await prisma.user.update({ where: { id: user.id }, data: { lastActiveAt: new Date() } });
     return res.json(await issueSession(user, req, res));
   } catch (error) { return next(error); }
 });
 
-authRouter.post('/refresh', async (req, res, next) => {
+authRouter.post('/refresh', cookieOriginGuard, async (req, res, next) => {
   try {
     const raw = req.cookies.kindmeet_refresh;
     if (!raw) return res.status(401).json({ error: 'REFRESH_REQUIRED' });
-    const stored = await prisma.refreshToken.findUnique({ where: { tokenHash: hashToken(raw) }, include: { user: { include: { profile: true } } } });
-    if (!stored || stored.revokedAt || stored.expiresAt <= new Date() || stored.user.status !== 'ACTIVE') return res.status(401).json({ error: 'INVALID_REFRESH_TOKEN' });
-    await prisma.refreshToken.update({ where: { id: stored.id }, data: { revokedAt: new Date() } });
-    return res.json(await issueSession(stored.user, req, res));
+    const { user, error } = await rotateRefreshToken(prisma, hashToken(raw));
+    if (error) return res.status(401).json({ error });
+    return res.json(await issueSession(user, req, res));
   } catch (error) { return next(error); }
 });
 
-authRouter.post('/logout', async (req, res, next) => {
+authRouter.post('/logout', cookieOriginGuard, async (req, res, next) => {
   try {
     const raw = req.cookies.kindmeet_refresh;
     if (raw) await prisma.refreshToken.updateMany({ where: { tokenHash: hashToken(raw), revokedAt: null }, data: { revokedAt: new Date() } });
+    // Revoke the presented access token too (by jti), so logout is
+    // effective immediately rather than at the 15-minute expiry.
+    const header = req.get('authorization');
+    if (header?.startsWith('Bearer ')) {
+      try {
+        const payload = verifyAccessToken(header.slice(7));
+        if (payload.jti && payload.sub) {
+          await prisma.revokedAccessToken.upsert({
+            where: { jti: payload.jti },
+            update: {},
+            create: {
+              jti: payload.jti, userId: payload.sub,
+              expiresAt: new Date((payload.exp || Math.floor(Date.now() / 1000) + 900) * 1000),
+            },
+          });
+          await prisma.revokedAccessToken.deleteMany({ where: { expiresAt: { lt: new Date() } } });
+        }
+      } catch { /* expired/invalid access token: nothing to revoke */ }
+    }
     clearRefreshCookie(res);
     return res.status(204).end();
   } catch (error) { return next(error); }

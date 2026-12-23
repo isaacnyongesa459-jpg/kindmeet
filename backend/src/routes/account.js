@@ -10,7 +10,7 @@ accountRouter.use(requireAuth);
 
 const changePasswordSchema = z.object({
   currentPassword: z.string().min(1).max(128),
-  newPassword: z.string().min(10).max(128),
+  newPassword: z.string().min(12).max(128),
 });
 
 accountRouter.post('/change-password', validate(changePasswordSchema), async (req, res, next) => {
@@ -20,9 +20,12 @@ accountRouter.post('/change-password', validate(changePasswordSchema), async (re
     if (!(await bcrypt.compare(req.body.currentPassword, user.passwordHash))) {
       return res.status(401).json({ error: 'INVALID_CREDENTIALS' });
     }
+    if (req.body.newPassword === req.body.currentPassword) {
+      return res.status(422).json({ error: 'PASSWORD_UNCHANGED' });
+    }
     const passwordHash = await bcrypt.hash(req.body.newPassword, 12);
     await prisma.$transaction([
-      prisma.user.update({ where: { id: user.id }, data: { passwordHash } }),
+      prisma.user.update({ where: { id: user.id }, data: { passwordHash, tokenVersion: { increment: 1 } } }),
       // Force every other session to sign in again with the new password.
       prisma.refreshToken.updateMany({
         where: { userId: user.id, revokedAt: null }, data: { revokedAt: new Date() },
@@ -47,7 +50,7 @@ accountRouter.delete('/', validate(deleteSchema), async (req, res, next) => {
       prisma.user.update({
         where: { id: user.id },
         data: {
-          status: 'DELETED', deletedAt: new Date(),
+          status: 'DELETED', deletedAt: new Date(), tokenVersion: { increment: 1 },
           email: `deleted+${user.id}@invalid.kindmeet`, passwordHash: 'DELETED',
         },
       }),

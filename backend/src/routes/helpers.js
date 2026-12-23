@@ -43,3 +43,44 @@ export const serializeWithdrawal = (w) => ({
   createdAt: w.createdAt,
   reviewedAt: w.reviewedAt,
 });
+
+// Premium entitlement is derived server-side from premiumUntil only;
+// clients can never set it (register/profile schemas strip/reject it).
+export const isPremium = (premiumUntil, now = new Date()) =>
+  Boolean(premiumUntil && new Date(premiumUntil) > now);
+
+// Withdrawal review state machine: PAID is only reachable from APPROVED,
+// and settled states are terminal.
+export const WITHDRAWAL_TRANSITIONS = {
+  PENDING: ['APPROVED', 'REJECTED', 'CANCELLED'],
+  APPROVED: ['PAID', 'REJECTED', 'CANCELLED'],
+  REJECTED: [], PAID: [], CANCELLED: [],
+};
+export const canTransitionWithdrawal = (from, to) =>
+  (WITHDRAWAL_TRANSITIONS[from] || []).includes(to);
+
+// Public view of another member: never expose birthDate or precise
+// coordinates. Age (whole years) is computed server-side instead.
+export const publicProfileSelect = {
+  displayName: true, birthDate: true, country: true, city: true,
+  bio: true, intention: true, occupation: true, education: true,
+  interests: true, isDiscoverable: true,
+};
+export function serializePublicProfile(profile) {
+  if (!profile) return null;
+  const { birthDate, latitude, longitude, ...rest } = profile;
+  let age = null;
+  if (birthDate) {
+    const dob = new Date(birthDate); const now = new Date();
+    age = now.getFullYear() - dob.getFullYear()
+      - (now < new Date(now.getFullYear(), dob.getMonth(), dob.getDate()) ? 1 : 0);
+  }
+  return { ...rest, age };
+}
+export const serializePublicUser = (user) => (user ? {
+  id: user.id,
+  profile: serializePublicProfile(user.profile),
+  photos: (user.photos || []).map((ph) => ({
+    id: ph.id, publicUrl: ph.publicUrl, isPrimary: ph.isPrimary,
+  })),
+} : null);

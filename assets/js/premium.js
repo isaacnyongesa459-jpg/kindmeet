@@ -282,7 +282,7 @@
   }
 
   function renderSecurity(host) {
-    const head = hero('Security Centre', 'Security Centre', 'Password, blocked members and account controls.');
+    const head = hero('Security Centre', 'Security Centre', 'Password and account controls.');
     if (!isSignedIn()) { host.innerHTML = head + signInPanel('security'); return; }
     host.innerHTML = `${head}
       <section class="km-card"><h2>Change password</h2>
@@ -298,7 +298,7 @@
           <div data-status class="notice" role="status"></div>
         </form></section>
       <section class="km-card" id="blocked"><h2>Blocked members</h2>
-        ${unavailable('Blocked list unavailable', 'KindMeet does not expose a blocked-members list yet, so we cannot show or change it here.')}
+        ${unavailable('Blocking is not available yet', 'In-app blocking and reporting are not available yet, so there is no blocked-members list to show. If someone makes you uncomfortable, stop replying and email safety@kindmeet.app.')}
         <div class="km-actions"><a class="btn btn-outline" href="safety.html">Visit the Safety Centre</a></div></section>
       <section class="km-card km-danger-zone"><h2>Delete account</h2>
         <p class="muted">Deleting your account is permanent. Your profile, matches and messages will be removed.</p>
@@ -331,6 +331,7 @@
       const button = form.querySelector('button[type=submit]'); button.disabled = true;
       try {
         await api('/api/account', { method: 'DELETE', body: JSON.stringify({ password: data.password }) });
+        if (typeof state !== 'undefined') { state.accessToken = null; state.user = null; }
         localStorage.removeItem('kindmeet_session');
         toast('Your account has been deleted.', 'success');
         location.href = 'index.html';

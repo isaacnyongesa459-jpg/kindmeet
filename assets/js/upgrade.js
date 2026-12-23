@@ -49,6 +49,7 @@
     ["Sign up", "register.html", "Create a free profile"], ["Dashboard", "dashboard.html", "Members only"],
     ["Messages", "messages.html", "Your conversations"], ["Settings", "settings.html", "Profile and privacy"],
   ];
+  const KM_BASE = document.body?.dataset.page === "admin" ? "../" : "";
   const overlay = document.createElement("div");
   overlay.className = "km-palette";
   overlay.innerHTML =
@@ -66,7 +67,7 @@
     const query = q.trim().toLowerCase();
     const hits = index().filter((i) => !query || `${i.t} ${i.d} ${i.kind}`.toLowerCase().includes(query)).slice(0, 12);
     results.innerHTML = hits.length
-      ? hits.map((i) => `<li><a href="${esc(i.href)}"><span><strong>${esc(i.t)}</strong><small>${esc(i.d)}</small></span><span class="km-kind">${esc(i.kind)}</span></a></li>`).join("")
+      ? hits.map((i) => `<li><a href="${esc(KM_BASE + i.href)}"><span><strong>${esc(i.t)}</strong><small>${esc(i.d)}</small></span><span class="km-kind">${esc(i.kind)}</span></a></li>`).join("")
       : '<li class="km-empty">No matches — try “discover”, “safety” or “wallet”.</li>';
   };
   const openPalette = () => { overlay.classList.add("km-open"); input.value = ""; renderResults(""); input.focus(); };

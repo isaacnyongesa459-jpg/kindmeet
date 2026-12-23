@@ -237,6 +237,9 @@ function icon(name, size = 18, cls = '') {
 /* ------------------------------------------------------------------ */
 
 const SESSION_KEY = 'kindmeet_session';
+/* The admin console lives one directory deeper (admin/index.html), so every
+ * root-relative link, fetch and the service worker must be prefixed there. */
+const KM_BASE = document.body?.dataset.page === 'admin' ? '../' : '';
 
 /* Keys written by earlier local-only builds. They are removed on sight so no
  * stale local account, wallet or notification data can resurface. */
@@ -271,7 +274,10 @@ function getSession() {
 const isSignedIn = () => Boolean(getSession());
 
 async function signOut() {
-  if (typeof connected === 'function' && connected() && typeof state !== 'undefined' && state.accessToken) {
+  // Always ask the API to revoke the httpOnly refresh cookie, even when the
+  // in-memory access token is already gone (e.g. after a failed refresh);
+  // otherwise the cookie session would survive sign-out on a shared device.
+  if (typeof connected === 'function' && connected()) {
     try { await api('/api/auth/logout', { method: 'POST' }); } catch {}
   }
   if (typeof state !== 'undefined') { state.accessToken = null; state.user = null; }
@@ -282,7 +288,8 @@ async function signOut() {
 }
 
 function currentPathWithQuery() {
-  return `${location.pathname.split('/').pop() || 'index.html'}${location.search}`;
+  const file = location.pathname.split('/').pop() || 'index.html';
+  return `${document.body?.dataset.page === 'admin' ? 'admin/' : ''}${file}${location.search}`;
 }
 
 /* ------------------------------------------------------------------ */
@@ -298,10 +305,10 @@ function gateMarkup() {
     <h2 id="gate-title">Create a free account or sign in to continue.</h2>
     <p id="gate-desc" class="muted" data-gate-reason>Browsing is always free. You only need an account for member features.</p>
     <div class="gate-actions">
-      <a class="btn btn-primary full" href="register.html?next=${next}">Create free account</a>
-      <a class="btn btn-outline full" href="login.html?next=${next}">Sign in</a>
+      <a class="btn btn-primary full" href="${KM_BASE}register.html?next=${next}">Create free account</a>
+      <a class="btn btn-outline full" href="${KM_BASE}login.html?next=${next}">Sign in</a>
     </div>
-    <p class="muted small">Just exploring? <a href="how-it-works.html">See how KindMeet works</a> — no account needed.</p>
+    <p class="muted small">Just exploring? <a href="${KM_BASE}how-it-works.html">See how KindMeet works</a> — no account needed.</p>
   </div>`;
 }
 
@@ -318,6 +325,7 @@ function requireAuth(action, reason = 'You only need an account for member featu
 function openGate(reason) {
   closeGate();
   const root = document.getElementById('gate-root');
+  if (!root) return;
   root.innerHTML = gateMarkup();
   root.querySelector('[data-gate-reason]').textContent = reason;
   root.hidden = false;
@@ -408,10 +416,10 @@ function sidebarItem([label, href, glyph, badge], active) {
 function headerAuth() {
   const session = getSession();
   if (!session) {
-    return `<a class="btn btn-soft hide-mobile" href="login.html">Log in</a><a class="btn btn-primary" href="register.html">Sign up</a>`;
+    return `<a class="btn btn-soft hide-mobile" href="${KM_BASE}login.html">Log in</a><a class="btn btn-primary" href="${KM_BASE}register.html">Sign up</a>`;
   }
   const initial = escapeHtml((session.name || 'M').trim().charAt(0).toUpperCase());
-  return `<a class="user-chip" href="dashboard.html" title="Your dashboard"><span class="avatar">${initial}</span><span class="hide-mobile">${escapeHtml((session.name || 'Member').split(' ')[0])}</span></a>
+  return `<a class="user-chip" href="${KM_BASE}dashboard.html" title="Your dashboard"><span class="avatar">${initial}</span><span class="hide-mobile">${escapeHtml((session.name || 'Member').split(' ')[0])}</span></a>
     <button class="btn-icon hide-mobile" type="button" data-signout aria-label="Sign out" title="Sign out">${icon('logout', 18)}</button>`;
 }
 
@@ -458,13 +466,13 @@ function footerMarkup() {
   return `<footer class="footer" id="footer">
     <div class="footer-top">
       <div class="footer-brand">
-        <a class="brand" href="index.html">${BRAND}</a>
+        <a class="brand" href="${KM_BASE}index.html">${BRAND}</a>
         <p class="muted">A softer way to date. Meet people with real intentions, in a space built on kindness and privacy.</p>
         <p class="footer-contact">${icon('mail', 15)} <a href="mailto:support@kindmeet.app">support@kindmeet.app</a></p>
         <p class="footer-contact">${icon('shield', 15)} <a href="mailto:safety@kindmeet.app">safety@kindmeet.app</a></p>
         <button class="btn btn-soft install-btn" type="button" data-install hidden>${icon('download', 16)} Install the app</button>
       </div>
-      ${NAV_FOOTER_GROUPS.map((group) => `<div class="footer-col"><h4>${group.title}</h4><ul>${group.links.map((l) => `<li><a href="${l.href}">${l.label}</a></li>`).join('')}</ul></div>`).join('')}
+      ${NAV_FOOTER_GROUPS.map((group) => `<div class="footer-col"><h4>${group.title}</h4><ul>${group.links.map((l) => `<li><a href="${KM_BASE}${l.href}">${l.label}</a></li>`).join('')}</ul></div>`).join('')}
     </div>
     <div class="footer-bottom">
       <span>© 2026 KindMeet. All rights reserved.</span>
@@ -572,7 +580,7 @@ function bindInstall() {
 function registerServiceWorker() {
   if (!('serviceWorker' in navigator)) return;
   window.addEventListener('load', () => {
-    navigator.serviceWorker.register('sw.js').catch(() => {});
+    navigator.serviceWorker.register(`${KM_BASE}sw.js`).catch(() => {});
   });
 }
 
@@ -586,7 +594,7 @@ function initShell(admin = false) {
     const suggestionRoot = document.getElementById('language-suggestion-root');
     if (window.KINDMEET_I18N && suggestionRoot) {
       window.KINDMEET_I18N.onSuggestion = (content) => {
-        suggestionRoot.innerHTML = `<div class="language-modal-backdrop"></div><section class="language-modal" role="dialog" aria-modal="true" aria-labelledby="language-suggestion-title"><span class="eyebrow">${escapeHtml(content.title)}</span><h2 id="language-suggestion-title"></h2><p class="muted language-suggestion-note"></p><div class="language-modal-actions"><button type="button" class="btn btn-primary" data-language-accept>${escapeHtml(content.accept)}</button><button type="button" class="btn btn-outline" data-language-keep>${escapeHtml(content.keep)}</button><a class="btn btn-soft" href="settings.html" data-language-choose>${escapeHtml(content.choose)}</a></div></section>`;
+        suggestionRoot.innerHTML = `<div class="language-modal-backdrop"></div><section class="language-modal" role="dialog" aria-modal="true" aria-labelledby="language-suggestion-title"><span class="eyebrow">${escapeHtml(content.title)}</span><h2 id="language-suggestion-title"></h2><p class="muted language-suggestion-note"></p><div class="language-modal-actions"><button type="button" class="btn btn-primary" data-language-accept>${escapeHtml(content.accept)}</button><button type="button" class="btn btn-outline" data-language-keep>${escapeHtml(content.keep)}</button><a class="btn btn-soft" href="${KM_BASE}settings.html" data-language-choose>${escapeHtml(content.choose)}</a></div></section>`;
         suggestionRoot.querySelector('h2').textContent = content.message;
         suggestionRoot.querySelector('.language-suggestion-note').textContent = content.note;
         suggestionRoot.hidden = false;

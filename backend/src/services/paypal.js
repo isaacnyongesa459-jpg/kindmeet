@@ -98,12 +98,15 @@ export function createPayPalClient(config, fetchImpl = globalThis.fetch) {
       return request(`/v2/checkout/orders/${encodeURIComponent(orderId)}`, { token });
     },
 
-    async refundCapture(captureId, { amountUsd, paymentId } = {}) {
+    async refundCapture(captureId, { amountUsd, paymentId, requestId } = {}) {
       const token = await accessToken();
       return request(`/v2/payments/captures/${encodeURIComponent(captureId)}/refund`, {
         method: 'POST',
         token,
-        headers: { 'PayPal-Request-Id': `kindmeet-refund-${paymentId || captureId}-${amountUsd ?? 'full'}` },
+        // Caller-supplied requestId makes an admin retry idempotent while
+        // still allowing a second, distinct partial refund of the same
+        // amount (the amount-derived fallback would collide with it).
+        headers: { 'PayPal-Request-Id': requestId || `kindmeet-refund-${paymentId || captureId}-${amountUsd ?? 'full'}` },
         body: amountUsd === undefined
           ? {}
           : { amount: { currency_code: 'USD', value: Number(amountUsd).toFixed(2) } },
@@ -150,9 +153,14 @@ export function extractCapture(order) {
 // A capture only fulfils a payment if status, amount, currency and the
 // custom_id we set at creation all match the server-side payment row.
 export function captureMatchesPayment(capture, payment) {
-  if (!capture || capture.status !== 'COMPLETED') return false;
+  if (!capture?.captureId || capture.status !== 'COMPLETED') return false;
   if (capture.currency !== (payment.currency || 'USD')) return false;
+  if (!Number.isFinite(Number(capture.amountUsd))) return false;
   if (Number(capture.amountUsd).toFixed(2) !== Number(payment.amountUsd).toFixed(2)) return false;
-  if (capture.customId && capture.customId !== payment.id) return false;
-  return true;
+  if (capture.orderId && payment.providerOrderId && capture.orderId !== payment.providerOrderId) return false;
+  // Bind the capture to this payment: either the custom_id we set at order
+  // creation, or (webhook resources that omit it) the exact PayPal order.
+  if (capture.customId) return capture.customId === payment.id;
+  return Boolean(capture.orderId && payment.providerOrderId
+    && capture.orderId === payment.providerOrderId);
 }

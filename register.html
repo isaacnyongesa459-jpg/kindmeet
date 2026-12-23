@@ -3,12 +3,15 @@
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+  <meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self' https://cdn.socket.io https://www.paypal.com https://www.paypalobjects.com; style-src 'self' 'unsafe-inline' https://fonts.googleapis.com; font-src 'self' https://fonts.gstatic.com; img-src 'self' https: data: blob:; connect-src 'self' https://kindmeet-api-sg.onrender.com wss://kindmeet-api-sg.onrender.com https://www.paypal.com https://www.paypalobjects.com; frame-src https://www.paypal.com https://www.paypalobjects.com; media-src 'self' https: blob:; worker-src 'self'; manifest-src 'self'; object-src 'none'; base-uri 'self'; form-action 'self'">
+  <meta name="referrer" content="strict-origin-when-cross-origin">
   <title>Sign up — KindMeet</title>
   <meta name="description" content="Create a free KindMeet profile.">
   <meta name="theme-color" content="#fafafa">
   <meta name="color-scheme" content="light dark">
   <link rel="preconnect" href="https://fonts.googleapis.com">
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=DM+Sans:wght@400;500;600;700&amp;family=Playfair+Display:wght@600;700&amp;display=swap">
   <meta property="og:type" content="website">
   <meta property="og:site_name" content="KindMeet">
   <meta property="og:title" content="Sign up — KindMeet">
@@ -37,7 +40,6 @@
   <script src="assets/js/config.js" defer></script>
   <script src="assets/js/data.js" defer></script>
   <script src="assets/js/ui.js" defer></script>
-  <script src="https://cdn.socket.io/4.8.1/socket.io.min.js" defer></script>
   <script src="assets/js/app.js" defer></script>
   <script src="assets/js/upgrade.js" defer></script>
   <script src="assets/js/redesign.js" defer></script>

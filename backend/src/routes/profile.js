@@ -2,7 +2,7 @@ import express from 'express';
 import { z } from 'zod';
 import { prisma } from '../config/db.js';
 import { env } from '../config/env.js';
-import { requireAuth } from '../middleware/auth.js';
+import { clearRefreshCookie, requireAuth } from '../middleware/auth.js';
 import { validate } from '../middleware/http.js';
 import { profileSchema } from './schemas.js';
 import {
@@ -81,7 +81,19 @@ profileRouter.post('/photos', validate(photoSchema), async (req, res, next) => {
 
 profileRouter.delete('/me', async (req, res, next) => {
   try {
-    await prisma.user.update({ where: { id: req.auth.sub }, data: { status: 'DELETED', deletedAt: new Date(), email: `deleted+${req.auth.sub}@invalid.kindmeet`, passwordHash: 'DELETED' } });
+    await prisma.$transaction([
+      prisma.user.update({
+        where: { id: req.auth.sub },
+        data: {
+          status: 'DELETED', deletedAt: new Date(), tokenVersion: { increment: 1 },
+          email: `deleted+${req.auth.sub}@invalid.kindmeet`, passwordHash: 'DELETED',
+        },
+      }),
+      prisma.refreshToken.updateMany({
+        where: { userId: req.auth.sub, revokedAt: null }, data: { revokedAt: new Date() },
+      }),
+    ]);
+    clearRefreshCookie(res);
     return res.status(204).end();
   } catch (error) { return next(error); }
 });

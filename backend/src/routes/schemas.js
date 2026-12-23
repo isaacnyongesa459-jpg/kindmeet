@@ -27,3 +27,17 @@ export const profileSchema = z.object({
   interests: z.array(z.string().trim().min(1).max(40)).max(30).optional(),
   isDiscoverable: z.boolean().optional(),
 }).strict();
+
+const FORBIDDEN_DETAIL_KEYS = /pass|pin|cvv|card|secret|token|otp/i;
+export const withdrawalSchema = z.object({
+  coins: z.number().int().positive().max(10_000_000),
+  method: z.enum(['paypal', 'bank', 'mobile_money', 'other']),
+  details: z.record(z.union([z.string().trim().min(1).max(200), z.number(), z.boolean()])).refine(
+    (d) => {
+      const keys = Object.keys(d);
+      return keys.length >= 1 && keys.length <= 10
+        && keys.every((k) => /^[a-zA-Z][a-zA-Z0-9_]{0,30}$/.test(k) && !FORBIDDEN_DETAIL_KEYS.test(k));
+    },
+    { message: 'details must contain 1-10 payout fields and no credentials' },
+  ),
+});

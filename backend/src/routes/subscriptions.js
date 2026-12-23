@@ -1,6 +1,7 @@
 import express from 'express';
 import { prisma } from '../config/db.js';
 import { requireAuth } from '../middleware/auth.js';
+import { isPremium } from './helpers.js';
 
 export const subscriptionsRouter = express.Router();
 subscriptionsRouter.use(requireAuth);
@@ -11,8 +12,8 @@ async function subscriptionState(userId) {
     where: { userId }, orderBy: { currentPeriodEnd: 'desc' },
   });
   const premiumUntil = user?.premiumUntil || null;
-  const isPremium = Boolean(premiumUntil && premiumUntil > new Date());
-  if (!latest || !isPremium) {
+  const premium = isPremium(premiumUntil);
+  if (!latest || !premium) {
     return { plan: 'free', status: latest && premiumUntil ? 'expired' : 'free', premiumUntil };
   }
   return {

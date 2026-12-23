@@ -62,6 +62,9 @@ paymentsRouter.post('/paypal/orders/:id/capture', requireAuth, async (req, res, 
       where: { providerOrderId: req.params.id, userId: req.auth.sub },
     });
     if (!payment) return res.status(404).json({ error: 'PAYMENT_NOT_FOUND' });
+    if (['FAILED', 'REFUNDED', 'PARTIALLY_REFUNDED'].includes(payment.status)) {
+      return res.status(409).json({ error: 'PAYMENT_NOT_CAPTURABLE' });
+    }
     if (payment.status === 'COMPLETED') {
       // Idempotent: a retried capture returns the original result.
       const result = await fulfillCapturedPayment(prisma, payment.id, { captureId: payment.providerCaptureId });
@@ -111,13 +114,30 @@ paymentsRouter.post('/paypal/webhook', async (req, res, next) => {
         const capture = {
           captureId: resource.id, status: resource.status,
           amountUsd: resource.amount?.value, currency: resource.amount?.currency_code,
-          customId: resource.custom_id || null,
+          customId: resource.custom_id || null, orderId: orderId || null,
         };
         if (captureMatchesPayment(capture, payment)) {
           await fulfillCapturedPayment(prisma, payment.id, capture);
         }
       }
+    } else if (['PAYMENT.CAPTURE.DENIED', 'PAYMENT.CAPTURE.DECLINED'].includes(event.event_type)) {
+      const paymentId = resource.custom_id;
+      const orderId = resource.supplementary_data?.related_ids?.order_id;
+      const payment = paymentId
+        ? await prisma.payment.findUnique({ where: { id: paymentId } })
+        : orderId
+          ? await prisma.payment.findFirst({ where: { providerOrderId: orderId } })
+          : null;
+      if (payment && payment.status === 'CREATED') {
+        await prisma.payment.updateMany({
+          where: { id: payment.id, status: 'CREATED' }, data: { status: 'FAILED' },
+        });
+      }
     } else if (event.event_type === 'PAYMENT.CAPTURE.REFUNDED' || event.event_type === 'PAYMENT.CAPTURE.REVERSED') {
+      // A PENDING/FAILED refund has not moved money yet; do not debit.
+      if (resource.status && !['COMPLETED', 'REVERSED'].includes(resource.status)) {
+        return res.json({ received: true, ignored: 'refund-not-completed' });
+      }
       const upLink = Array.isArray(resource.links)
         ? resource.links.find((l) => l.rel === 'up')?.href : null;
       const captureId = resource.supplementary_data?.related_ids?.capture_id

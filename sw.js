@@ -6,7 +6,7 @@
  * Works from any base path (GitHub Pages project sites included) because all
  * URLs are resolved relative to the service worker's own location.
  */
-const VERSION = 'kindmeet-v13';
+const VERSION = 'kindmeet-v14';
 const url = (path) => new URL(path, self.location).toString();
 
 const CORE = [
@@ -19,7 +19,9 @@ const CORE = [
 ];
 
 /* Public pages are cached lazily on first visit, then served offline. */
-const PREFETCH = ['browse.html', 'discover.html', 'events.html', 'stores.html', 'membership.html', 'premium.html', 'faq.html', 'how-it-works.html', 'wallet.html', 'earnings.html', 'referrals.html', 'notifications.html', 'security.html', 'help.html', 'games.html'];
+/* Page shells only (no account data — that comes from the API, cross-origin
+ * and never cached), so every page at least opens offline. */
+const PREFETCH = ['browse.html', 'discover.html', 'events.html', 'stores.html', 'membership.html', 'premium.html', 'faq.html', 'how-it-works.html', 'wallet.html', 'earnings.html', 'referrals.html', 'notifications.html', 'security.html', 'help.html', 'games.html', 'login.html', 'register.html', 'dashboard.html', 'likes.html', 'matches.html', 'messages.html', 'settings.html', 'profile.html', 'about.html', 'contact.html', 'privacy.html', 'terms.html', 'safety.html', 'verification.html', 'community.html', 'referrals.html', 'earnings.html'];
 
 self.addEventListener('install', (event) => {
   event.waitUntil((async () => {
@@ -46,7 +48,12 @@ async function networkFirst(request, fallbackPage = 'offline.html') {
   try {
     const response = await fetch(request);
     if (response && response.ok) {
-      cache.put(request, response.clone());
+      // Cache the shell under its path only: query strings can carry member
+      // or conversation ids that should not sit in Cache Storage.
+      const shellUrl = new URL(request.url);
+      shellUrl.search = '';
+      shellUrl.hash = '';
+      cache.put(shellUrl.toString(), response.clone());
       return response;
     }
     // Unknown page or host error: prefer a cached copy, then the offline page.

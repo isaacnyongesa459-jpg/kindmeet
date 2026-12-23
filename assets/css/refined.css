@@ -292,3 +292,10 @@ a:focus-visible, button:focus-visible, summary:focus-visible,
 @media (prefers-reduced-motion: reduce) {
   *, *::before, *::after { animation: none !important; transition: none !important; }
 }
+
+/* Mobile hardening: 16px form text prevents iOS Safari focus zoom;
+ * long unbroken user text (bios, chat, names, codes) wraps instead of
+ * pushing the layout sideways. */
+.input, .select, textarea.input { font-size: 16px; }
+.bubble p, .detail-bio, .profile-body .bio, .profile-info h3, .detail-body h1,
+.km-code, .km-notif-body p, .match-main h3 { overflow-wrap: anywhere; }

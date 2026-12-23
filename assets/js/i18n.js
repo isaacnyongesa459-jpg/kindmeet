@@ -4,7 +4,8 @@
   const EXPLICIT_KEY = 'kindmeet_language_explicit';
   const COUNTRY_KEY = 'kindmeet_last_country';
   const DISMISSED_KEY = 'kindmeet_country_prompt_dismissed';
-  const supported = { en: { file: 'locales/en.json', label: 'English', complete: true }, sw: { file: 'locales/sw.json', label: 'Kiswahili', complete: false } };
+  const KM_BASE = document.body?.dataset.page === 'admin' ? '../' : '';
+  const supported = { en: { file: `${KM_BASE}locales/en.json`, label: 'English', complete: true }, sw: { file: `${KM_BASE}locales/sw.json`, label: 'Kiswahili', complete: false } };
   let dictionaries = {};
   let countryRows = [];
   let active = 'en';
@@ -62,17 +63,8 @@
     let region = '';
     try { region = new Intl.Locale(locale).region || ''; } catch { region = locale.split('-')[1] || ''; }
     if (region && countryRows.some((row) => row.code === region.toUpperCase())) return region.toUpperCase();
-    // Optional coarse IP country lookup; no GPS permission is requested. Failure is silent.
-    try {
-      const controller = new AbortController();
-      const timeout = setTimeout(() => controller.abort(), 1800);
-      const response = await fetch('https://ipapi.co/json/', { signal: controller.signal, cache: 'no-store' });
-      clearTimeout(timeout);
-      if (response.ok) {
-        const data = await response.json();
-        if (/^[A-Z]{2}$/.test(data.country_code || '')) return data.country_code;
-      }
-    } catch {}
+    // No third-party IP lookup: a language suggestion is not worth sending
+    // every visitor's IP address to an external service.
     return '';
   }
 
@@ -95,7 +87,7 @@
     await load('en');
     try {
       const [countries] = await Promise.all([
-        fetch('assets/js/country-languages.json').then((r) => r.ok ? r.json() : []).catch(() => []),
+        fetch(`${KM_BASE}assets/js/country-languages.json`).then((r) => r.ok ? r.json() : []).catch(() => []),
         load('sw')
       ]);
       countryRows = Array.isArray(countries) ? countries : [];

@@ -17,3 +17,10 @@
   .km-bottom-nav a.active{color:var(--km-iris,#9f1239)}
 }
 @media(prefers-reduced-motion:reduce){.party-wrap *{transition:none!important;animation:none!important}}
+
+@media(max-width:860px){
+  body{padding-bottom:calc(72px + env(safe-area-inset-bottom))}
+  .km-quick-exit{bottom:calc(84px + env(safe-area-inset-bottom))}
+  body[data-page="admin"]{padding-bottom:0}
+  body[data-page="admin"] .km-quick-exit{bottom:12px}
+}

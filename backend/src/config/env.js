@@ -73,4 +73,34 @@ if (!result.success) {
   process.exit(1);
 }
 
+// Cross-field checks the per-variable schema cannot express. Names only in
+// the error, never values.
+const crossProblems = [];
+if (result.data.JWT_ACCESS_SECRET === result.data.JWT_REFRESH_SECRET) {
+  crossProblems.push('JWT_ACCESS_SECRET and JWT_REFRESH_SECRET must differ');
+}
+if (result.data.NODE_ENV === 'production'
+    && [result.data.JWT_ACCESS_SECRET, result.data.JWT_REFRESH_SECRET]
+      .some((s) => /replace-with|change-me|example/i.test(s))) {
+  crossProblems.push('JWT secrets must not be placeholder values in production');
+}
+if (!/^postgres(ql)?:\/\//.test(result.data.DATABASE_URL)) {
+  crossProblems.push('DATABASE_URL must be a postgresql:// URL');
+}
+// Origin shape problems only warn: a path-bearing or http origin simply
+// never matches a browser Origin header, and crashing the API for it
+// would be worse than the misconfiguration.
+for (const origin of result.data.FRONTEND_ORIGIN.split(',').map((o) => o.trim())) {
+  const url = new URL(origin);
+  const isLocal = ['localhost', '127.0.0.1'].includes(url.hostname);
+  if ((url.protocol !== 'https:' && !isLocal) || url.pathname !== '/' || url.search || url.hash) {
+    console.warn(`FRONTEND_ORIGIN entry is not a bare https origin and will not match browsers: ${url.origin}`);
+  }
+}
+if (crossProblems.length) {
+  console.error(['KindMeet API cannot start: invalid environment configuration:',
+    ...crossProblems.map((m) => `  - ${m}`)].join('\n'));
+  process.exit(1);
+}
+
 export const env = result.data;

@@ -134,7 +134,7 @@ function escapeHtml(value) {
 }
 
 const query = (key) => new URLSearchParams(location.search).get(key);
-const safeNext = (value, fallback = 'discover.html') => (value && /^[a-z0-9-]+\.html(\?.*)?$/i.test(value) ? value : fallback);
+const safeNext = (value, fallback = 'discover.html') => (value && /^(admin\/)?[a-z0-9-]+\.html(\?[^\s"'<>]*)?$/i.test(value) ? value : fallback);
 
 /* ------------------------------------------------------------------ */
 /* Real API members                                                     */
@@ -154,12 +154,13 @@ function ageFromBirthDate(value) {
 }
 
 // Only https member photos are ever rendered.
-const safePhotoUrl = (url) => (typeof url === 'string' && /^https:\/\//.test(url) ? url.replace(/["'\\()\s]/g, '') : '');
+const safePhotoUrl = (url) => (typeof url === 'string' && /^https:\/\//.test(url) ? url.replace(/["'\\()\s<>`;]/g, '') : '');
+const safePhotoPosition = (value) => (['center', 'top', 'bottom', 'left', 'right'].includes(value) ? value : 'center');
 
 // Backend discovery/match records: { id, profile: {...}, photos: [{publicUrl}] }
 function normalizeRealProfile(record) {
   const pr = record?.profile || {};
-  const age = ageFromBirthDate(pr.birthDate);
+  const age = Number.isFinite(pr.age) ? pr.age : ageFromBirthDate(pr.birthDate);
   const name = pr.displayName || 'KindMeet member';
   return {
     id: record.id,
@@ -215,7 +216,7 @@ const pageHero = (eyebrow, title, copy, extra = '') => `<section class="page-her
 function profileCard(profile, { compact = false } = {}) {
   const p = profile.profile || {};
   const photo = safePhotoUrl(p.photo || profile.photos?.[0]?.publicUrl);
-  const style = photo ? `background-image:url('${photo}');background-position:${p.photoPosition || 'center'}` : '';
+  const style = photo ? `background-image:url('${photo}');background-position:${safePhotoPosition(p.photoPosition)}` : '';
   const name = escapeHtml(p.displayName || 'KindMeet member');
   return `<article class="card profile-card" data-profile-id="${escapeHtml(profile.id)}" data-age="${p.age || ''}" data-name="${name}">
     <a class="profile-image${photo ? '' : ' no-photo'}" href="profile.html?id=${encodeURIComponent(profile.id)}" style="${style}" aria-label="View profile of ${name}">
@@ -265,7 +266,7 @@ function home() {
   </section>
 
   <section class="trust-strip" aria-label="Why KindMeet">
-    <div>${icon('shield', 20)}<span><b>Safety first</b>Block, report, meet in public</span></div>
+    <div>${icon('shield', 20)}<span><b>Safety first</b>Meet in public, tell a friend</span></div>
     <div>${icon('lock', 20)}<span><b>Privacy by default</b>Profiles are members-only</span></div>
     <div>${icon('heart', 20)}<span><b>Real intentions</b>Say what you want early</span></div>
     <div>${icon('message', 20)}<span><b>Mutual matches</b>Chat opens when you both like</span></div>
@@ -322,8 +323,8 @@ function deckCard(p, depth) {
   const pr = p.profile;
   const photo = safePhotoUrl(pr.photo);
   const place = [pr.city, pr.country].filter(Boolean).join(', ');
-  return `<article class="deck-card" data-deck-id="${p.id}" style="--depth:${depth}" ${depth > 0 ? 'aria-hidden="true"' : ''}>
-    <div class="deck-photo"${photo ? ` style="background-image:url('${photo}');background-position:${pr.photoPosition || 'center'}"` : ''}>
+  return `<article class="deck-card" data-deck-id="${escapeHtml(p.id)}" style="--depth:${depth}" ${depth > 0 ? 'aria-hidden="true"' : ''}>
+    <div class="deck-photo"${photo ? ` style="background-image:url('${photo}');background-position:${safePhotoPosition(pr.photoPosition)}"` : ''}>
       ${photo ? '' : `<span class="photo-fallback">${icon('user', 48)}</span>`}
       <div class="deck-shade"></div>
       <div class="deck-info"><h2>${escapeHtml(pr.displayName)}</h2><span>${icon('map', 14)} ${escapeHtml(place || 'Location hidden')} · ${escapeHtml(pr.lastActive || '')}</span><p>${escapeHtml(pr.intention || '')}</p></div>
@@ -488,6 +489,10 @@ async function hydrateProfileDetail(id) {
         records.push(match.userA?.id === myUserId() ? match.userB : match.userA);
       }
     }
+    if ([discoverResult, likesResult, matchesResult].every((r) => r.status === 'rejected')) {
+      host.innerHTML = errorPanel(discoverResult.reason, 'retry-profile-detail');
+      return;
+    }
     const record = records.find((r) => r && String(r.id) === String(id));
     if (!record?.profile) {
       host.innerHTML = emptyState({ iconName: 'user', title: 'We could not find that profile', text: 'This member may no longer be discoverable, or the link is out of date.', action: '<a class="btn btn-primary" href="browse.html">Browse members</a>' });
@@ -529,7 +534,7 @@ function profileDetail() {
   const id = query('id');
   if (!isSignedIn()) {
     return layout(`<main class="page" id="main">${pageHero('Profile', 'Member profile', 'Member profiles are private.')}
-      ${emptyState({ iconName: 'lock', title: 'Sign in to view this profile', text: 'Profiles are shown only to signed-in KindMeet members.', action: '<div class="inline-actions"><a class="btn btn-primary" href="register.html">Create free account</a><a class="btn btn-outline" href="login.html">Sign in</a></div>' })}</main>`, 'browse');
+      ${emptyState({ iconName: 'lock', title: 'Sign in to view this profile', text: 'Profiles are shown only to signed-in KindMeet members.', action: `<div class="inline-actions"><a class="btn btn-primary" href="register.html?next=${encodeURIComponent(`profile.html${id ? `?id=${id}` : ''}`)}">Create free account</a><a class="btn btn-outline" href="login.html?next=${encodeURIComponent(`profile.html${id ? `?id=${id}` : ''}`)}">Sign in</a></div>` })}</main>`, 'browse');
   }
   setTimeout(() => hydrateProfileDetail(id), 0);
   return layout(`<main class="page profile-detail" id="main">
@@ -618,7 +623,23 @@ async function loadChatHistory(conversationId) {
   return messages || [];
 }
 
-function connectChatSocket(conversationId) {
+let socketIoPromise = null;
+function loadSocketIo() {
+  if (typeof window.io === 'function') return Promise.resolve(window.io);
+  if (!socketIoPromise) {
+    socketIoPromise = new Promise((resolve, reject) => {
+      const script = document.createElement('script');
+      script.src = 'https://cdn.socket.io/4.8.1/socket.io.min.js';
+      const timer = setTimeout(() => reject(new Error('SOCKET_IO_TIMEOUT')), 10000);
+      script.onload = () => { clearTimeout(timer); resolve(window.io); };
+      script.onerror = () => { clearTimeout(timer); socketIoPromise = null; reject(new Error('SOCKET_IO_FAILED')); };
+      document.head.appendChild(script);
+    });
+  }
+  return socketIoPromise;
+}
+
+async function connectChatSocket(conversationId) {
   const note = document.getElementById('chat-live-note');
   const fallback = () => {
     if (note) note.textContent = 'Live updates unavailable — messages refresh automatically every 15 seconds.';
@@ -628,7 +649,9 @@ function connectChatSocket(conversationId) {
       loadChatHistory(conversationId).catch(() => {});
     }, 15000);
   };
-  if (typeof window.io !== 'function' || !state.accessToken) { fallback(); return; }
+  if (!state.accessToken) { fallback(); return; }
+  try { await loadSocketIo(); } catch { fallback(); return; }
+  if (!document.getElementById('real-bubbles')) return;
   try {
     chatSocket?.disconnect();
     chatSocket = window.io(API_BASE, { auth: { token: state.accessToken }, reconnectionAttempts: 3, timeout: 20000 });
@@ -767,7 +790,7 @@ async function hydrateDashboard() {
   ]);
   const count = (result, key) => (result.status === 'fulfilled' ? (result.value[key]?.length ?? null) : null);
   const subscription = subscriptionResult.status === 'fulfilled' ? (subscriptionResult.value.subscription ?? subscriptionResult.value) : null;
-  const planName = subscription?.plan?.name || subscription?.planName || subscription?.planId || 'Free';
+  const planName = subscriptionResult.status !== 'fulfilled' ? '—' : (subscription?.plan?.name || subscription?.planName || subscription?.planId || 'Free');
   const stats = [
     ['Matches', count(matchesResult, 'matches')],
     ['Likes received', likesResult.status === 'fulfilled' ? likesRecords(likesResult.value).length : null],
@@ -860,7 +883,7 @@ function settingsPage() {
         </form>
         <div class="card panel" id="privacy-preferences">
           <h2>Privacy &amp; safety</h2>
-          <p class="muted">Your profile is visible only to signed-in members. Granular privacy toggles are not available yet; manage your password, blocked members and account deletion in the Security Centre.</p>
+          <p class="muted">Your profile is visible only to signed-in members. Granular privacy toggles are not available yet; manage your password and account deletion in the Security Centre.</p>
           <a class="btn btn-soft full" href="security.html">${icon('shield', 16)} Security Centre</a>
           <a class="btn btn-outline full" href="safety.html">Safety centre</a>
           <button class="btn btn-danger full" type="button" data-action="signout">Sign out</button>
@@ -891,7 +914,7 @@ function howItWorks() {
     <ol class="steps steps-lg">${howItWorksSteps.map((s) => `<li><span class="step-no">${s.step}</span><h3>${s.title}</h3><p class="muted">${s.text}</p></li>`).join('')}</ol>
     <section class="section two-col">
       <div class="card panel"><h2>${icon('heart', 20)} Matching</h2><p class="muted">When two people like each other, we create a match and open a private conversation. No one can message you unless you have matched — .</p><ul class="check-list"><li>Like and pass on profiles in Discover</li><li>Super Like to stand out</li><li>Super Like to stand out</li></ul></div>
-      <div class="card panel"><h2>${icon('shield', 20)} Staying safe</h2><p class="muted">Meet in public for a first date, tell a friend where you are going, and choose a busy public place. Block or report anyone instantly.</p><ul class="check-list"><li>Block and report tools</li><li>Meet in public for a first date</li><li>Quick exit on every page</li></ul><a class="btn btn-soft" href="safety.html">Visit Safety Centre</a></div>
+      <div class="card panel"><h2>${icon('shield', 20)} Staying safe</h2><p class="muted">Meet in public for a first date, tell a friend where you are going, and choose a busy public place. If someone makes you uncomfortable, stop replying and email our safety team.</p><ul class="check-list"><li>Safety team contact in the Safety Centre</li><li>Meet in public for a first date</li><li>Quick exit on every page</li></ul><a class="btn btn-soft" href="safety.html">Visit Safety Centre</a></div>
     </section>
     <section class="section"><div class="section-head"><div><h2>Still have questions?</h2></div><a class="btn btn-outline" href="faq.html">Read the FAQ ${icon('arrow', 16)}</a></div></section>
   </main>`, 'how');
@@ -1261,6 +1284,11 @@ function setupProfileForm() {
       const button = photoForm.querySelector('button[type=submit]');
       const file = photoForm.elements.photo?.files?.[0];
       if (!file) return;
+      if (!/^image\/(jpeg|png|webp|gif)$/.test(file.type) || file.size > 8 * 1024 * 1024) {
+        status.textContent = 'Choose a JPEG, PNG, WebP or GIF photo no larger than 8 MB.';
+        status.className = 'notice error';
+        return;
+      }
       button.disabled = true;
       try {
         const imageDataUrl = await new Promise((resolve, reject) => { const r = new FileReader(); r.onload = () => resolve(r.result); r.onerror = reject; r.readAsDataURL(file); });
@@ -1307,7 +1335,7 @@ const render = {
   privacy,
   terms,
   verification: () => infoPage('verification', 'Verification', 'Trust, thoughtfully', 'Profile verification is not available yet, so no member is shown as verified unless the KindMeet API reports a completed check.', 'Verification gives profiles a trusted badge and protects members from impersonation. Until it launches, meet in public and trust your instincts.'),
-  safety: () => infoPage('safety', 'Safety centre', 'Kindness first', 'Blocking and reporting are server-backed in the API. Human moderation workflows are required before launch.', 'Meet in public, tell a friend where you are going, and choose a busy public place for first dates.'),
+  safety: () => infoPage('safety', 'Safety centre', 'Kindness first', 'In-app blocking and reporting are not available yet. If someone makes you uncomfortable, stop replying and email safety@kindmeet.app so the team can review the account.', 'Meet in public, tell a friend where you are going, and choose a busy public place for first dates.'),
   community: () => infoPage('community', 'Communities', 'Find your people', 'Communities are coming soon. There are no groups to join yet.', 'Communities will help members with shared interests meet in groups. In the meantime, find people who share your interests in Browse.'),
   // Account pages are rendered by assets/js/premium.js (loaded after this
   // file), which replaces this placeholder inside the shared shell.
@@ -1324,7 +1352,11 @@ const render = {
 
 (async () => {
   clearLegacyLocalData();
-  await restoreSession();
+  const hadSessionHint = Boolean(getSession());
+  const restorePromise = restoreSession();
+  // Render after at most 4s even if the free API is still waking; the
+  // refresh keeps running and API calls share it via the 401 retry path.
+  await Promise.race([restorePromise, new Promise((resolve) => setTimeout(resolve, 4000))]);
   const renderCurrentPage = () => {
     document.getElementById('app').innerHTML = (render[page] || home)();
     const translator = window.KINDMEET_I18N;
@@ -1414,6 +1446,13 @@ const render = {
       toast(messageFor(error), 'error');
     } finally { button.disabled = false; }
   });
+  restorePromise.then(() => {
+    refreshHeader();
+    // Session turned out to be invalid after we already rendered: swap any
+    // protected page for its signed-out state instead of leaving it up.
+    const protectedPages = ['discover', 'browse', 'profile', 'matches', 'likes', 'messages', 'dashboard', 'settings', 'wallet', 'earnings', 'referrals', 'notifications', 'security', 'admin'];
+    if (hadSessionHint && !getSession() && protectedPages.includes(page)) renderCurrentPage();
+  }).catch(() => {});
   window.addEventListener('kindmeet:session', refreshHeader);
 
   document.addEventListener('click', (event) => {
@@ -1424,7 +1463,9 @@ const render = {
   console.error('KindMeet failed to initialize:', error);
   const app = document.getElementById('app');
   if (app) {
-    app.innerHTML = `<main class="page" role="alert"><section class="page-hero"><div class="eyebrow">KindMeet</div><h1>We couldn’t load this page.</h1><p class="muted">Your browser reached the site, but something interrupted startup. Refresh to try again, or return to the home page.</p><div class="hero-actions"><button class="btn btn-primary" type="button" onclick="location.reload()">Refresh page</button><a class="btn btn-outline" href="index.html">Go to Home</a></div></section></main>`;
+    const homeHref = document.body?.dataset.page === 'admin' ? '../index.html' : 'index.html';
+    app.innerHTML = `<main class="page" role="alert"><section class="page-hero"><div class="eyebrow">KindMeet</div><h1>We couldn’t load this page.</h1><p class="muted">Your browser reached the site, but something interrupted startup. Refresh to try again, or return to the home page.</p><div class="hero-actions"><button class="btn btn-primary" type="button" id="boot-reload">Refresh page</button><a class="btn btn-outline" href="${homeHref}">Go to Home</a></div></section></main>`;
+    document.getElementById('boot-reload')?.addEventListener('click', () => location.reload());
   }
   document.body.classList.add('page-ready');
 });

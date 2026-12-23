@@ -83,6 +83,9 @@ model User {
   status         UserStatus         @default(ACTIVE)
   role           UserRole           @default(MEMBER)
   emailVerifiedAt DateTime?
+  // Bumped on password change / suspension / deletion to revoke all
+  // outstanding access tokens immediately (checked on every request).
+  tokenVersion   Int                @default(0)
   lastActiveAt   DateTime?
   deletedAt      DateTime?
   createdAt      DateTime           @default(now())
@@ -113,6 +116,7 @@ model User {
   subscriptions  Subscription[]
   withdrawalRequests WithdrawalRequest[]
   notifications  Notification[]
+  revokedAccessTokens RevokedAccessToken[]
 }
 
 model Wallet {
@@ -200,6 +204,8 @@ model WithdrawalRequest {
   // Payout destination details supplied by the user. Treat as sensitive:
   // never log it; encrypt at rest before payouts are activated.
   details      Json
+  // Client-supplied Idempotency-Key (namespaced by user) for safe retries.
+  idempotencyKey String?          @unique
   status       WithdrawalStatus @default(PENDING)
   adminNote    String?
   reviewedById String?
@@ -270,6 +276,18 @@ model Photo {
   createdAt   DateTime @default(now())
 }
 
+// Access tokens revoked at logout (by JWT jti) until their natural expiry.
+model RevokedAccessToken {
+  jti       String   @id
+  userId    String
+  user      User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+  expiresAt DateTime
+  createdAt DateTime @default(now())
+
+  @@index([userId])
+  @@index([expiresAt])
+}
+
 model RefreshToken {
   id         String   @id @default(cuid())
   userId     String
@@ -280,6 +298,8 @@ model RefreshToken {
   createdAt  DateTime @default(now())
   userAgent  String?
   ipAddress  String?
+
+  @@index([userId, revokedAt])
 }
 
 model Swipe {
@@ -306,6 +326,7 @@ model Match {
   conversation Conversation?
 
   @@unique([userAId, userBId])
+  @@index([userBId, status])
 }
 
 model Conversation {
@@ -349,6 +370,7 @@ model Block {
   blocked   User     @relation("blocksReceived", fields: [blockedId], references: [id], onDelete: Cascade)
 
   @@unique([blockerId, blockedId])
+  @@index([blockedId])
 }
 
 model Report {
@@ -361,4 +383,7 @@ model Report {
   createdAt  DateTime     @default(now())
   reporter   User         @relation("reportsMade", fields: [reporterId], references: [id], onDelete: Cascade)
   target     User         @relation("reportsAgainst", fields: [targetId], references: [id], onDelete: Cascade)
+
+  @@index([status, createdAt])
+  @@index([targetId, status])
 }

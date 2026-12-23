@@ -1,14 +1,18 @@
 import crypto from 'node:crypto';
-import jwt from 'jsonwebtoken';
 import { env } from '../config/env.js';
 import { prisma } from '../config/db.js';
 
-const ACCESS_TTL = '15m';
-const REFRESH_TTL_MS = 1000 * 60 * 60 * 24 * 30;
+export { JWT_ISSUER, JWT_AUDIENCE } from '../services/tokens.js';
+import {
+  signAccessToken as signToken,
+  verifyAccessToken as verifyToken,
+  authenticateAccessToken as authenticateToken,
+} from '../services/tokens.js';
 
-export function signAccessToken(user) {
-  return jwt.sign({ sub: user.id, role: user.role }, env.JWT_ACCESS_SECRET, { expiresIn: ACCESS_TTL });
-}
+export const signAccessToken = (user) => signToken(user, env.JWT_ACCESS_SECRET);
+export const verifyAccessToken = (token) => verifyToken(token, env.JWT_ACCESS_SECRET);
+export const authenticateAccessToken = (db, token) =>
+  authenticateToken(db, token, env.JWT_ACCESS_SECRET);
 
 export function createRefreshToken() {
   return crypto.randomBytes(48).toString('base64url');
@@ -30,30 +34,32 @@ export async function persistRefreshToken({ token, userId, req }) {
   });
 }
 
+const refreshCookieOptions = () => ({
+  httpOnly: true,
+  secure: env.NODE_ENV === 'production',
+  sameSite: env.NODE_ENV === 'production' ? 'none' : 'lax',
+  domain: env.COOKIE_DOMAIN,
+  path: '/api/auth',
+});
+
 export function setRefreshCookie(res, token) {
-  res.cookie('kindmeet_refresh', token, {
-    httpOnly: true,
-    secure: env.NODE_ENV === 'production',
-    sameSite: env.NODE_ENV === 'production' ? 'none' : 'lax',
-    domain: env.COOKIE_DOMAIN,
-    path: '/api/auth',
-    maxAge: REFRESH_TTL_MS,
-  });
+  res.cookie('kindmeet_refresh', token, { ...refreshCookieOptions(), maxAge: REFRESH_TTL_MS });
 }
 
 export function clearRefreshCookie(res) {
-  res.clearCookie('kindmeet_refresh', { path: '/api/auth', domain: env.COOKIE_DOMAIN });
+  res.clearCookie('kindmeet_refresh', refreshCookieOptions());
 }
 
 export function requireAuth(req, res, next) {
   const header = req.get('authorization');
   if (!header?.startsWith('Bearer ')) return res.status(401).json({ error: 'AUTH_REQUIRED' });
-  try {
-    req.auth = jwt.verify(header.slice(7), env.JWT_ACCESS_SECRET);
-    return next();
-  } catch {
-    return res.status(401).json({ error: 'INVALID_ACCESS_TOKEN' });
-  }
+  return authenticateAccessToken(prisma, header.slice(7))
+    .then(({ auth, error }) => {
+      if (error) return res.status(401).json({ error });
+      req.auth = auth;
+      return next();
+    })
+    .catch(next);
 }
 
 export function requireRole(...roles) {

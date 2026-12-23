@@ -53,19 +53,22 @@ function page([file, key, title, description], { prefix = '', admin = false } = 
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+  <meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self' https://cdn.socket.io https://www.paypal.com https://www.paypalobjects.com; style-src 'self' 'unsafe-inline' https://fonts.googleapis.com; font-src 'self' https://fonts.gstatic.com; img-src 'self' https: data: blob:; connect-src 'self' https://kindmeet-api-sg.onrender.com wss://kindmeet-api-sg.onrender.com https://www.paypal.com https://www.paypalobjects.com; frame-src https://www.paypal.com https://www.paypalobjects.com; media-src 'self' https: blob:; worker-src 'self'; manifest-src 'self'; object-src 'none'; base-uri 'self'; form-action 'self'">
+  <meta name="referrer" content="strict-origin-when-cross-origin">
   <title>${admin ? 'Admin — KindMeet' : `${title} — KindMeet`}</title>
   <meta name="description" content="${description}">
   <meta name="theme-color" content="#fafafa">
   <meta name="color-scheme" content="light dark">
   <link rel="preconnect" href="https://fonts.googleapis.com">
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=DM+Sans:wght@400;500;600;700&amp;family=Playfair+Display:wght@600;700&amp;display=swap">
   <meta property="og:type" content="website">
   <meta property="og:site_name" content="KindMeet">
   <meta property="og:title" content="${title} — KindMeet">
   <meta property="og:description" content="${description}">
   <meta name="twitter:card" content="summary">
   ${admin ? '<meta name="robots" content="noindex">' : ''}
-  <link rel="canonical" href="${file}">
+  <link rel="canonical" href="${p(file)}">
   <link rel="manifest" href="${p('manifest.webmanifest')}">
   <link rel="icon" type="image/png" sizes="64x64" href="${p('assets/icons/favicon-64.png')}">
   <link rel="apple-touch-icon" href="${p('assets/icons/apple-touch-icon.png')}">
@@ -87,7 +90,6 @@ function page([file, key, title, description], { prefix = '', admin = false } = 
   <script src="${p('assets/js/config.js')}" defer></script>
   <script src="${p('assets/js/data.js')}" defer></script>
   <script src="${p('assets/js/ui.js')}" defer></script>
-  <script src="https://cdn.socket.io/4.8.1/socket.io.min.js" defer></script>
   <script src="${p('assets/js/app.js')}" defer></script>
   <script src="${p('assets/js/upgrade.js')}" defer></script>
   <script src="${p('assets/js/redesign.js')}" defer></script>
@@ -102,6 +104,6 @@ if (process.argv[1] === fileURLToPath(import.meta.url)) {
   for (const entry of PAGES) writeFileSync(join(root, entry[0]), page(entry));
   const [adminFile, adminKey] = ['admin/index.html', 'admin'];
   mkdirSync(join(root, 'admin'), { recursive: true });
-  writeFileSync(join(root, adminFile), page([adminFile, adminKey, 'Admin'], { prefix: '../', admin: true }));
+  writeFileSync(join(root, adminFile), page([adminFile, adminKey, 'Admin', 'KindMeet admin console for authorised staff.'], { prefix: '../', admin: true }));
   console.log(`Generated ${PAGES.length + 1} pages.`);
 }

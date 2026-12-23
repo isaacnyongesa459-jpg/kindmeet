@@ -122,7 +122,7 @@ test('localization runtime and locale assets are included in all generated pages
   assert.match(runtime, /Intl\.Locale/);
   assert.match(runtime, /Intl\.DateTimeFormat/);
   assert.match(runtime, /Intl\.NumberFormat/);
-  assert.match(runtime, /AbortController/);
+  assert.ok(!/ipapi\.co/.test(runtime), 'no third-party IP lookup leaks visitor IPs');
   for (const [file] of PAGES) assert.match(read(file), /assets\/js\/i18n\.js/);
   const en = JSON.parse(read('locales/en.json'));
   const sw = JSON.parse(read('locales/sw.json'));
@@ -199,7 +199,7 @@ test('premium redesign layer is shipped on every page and precached', () => {
   assert.match(admin, /\.\.\/assets\/css\/redesign\.css/, 'admin redesign.css');
   assert.match(admin, /\.\.\/assets\/js\/redesign\.js/, 'admin redesign.js');
   const sw = read('sw.js');
-  assert.match(sw, /kindmeet-v13/, 'service worker cache bumped for real-API frontend');
+  assert.match(sw, /kindmeet-v14/, 'service worker cache bumped for audit fixes');
   assert.match(read('assets/js/app.js'), /delegatedForms/, 'auth form handler delegated so re-renders cannot orphan Sign Up');
   assert.match(read('assets/js/app.js'), /Please complete:/, 'validation errors shown in status area');
   assert.match(sw, /assets\/css\/refined\.css/, 'refined.css precached');
@@ -257,7 +257,7 @@ test('account layer ships wallet/earnings/referrals/notifications/security/help 
   assert.match(premium, /Payment confirmed by KindMeet/, 'success only after backend capture');
   assert.match(premium, /PayPal checkout is not available yet\. Nothing will be charged\./, 'honest unconfigured checkout');
   assert.match(premium, /error\?\.status === 503/, '503 unavailable states');
-  assert.match(premium, /Blocked list unavailable/, 'blocked list honestly unavailable without an endpoint');
+  assert.match(premium, /Blocking is not available yet/, 'blocked list honestly unavailable without an endpoint');
   assert.match(premium, /Sign in to continue/, 'guest sign-in prompt');
   assert.ok(!/name="(card|pin|cvv)"/i.test(premium), 'no card/PIN fields');
   assert.ok(!/localStorage\.setItem/.test(premium), 'account layer persists nothing locally');
@@ -318,9 +318,13 @@ test('frontend is connected to the Singapore API with secure token handling', ()
   assert.match(app, /conversation:join/, 'joins conversation room');
   assert.match(app, /message:new/, 'listens for realtime messages');
   assert.match(app, /refresh automatically every 15 seconds/, 'polling fallback labelled');
+  // Socket.IO loads lazily for chat only: a defer CDN tag on every page
+  // would block the whole app boot if the CDN hung.
   for (const [file] of PAGES) {
-    assert.match(read(file), /cdn\.socket\.io\/4\.8\.1\/socket\.io\.min\.js/, `${file} socket.io client`);
+    assert.ok(!/<script[^>]+cdn\.socket\.io/.test(read(file)), `${file} has no blocking socket.io CDN tag`);
   }
+  assert.match(app, /loadSocketIo/, 'socket.io client loaded on demand for chat');
+  assert.match(app, /cdn\.socket\.io\/4\.8\.1\/socket\.io\.min\.js/, 'socket.io CDN URL in lazy loader');
   assert.match(app, /getPublicConfig/, 'public config cached for plans/packages/PayPal');
   assert.match(app, /Photo uploads are not available yet/, 'honest photo-upload 503 state');
   assert.match(app, /badge-member">Member</, 'member badge on cards');
@@ -335,4 +339,44 @@ test('frontend is connected to the Singapore API with secure token handling', ()
   assert.match(yaml, /name: kindmeet-api-sg/, 'service name');
   assert.match(yaml, /region: singapore/, 'same region as kindmeet-db');
   assert.match(yaml, /fromDatabase:/, 'database injected by Render');
+});
+
+test('audit fixes: CSP, referrer, admin base paths and honest safety copy', () => {
+  for (const [file] of [...PAGES, ['admin/index.html']]) {
+    const html = read(file);
+    assert.match(html, /Content-Security-Policy/, `${file} CSP meta`);
+    assert.match(html, /object-src 'none'/, `${file} CSP object-src`);
+    assert.match(html, /name="referrer" content="strict-origin-when-cross-origin"/, `${file} referrer policy`);
+    assert.ok(!/content="undefined"/.test(html), `${file} no undefined metadata`);
+    assert.ok(!/onclick=/.test(html), `${file} no inline handlers (CSP)`);
+  }
+  assert.match(read('admin/index.html'), /rel="canonical" href="\.\.\/admin\/index\.html"/, 'admin canonical resolves');
+  const ui = read('assets/js/ui.js');
+  assert.match(ui, /const KM_BASE = document\.body\?\.dataset\.page === 'admin' \? '\.\.\/' : '';/, 'admin base prefix');
+  assert.match(ui, /register\(`\$\{KM_BASE\}sw\.js`\)/, 'service worker registered from site root on admin');
+  assert.match(ui, /\$\{KM_BASE\}\$\{l\.href\}/, 'footer links prefixed on admin');
+  // Sign-out always revokes the refresh cookie, token or not.
+  assert.ok(!/connected\(\) && typeof state !== 'undefined' && state\.accessToken/.test(ui), 'logout not gated on access token');
+  assert.match(read('assets/js/upgrade.js'), /KM_BASE \+ i\.href/, 'command palette links prefixed on admin');
+  assert.match(read('assets/js/i18n.js'), /\$\{KM_BASE\}locales\/en\.json/, 'locale fetch prefixed on admin');
+  const app = read('assets/js/app.js');
+  assert.match(app, /\(admin\\\/\)\?\[a-z0-9-\]\+\\\.html/, 'safeNext allows returning to admin, still no open redirect');
+  assert.match(app, /data-deck-id="\$\{escapeHtml\(p\.id\)\}"/, 'deck id escaped');
+  assert.match(app, /safePhotoPosition/, 'photo position allowlisted');
+  assert.match(app, /Promise\.race\(\[restorePromise/, 'boot not held hostage by a waking API');
+  assert.match(app, /subscriptionResult\.status !== 'fulfilled' \? '—'/, 'dashboard does not claim Free plan on fetch failure');
+  assert.match(app, /file\.size > 8 \* 1024 \* 1024/, 'photo upload size guard');
+  assert.ok(!/Block or report anyone instantly/.test(app), 'no fake instant block/report claim');
+  assert.match(app, /In-app blocking and reporting are not available yet/, 'safety page is honest');
+  const premium = read('assets/js/premium.js');
+  assert.match(premium, /Blocking is not available yet/, 'security centre is honest about blocking');
+  assert.match(premium, /state\.accessToken = null; state\.user = null;/, 'account deletion clears in-memory session');
+  const sw = read('sw.js');
+  assert.match(sw, /shellUrl\.search = '';/, 'cached navigations strip query ids');
+  for (const file of ['login.html', 'register.html', 'dashboard.html', 'messages.html', 'settings.html']) {
+    assert.match(sw, new RegExp(file.replace('.', '\\.')), `${file} shell prefetched for offline`);
+  }
+  assert.match(read('assets/css/refined.css'), /\.input, \.select, textarea\.input \{ font-size: 16px; \}/, '16px inputs prevent iOS focus zoom');
+  assert.match(read('assets/css/party.css'), /body\{padding-bottom:calc\(72px/, 'content clears mobile bottom nav');
+  assert.ok(!/@import/.test(read('assets/css/styles.css')), 'fonts linked in head, no @import chain');
 });

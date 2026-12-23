@@ -10,6 +10,7 @@ import {
 import { applyRefund, applyWalletTransaction } from '../services/fulfillment.js';
 import {
   parseLimit, parseOffset, serializePayment, serializeTransaction, serializeWithdrawal,
+  canTransitionWithdrawal,
 } from './helpers.js';
 
 export const adminRouter = express.Router();
@@ -93,7 +94,11 @@ adminRouter.patch(
       const user = await prisma.user.findUnique({ where: { id: req.params.id }, select: { id: true } });
       if (!user) return res.status(404).json({ error: 'USER_NOT_FOUND' });
       const updated = await prisma.user.update({
-        where: { id: req.params.id }, data: { status: req.body.status },
+        where: { id: req.params.id },
+        data: {
+          status: req.body.status,
+          ...(req.body.status !== 'ACTIVE' ? { tokenVersion: { increment: 1 } } : {}),
+        },
         select: { id: true, email: true, role: true, status: true },
       });
       if (req.body.status !== 'ACTIVE') {
@@ -196,16 +201,25 @@ adminRouter.patch(
       const result = await prisma.$transaction(async (tx) => {
         const withdrawal = await tx.withdrawalRequest.findUnique({ where: { id: req.params.id } });
         if (!withdrawal) return { error: 'WITHDRAWAL_NOT_FOUND', status: 404 };
-        if (['REJECTED', 'PAID', 'CANCELLED'].includes(withdrawal.status)) {
+        if (!canTransitionWithdrawal(withdrawal.status, req.body.status)) {
           return { error: 'WITHDRAWAL_ALREADY_SETTLED', status: 409 };
         }
-        const updated = await tx.withdrawalRequest.update({
-          where: { id: withdrawal.id },
+        // Conditional claim on the status we read: two admins racing
+        // PAID vs REJECTED cannot both settle (which could refund the
+        // hold and still pay out).
+        let updated;
+        try {
+          updated = await tx.withdrawalRequest.update({
+            where: { id: withdrawal.id, status: withdrawal.status },
           data: {
-            status: req.body.status, adminNote: req.body.adminNote,
-            reviewedById: req.auth.sub, reviewedAt: new Date(),
-          },
-        });
+              status: req.body.status, adminNote: req.body.adminNote,
+              reviewedById: req.auth.sub, reviewedAt: new Date(),
+            },
+          });
+        } catch (error) {
+          if (error?.code === 'P2025') return { error: 'WITHDRAWAL_ALREADY_SETTLED', status: 409 };
+          throw error;
+        }
         if (req.body.status === 'REJECTED' || req.body.status === 'CANCELLED') {
           await applyWalletTransaction(tx, {
             userId: withdrawal.userId, type: 'WITHDRAWAL_REFUND', amountCoins: withdrawal.coins,
@@ -247,9 +261,12 @@ adminRouter.post(
       if (!isPayPalConfigured(config)) return res.status(503).json({ error: 'PAYMENTS_NOT_CONFIGURED' });
       let refund;
       try {
+        const rawKey = req.get('idempotency-key');
         refund = await createPayPalClient(config).refundCapture(payment.providerCaptureId, {
           amountUsd,
           paymentId: payment.id,
+          requestId: rawKey && /^[A-Za-z0-9._-]{8,128}$/.test(rawKey)
+            ? `kindmeet-refund-${payment.id}-${rawKey}` : undefined,
         });
       } catch (error) {
         if (error instanceof PayPalError) return res.status(502).json({ error: 'PAYPAL_ERROR' });

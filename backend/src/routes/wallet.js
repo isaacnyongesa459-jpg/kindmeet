@@ -1,10 +1,10 @@
 import express from 'express';
-import { z } from 'zod';
 import { prisma } from '../config/db.js';
 import { requireAuth } from '../middleware/auth.js';
 import { validate } from '../middleware/http.js';
 import { applyWalletTransaction, ensureWallet } from '../services/fulfillment.js';
 import { parseLimit, serializeTransaction, serializeWithdrawal } from './helpers.js';
+import { withdrawalSchema } from './schemas.js';
 
 export const walletRouter = express.Router();
 walletRouter.use(requireAuth);
@@ -29,26 +29,31 @@ walletRouter.get('/transactions', async (req, res, next) => {
   } catch (error) { return next(error); }
 });
 
-const withdrawalSchema = z.object({
-  coins: z.number().int().positive().max(10_000_000),
-  method: z.enum(['paypal', 'bank', 'mobile_money', 'other']),
-  details: z.record(z.union([z.string().max(200), z.number(), z.boolean()])).refine(
-    (d) => Object.keys(d).length >= 1 && Object.keys(d).length <= 10,
-    { message: 'details must contain 1-10 fields' },
-  ),
-});
-
 // Payouts are NOT activated: this records a PENDING request and holds the
 // coins (debit) so they cannot be spent twice. An admin approving/rejecting
 // settles it; rejecting refunds the hold. No money is sent by this endpoint.
 walletRouter.post('/withdrawals', validate(withdrawalSchema), async (req, res, next) => {
   try {
     const { coins, method, details } = req.body;
+    // Optional client idempotency: a retried/double-submitted request with
+    // the same Idempotency-Key returns the original hold, never a second.
+    const rawKey = req.get('idempotency-key');
+    const idempotencyKey = rawKey && /^[A-Za-z0-9._-]{8,128}$/.test(rawKey)
+      ? `withdrawal:${req.auth.sub}:${rawKey}` : null;
+    if (idempotencyKey) {
+      const existing = await prisma.withdrawalRequest.findUnique({ where: { idempotencyKey } });
+      if (existing) {
+        const wallet = await ensureWallet(prisma, req.auth.sub);
+        return res.json({
+          withdrawal: serializeWithdrawal(existing),
+          balanceCoins: wallet.balanceCoins, payoutsActivated: false, duplicate: true,
+        });
+      }
+    }
     const result = await prisma.$transaction(async (tx) => {
-      const wallet = await ensureWallet(tx, req.auth.sub);
-      if (wallet.balanceCoins < coins) return null;
+      await ensureWallet(tx, req.auth.sub);
       const withdrawal = await tx.withdrawalRequest.create({
-        data: { userId: req.auth.sub, coins, method, details, status: 'PENDING' },
+        data: { userId: req.auth.sub, coins, method, details, status: 'PENDING', idempotencyKey },
       });
       const held = await applyWalletTransaction(tx, {
         userId: req.auth.sub, type: 'WITHDRAWAL_HOLD', amountCoins: -coins,
@@ -64,6 +69,18 @@ walletRouter.post('/withdrawals', validate(withdrawalSchema), async (req, res, n
         },
       });
       return { withdrawal, balanceCoins: held.balanceCoins };
+    }).catch(async (error) => {
+      // The conditional debit in applyWalletTransaction is the balance
+      // check: insufficient coins roll the whole hold back.
+      if (error?.code === 'INSUFFICIENT_COINS') return null;
+      if (error?.code === 'P2002' && idempotencyKey) {
+        const existing = await prisma.withdrawalRequest.findUnique({ where: { idempotencyKey } });
+        if (existing) {
+          const wallet = await ensureWallet(prisma, req.auth.sub);
+          return { withdrawal: existing, balanceCoins: wallet.balanceCoins, duplicate: true };
+        }
+      }
+      throw error;
     });
     if (!result) return res.status(422).json({ error: 'INSUFFICIENT_COINS' });
     return res.status(201).json({
