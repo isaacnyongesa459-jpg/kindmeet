@@ -1065,6 +1065,8 @@ async function submitAuth(formData) {
   state.accessToken = result.accessToken;
   state.user = result.user;
   persistRealSession(result.user);
+  const status = document.querySelector('#auth-form [data-status]');
+  if (status) { status.textContent = page === 'register' ? 'Account created. Welcome to KindMeet — taking you in…' : 'Signed in. Taking you in…'; status.className = 'notice'; }
   location.href = next;
 }
 
@@ -1144,12 +1146,32 @@ function removeDeckCard(el) {
 /* Page setup helpers                                                   */
 /* ------------------------------------------------------------------ */
 
+const delegatedForms = new Set();
 function setupForm(id, handler) {
-  const form = document.getElementById(id);
-  if (!form) return;
-  form.addEventListener('submit', async (event) => {
+  // Delegated on document so the handler survives page re-renders
+  // (e.g. language change) that replace the form element. Binding to the
+  // form node directly left re-rendered forms with no handler, so Sign Up
+  // silently did a native reload and autofilled fields were asked again.
+  if (delegatedForms.has(id)) return;
+  delegatedForms.add(id);
+  document.addEventListener('submit', async (event) => {
+    if (event.target.id !== id) return;
+    const form = event.target;
     event.preventDefault();
-    if (!form.checkValidity()) { form.reportValidity(); return; }
+    if (!form.checkValidity()) {
+      const invalid = form.querySelector(':invalid');
+      const status = form.querySelector('[data-status]');
+      const label = invalid?.closest('label')?.textContent?.trim()
+        || form.querySelector(`label[for="${invalid?.id}"]`)?.textContent?.trim()
+        || invalid?.name || 'a required field';
+      const hint = invalid?.name === 'password' ? ' Password must be at least 12 characters.'
+        : invalid?.name === 'consentToTerms' ? ' Please tick the box to confirm you are 18+ and agree to the terms.'
+        : invalid?.name === 'birthDate' ? ' Please enter your date of birth (18+ only).' : '';
+      if (status) { status.textContent = `Please complete: ${label}.${hint}`; status.className = 'notice error'; status.scrollIntoView({ block: 'nearest' }); }
+      invalid?.focus({ preventScroll: false });
+      form.reportValidity();
+      return;
+    }
     const button = form.querySelector('button[type=submit]');
     const status = form.querySelector('[data-status]');
     const originalLabel = button.textContent;

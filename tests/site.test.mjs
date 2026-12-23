@@ -199,7 +199,9 @@ test('premium redesign layer is shipped on every page and precached', () => {
   assert.match(admin, /\.\.\/assets\/css\/redesign\.css/, 'admin redesign.css');
   assert.match(admin, /\.\.\/assets\/js\/redesign\.js/, 'admin redesign.js');
   const sw = read('sw.js');
-  assert.match(sw, /kindmeet-v12/, 'service worker cache bumped for real-API frontend');
+  assert.match(sw, /kindmeet-v13/, 'service worker cache bumped for real-API frontend');
+  assert.match(read('assets/js/app.js'), /delegatedForms/, 'auth form handler delegated so re-renders cannot orphan Sign Up');
+  assert.match(read('assets/js/app.js'), /Please complete:/, 'validation errors shown in status area');
   assert.match(sw, /assets\/css\/refined\.css/, 'refined.css precached');
   assert.match(sw, /assets\/css\/redesign\.css/, 'redesign.css precached');
   assert.match(sw, /assets\/js\/redesign\.js/, 'redesign.js precached');
