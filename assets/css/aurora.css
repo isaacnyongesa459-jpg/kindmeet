@@ -2550,3 +2550,15 @@ body[data-page="admin"] .km-bottom-nav { display: none !important; }
 @media (max-width:640px){.social-grid{grid-template-columns:1fr 1fr}.social-card{padding:16px}.social-strip{flex-direction:column;align-items:flex-start}}
 @media (max-width:380px){.social-grid{grid-template-columns:1fr}}
 @media (prefers-reduced-motion:reduce){.footer-social-link{transition:none}.footer-social-link:hover{transform:none}}
+
+/* See-translation controls, drawer language selector, chat auto-translate */
+.km-translate { display: inline-flex; align-items: center; gap: 8px; flex-wrap: wrap; margin-top: 6px; }
+.km-translate-btn { min-height: 32px; }
+.km-translate-status:empty { display: none; }
+.bubble .km-translate { display: flex; }
+.bubble.you .km-translate-status { color: rgba(255, 255, 255, .85); }
+.drawer-language { display: grid; gap: 6px; margin: 12px 0; }
+.drawer-language .select { width: 100%; }
+.chat-auto-translate { display: inline-flex; align-items: center; gap: 6px; font-size: 13px; cursor: pointer; }
+[dir="rtl"] .bubble.you { align-self: flex-start; }
+[dir="rtl"] .bubble.them { align-self: flex-end; }

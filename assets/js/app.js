@@ -324,6 +324,29 @@ const pageHero = (eyebrow, title, copy, extra = '') => `<section class="page-her
   ${extra}
 </section>`;
 
+/* See-translation control (i18n.js owns the toggle behaviour): shown for
+ * member text such as bios, wishes and chat messages. Guests who tap it
+ * get a sign-in hint; signed-in members translate into their current
+ * language (English included — the source language is auto-detected). */
+const translateControl = () => window.KINDMEET_I18N?.translateControlHtml?.() || '';
+const AUTO_TRANSLATE_CHAT_KEY = 'kindmeet_auto_translate_chat';
+const autoTranslateChatOn = () => { try { return localStorage.getItem(AUTO_TRANSLATE_CHAT_KEY) === '1'; } catch { return false; } };
+const chatTranslationCache = new Map();
+async function autoTranslateBubble(el, body) {
+  const i18n = window.KINDMEET_I18N;
+  if (!el || !body || !i18n?.translateText || el.dataset.kmTranslated === '1') return;
+  const target = i18n.current || 'en';
+  const cacheKey = `${target}\n${body}`;
+  let translatedText = chatTranslationCache.get(cacheKey);
+  if (!translatedText) {
+    const result = await i18n.translateText(body, target);
+    if (!result) return; // keep the original; manual See translation still offered
+    translatedText = result.translatedText;
+    chatTranslationCache.set(cacheKey, translatedText);
+  }
+  if (translatedText !== body) i18n.applyTranslation(el, translatedText);
+}
+
 function profileCard(profile, { compact = false } = {}) {
   const p = profile.profile || {};
   const photo = safePhotoUrl(p.photo || profile.photos?.[0]?.publicUrl);
@@ -337,7 +360,7 @@ function profileCard(profile, { compact = false } = {}) {
     </a>
     <div class="profile-body">
       <p class="intention">${escapeHtml(p.intention || 'This member has not added an intention yet.')}</p>
-      ${compact ? '' : `<p class="muted bio">${escapeHtml(p.bio || 'No public bio yet.')}</p>`}
+      ${compact ? '' : (p.bio ? `<div data-km-translatable><p class="muted bio" data-km-translate-text>${escapeHtml(p.bio)}</p>${translateControl()}</div>` : '<p class="muted bio">No public bio yet.</p>')}
       <div class="tags">${(p.interests || []).map((tag) => `<span class="tag">${escapeHtml(tag)}</span>`).join('')}</div>
       <div class="card-actions">
         <button class="btn btn-soft" type="button" data-action="pass" data-id="${escapeHtml(profile.id)}" data-name="${name}">Pass</button>
@@ -778,7 +801,7 @@ async function hydrateProfileDetail(id) {
         <div class="eyebrow">${escapeHtml(p.intention || 'KindMeet member')}</div>
         <h1>${name}</h1>
         <p class="detail-loc">${icon('map', 16)} ${escapeHtml([p.city, p.country].filter(Boolean).join(', ') || 'Location hidden')}</p>
-        <p class="detail-bio">${escapeHtml(p.bio || 'This member has not added a bio yet.')}</p>
+        ${p.bio ? `<div data-km-translatable><p class="detail-bio" data-km-translate-text>${escapeHtml(p.bio)}</p>${translateControl()}</div>` : '<p class="detail-bio">This member has not added a bio yet.</p>'}
         <div class="tags">${(p.interests || []).map((tag) => `<span class="tag">${escapeHtml(tag)}</span>`).join('')}</div>
         <div class="detail-actions">
           <button class="btn btn-primary grow" type="button" data-action="like" data-id="${escapeHtml(profile.id)}" data-name="${name}">${icon('heart', 18)} Like</button>
@@ -979,8 +1002,12 @@ function appendChatMessage(rawMessage) {
   }
   if (message.body) {
     const body = document.createElement('p');
-    body.textContent = message.body;
+    body.textContent = message.body; // textContent keeps emojis and markup inert
+    body.setAttribute('data-km-translate-text', '');
+    el.setAttribute('data-km-translatable', '');
     el.appendChild(body);
+    const control = window.KINDMEET_I18N?.createTranslateControl?.();
+    if (control) el.appendChild(control);
   }
   const meta = document.createElement('span');
   meta.className = 'chat-meta';
@@ -998,6 +1025,7 @@ function appendChatMessage(rawMessage) {
   el.appendChild(meta);
   bubbles.appendChild(el);
   bubbles.scrollTop = bubbles.scrollHeight;
+  if (!mine && message.body && autoTranslateChatOn()) autoTranslateBubble(el, message.body);
   return true;
 }
 
@@ -1285,6 +1313,7 @@ function chatThread(conversationId) {
       <div class="inline-actions"><span id="chat-safety"></span>
       <button class="btn btn-soft btn-sm" type="button" data-call-kind="voice" aria-label="Voice call" title="Voice call">${icon('phone', 15)} <span data-i18n="call.voice">Voice</span></button>
       <button class="btn btn-soft btn-sm" type="button" data-call-kind="video" aria-label="Video call" title="Video call">${icon('video', 15)} <span data-i18n="call.video">Video</span></button>
+      <label class="chat-auto-translate"><input type="checkbox" data-auto-translate-chat> <span data-i18n="translate.autoChat">Auto-translate chat messages</span></label>
       <button class="btn btn-soft btn-sm" type="button" data-action="retry-chat">Refresh</button></div></header>
       <div id="chat-blocked-banner"></div>
       <div class="bubbles" id="real-bubbles">${loadingPanel('Loading messages…')}</div>
@@ -1428,10 +1457,11 @@ function settingsPage() {
   const session = getSession();
   const languagePanel = `<section class="card panel language-panel" id="language" aria-labelledby="language-heading">
       <h2 id="language-heading" data-i18n="language.settingsTitle">Language</h2>
-      <p class="muted" data-i18n="language.settingsDescription">Choose the language you prefer. English is the default; Kiswahili covers the main screens and some content may remain in English.</p>
+      <p class="muted" data-i18n="language.settingsDescription">Choose the language you prefer. English is the default and complete; Kiswahili, Français, العربية and اردو cover the main screens and some content may remain in English.</p>
       <label class="form-label" for="language-select" data-i18n="language.selectLabel">Display language</label>
-      <select class="select" id="language-select" aria-describedby="language-status"><option value="en">English — complete</option><option value="sw">Kiswahili</option></select>
-      <p class="muted small" id="language-status" data-i18n="language.preview">Kiswahili covers the main screens — some content may remain in English</p>
+      <select class="select" id="language-select" aria-describedby="language-status"><option value="en">English — complete</option><option value="sw">Kiswahili</option><option value="fr">Français</option><option value="ar">العربية</option><option value="ur">اردو</option></select>
+      <p class="muted small" id="language-status" data-i18n="language.preview">Kiswahili, Français, العربية and اردو cover the main screens — some content may remain in English</p>
+      <label class="consent"><input type="checkbox" data-auto-translate-chat> <span data-i18n="translate.autoChat">Auto-translate chat messages</span></label>
     </section>`;
   const preferencesPanel = `<section class="card panel preferences-panel" aria-labelledby="preferences-heading">
       <h2 id="preferences-heading">Country, Currency &amp; Appearance</h2>
@@ -2457,6 +2487,7 @@ const render = {
     });
     const languageSelect = document.getElementById('language-select');
     if (languageSelect) languageSelect.value = window.KINDMEET_I18N?.current || 'en';
+    document.querySelectorAll('[data-auto-translate-chat]').forEach((input) => { input.checked = autoTranslateChatOn(); });
     const preferenceValue = (key, fallback) => { try { return localStorage.getItem(key) || fallback; } catch { return fallback; } };
     const regionSelect = document.getElementById('region-select');
     if (regionSelect) regionSelect.value = preferenceValue('kindmeet_region', '');
@@ -2499,7 +2530,17 @@ const render = {
     if (el.id === 'language-select') {
       const ok = await window.KINDMEET_I18N?.setLanguage(el.value);
       if (!ok) { el.value = 'en'; toast(window.KINDMEET_I18N?.t('language.notSupported') || 'Language unavailable.', 'info'); }
-      else toast(el.value === 'en' ? 'English selected.' : 'Kiswahili imechaguliwa. Baadhi ya maudhui yanaweza kubaki kwa Kiingereza.', 'success');
+      else toast(el.value === 'en' ? 'English selected.' : `${window.KINDMEET_I18N?.supported?.[el.value]?.label || el.value} selected. Some content may remain in English.`, 'success');
+      return;
+    }
+    if (el.matches('[data-auto-translate-chat]')) {
+      try { localStorage.setItem(AUTO_TRANSLATE_CHAT_KEY, el.checked ? '1' : '0'); } catch {}
+      document.querySelectorAll('[data-auto-translate-chat]').forEach((input) => { input.checked = el.checked; });
+      if (el.checked) {
+        document.querySelectorAll('.bubble.them[data-km-translatable]').forEach((bubble) => {
+          autoTranslateBubble(bubble, bubble.dataset.kmOriginal || bubble.querySelector('[data-km-translate-text]')?.textContent || '');
+        });
+      }
       return;
     }
     const keys = { 'region-select': 'kindmeet_region', 'currency-select': 'kindmeet_currency', 'theme-select': 'kindmeet_theme' };

@@ -125,6 +125,12 @@ const schema = z.object({
   // stay QUEUED/NOT_CONFIGURED until SOCIAL_WEBHOOK_URL is set).
   SOCIAL_WEBHOOK_URL: optionalString,
   SOCIAL_WEBHOOK_SECRET: optionalString,
+  // Dynamic translation (optional). TRANSLATION_API_URL is a
+  // LibreTranslate-compatible endpoint; when unset, translation
+  // falls back to the free MyMemory API, and any provider failure
+  // returns the original text untranslated (never an error).
+  TRANSLATION_API_URL: optionalString,
+  TRANSLATION_API_KEY: optionalString,
   USD_KES_RATE: z.preprocess(
     (value) => (typeof value === 'string' && value.trim() === '' ? undefined : value),
     z.coerce.number().positive().max(100000).default(130),
@@ -179,6 +185,8 @@ const result = schema.safeParse({
   TURN_CREDENTIAL: process.env.TURN_CREDENTIAL,
   SOCIAL_WEBHOOK_URL: process.env.SOCIAL_WEBHOOK_URL,
   SOCIAL_WEBHOOK_SECRET: process.env.SOCIAL_WEBHOOK_SECRET,
+  TRANSLATION_API_URL: process.env.TRANSLATION_API_URL,
+  TRANSLATION_API_KEY: process.env.TRANSLATION_API_KEY,
   USD_KES_RATE: process.env.USD_KES_RATE,
 });
 
@@ -223,6 +231,14 @@ if (result.data.FRONTEND_URL) {
 }
 if (result.data.EMAIL_PROVIDER && !['resend', 'sendgrid'].includes(result.data.EMAIL_PROVIDER.toLowerCase())) {
   crossProblems.push('EMAIL_PROVIDER must be resend or sendgrid');
+}
+// TRANSLATION_API_URL may be a self-hosted LibreTranslate on http,
+// so only the URL shape is enforced, not https.
+if (result.data.TRANSLATION_API_URL) {
+  try {
+    const url = new URL(result.data.TRANSLATION_API_URL);
+    if (!['https:', 'http:'].includes(url.protocol)) crossProblems.push('TRANSLATION_API_URL must be an http(s) URL');
+  } catch { crossProblems.push('TRANSLATION_API_URL must be a valid URL'); }
 }
 for (const name of ['MPESA_CALLBACK_URL', 'PESAPAL_CALLBACK_URL', 'SOCIAL_WEBHOOK_URL']) {
   if (result.data[name]) {

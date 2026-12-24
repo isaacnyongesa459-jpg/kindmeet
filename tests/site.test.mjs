@@ -42,11 +42,11 @@ test('pages show a branded loading screen with an inline boot watchdog', () => {
     assert.match(html, /km-boot-retry/, `${file} retry recovery`);
     assert.match(html, /sha256-rMRISdNHBNNznEFGFMOFG8Z\+YjtGSQD9ktBORmmfXME=/, `${file} CSP allows watchdog`);
     // Versioned assets: fresh HTML can never pair with stale cached JS/CSS.
-    assert.match(html, /assets\/js\/app\.js\?v=32/, `${file} versioned app.js`);
-    assert.match(html, /assets\/css\/aurora\.css\?v=32/, `${file} versioned aurora.css`);
+    assert.match(html, /assets\/js\/app\.js\?v=33/, `${file} versioned app.js`);
+    assert.match(html, /assets\/css\/aurora\.css\?v=33/, `${file} versioned aurora.css`);
   }
   const admin = read('admin/index.html');
-  assert.match(admin, /\.\.\/assets\/js\/app\.js\?v=32/, 'admin versioned app.js');
+  assert.match(admin, /\.\.\/assets\/js\/app\.js\?v=33/, 'admin versioned app.js');
   assert.match(admin, /sha256-dkldVgwZvaCgGk185DeAXTQmkBmt\/AhWegeVXKHkZAY=/, 'admin CSP allows watchdog');
   assert.doesNotMatch(read('assets/css/site.css'), /body:not\(\.page-ready\)\s+#app\s*\{[^}]*opacity:\s*0/s);
   assert.match(read('assets/js/app.js'), /KindMeet failed to initialize:/, 'boot failures are caught and reported');
@@ -54,7 +54,7 @@ test('pages show a branded loading screen with an inline boot watchdog', () => {
   const sw = read('sw.js');
   assert.match(sw, /networkFirstAsset/, 'JS/CSS network-first in SW');
   assert.match(sw, /cache: 'reload'/, 'precache bypasses HTTP cache');
-  assert.match(sw, /assets\/js\/app\.js\?v=32/, 'versioned app.js precached');
+  assert.match(sw, /assets\/js\/app\.js\?v=33/, 'versioned app.js precached');
 });
 
 test('navigation contains all 16 required public pages with real files', () => {
@@ -215,7 +215,7 @@ test('premium redesign layer is shipped on every page and precached', () => {
   assert.match(admin, /\.\.\/assets\/css\/redesign\.css/, 'admin redesign.css');
   assert.match(admin, /\.\.\/assets\/js\/redesign\.js/, 'admin redesign.js');
   const sw = read('sw.js');
-  assert.match(sw, /kindmeet-v32/, 'service worker cache bumped');
+  assert.match(sw, /kindmeet-v33/, 'service worker cache bumped');
   assert.match(sw, /assets\/css\/aurora\.css/, 'aurora.css precached');
   assert.match(read('assets/js/app.js'), /delegatedForms/, 'auth form handler delegated so re-renders cannot orphan Sign Up');
   assert.match(read('assets/js/app.js'), /Please complete:/, 'validation errors shown in status area');
@@ -301,8 +301,8 @@ test('account layer ships wallet/earnings/referrals/notifications/security/help 
 test('tap game page: server-backed KindMeet Tap Game, honest coins, Party Rooms coming-soon', () => {
   for (const [file] of PAGES) {
     const html = read(file);
-    assert.match(html, /assets\/css\/party\.css\?v=32/, `${file} party.css v32`);
-    assert.match(html, /assets\/js\/party\.js\?v=32/, `${file} party.js v32`);
+    assert.match(html, /assets\/css\/party\.css\?v=33/, `${file} party.css v33`);
+    assert.match(html, /assets\/js\/party\.js\?v=33/, `${file} party.js v33`);
     assert.ok(html.indexOf('assets/js/party.js') > html.indexOf('assets/js/premium.js'), `${file} party.js loads after premium.js`);
   }
   const gamesPage = PAGES.find(([f]) => f === 'games.html');
@@ -321,9 +321,9 @@ test('tap game page: server-backed KindMeet Tap Game, honest coins, Party Rooms 
   assert.match(read('assets/js/ui.js'), /\['Tap Game','games\.html','dice','Play'\]/, 'drawer Tap Game with Play badge');
   assert.equal(NAV.PAGE_TITLES.games, 'Tap Game', 'page title Tap Game');
   const sw = read('sw.js');
-  assert.match(sw, /kindmeet-v32/, 'SW bumped to v32');
-  assert.match(sw, /assets\/css\/party\.css\?v=32/, 'party.css v32 precached');
-  assert.match(sw, /assets\/js\/party\.js\?v=32/, 'party.js v32 precached');
+  assert.match(sw, /kindmeet-v33/, 'SW bumped to v33');
+  assert.match(sw, /assets\/css\/party\.css\?v=33/, 'party.css v33 precached');
+  assert.match(sw, /assets\/js\/party\.js\?v=33/, 'party.js v33 precached');
   assert.match(sw, /games\.html/, 'games.html prefetched');
   const manifest = JSON.parse(read('manifest.webmanifest'));
   assert.ok(manifest.shortcuts.some((s) => s.url.includes('games.html') && s.name === 'Tap Game'), 'Tap Game shortcut');
@@ -744,7 +744,7 @@ test('christmas festival page, headline, quick actions and API contract', () => 
   assert.equal(NAV.NAV_BOTTOM.map((i) => i.label).join(','), 'Discover,Likes,Messages,Wallet,Profile', 'bottom nav unchanged');
   // Service worker precaches the festival and is bumped.
   const sw = read('sw.js');
-  assert.match(sw, /kindmeet-v32/, 'SW bumped to v32');
+  assert.match(sw, /kindmeet-v33/, 'SW bumped to v33');
   assert.match(sw, /assets\/css\/christmas\.css/, 'christmas.css precached');
   assert.match(sw, /assets\/js\/christmas\.js/, 'christmas.js precached');
   assert.match(sw, /'christmas\.html'/, 'christmas.html precached');
@@ -867,10 +867,10 @@ test('footer safety link replaces duplicate email; quick exit clears footer and 
   assert.match(aurora, /\.footer \{ padding-bottom: calc\(90px \+ env\(safe-area-inset-bottom\)\); \}/, 'footer mobile bottom clearance');
   assert.match(aurora, /calc\(84px \+ env\(safe-area-inset-bottom\)\)/, 'footer desktop bottom clearance');
   // Asset version and service worker bumped together.
-  assert.match(read('scripts/generate-pages.mjs'), /ASSET_VERSION = '32'/, 'ASSET_VERSION 32');
-  assert.match(read('sw.js'), /kindmeet-v32/, 'SW v32');
-  assert.match(read('wallet.html'), /assets\/js\/premium\.js\?v=32/, 'wallet page versioned premium.js');
-  assert.match(read('earnings.html'), /assets\/css\/aurora\.css\?v=32/, 'earnings page versioned aurora.css');
+  assert.match(read('scripts/generate-pages.mjs'), /ASSET_VERSION = '33'/, 'ASSET_VERSION 33');
+  assert.match(read('sw.js'), /kindmeet-v33/, 'SW v33');
+  assert.match(read('wallet.html'), /assets\/js\/premium\.js\?v=33/, 'wallet page versioned premium.js');
+  assert.match(read('earnings.html'), /assets\/css\/aurora\.css\?v=33/, 'earnings page versioned aurora.css');
 });
 
 test('phase A: email auth pages, block/report UI, photo manager, admin review', () => {
@@ -960,7 +960,7 @@ test('phase B: premium gating UX, deposit methods, referral attribution', () => 
   assert.match(premium, /gameCoinsEarned/, 'referral game coins shown');
   assert.match(premium, /Game coins are separate/, 'game/wallet separation copy');
   // Asset version untouched in Phase B.
-  assert.match(read('scripts/generate-pages.mjs'), /ASSET_VERSION = '32'/, 'ASSET_VERSION 32');
+  assert.match(read('scripts/generate-pages.mjs'), /ASSET_VERSION = '33'/, 'ASSET_VERSION 33');
 });
 
 test('Phase C: private admin panel, no admin links in member UI', () => {
@@ -1010,9 +1010,9 @@ test('Phase C: web push settings + service worker push handler', () => {
   assert.match(sw, /addEventListener\('notificationclick'/, 'SW notification click');
   assert.match(sw, /showNotification/, 'SW shows notification');
   for (const [file] of PAGES) {
-    assert.match(read(file), /assets\/js\/phase-c\.js\?v=32/, `${file} phase-c.js at v32`);
+    assert.match(read(file), /assets\/js\/phase-c\.js\?v=33/, `${file} phase-c.js at v33`);
   }
-  assert.match(read('scripts/generate-pages.mjs'), /ASSET_VERSION = '32'/, 'asset version 31');
+  assert.match(read('scripts/generate-pages.mjs'), /ASSET_VERSION = '33'/, 'asset version 33');
 });
 
 test('Phase C: WebRTC calls + verified badge UI', () => {
@@ -1094,14 +1094,14 @@ test('Phase D: Super Admin analytics UI, exports, print, admin-only', () => {
   // Role-gated fetching mirrors server RBAC.
   assert.match(analyticsUi, /can\('SUPER_ADMIN', 'FINANCE'\)/, 'finance sections gated');
   assert.match(analyticsUi, /can\('SUPER_ADMIN', 'MODERATOR', 'SUPPORT'\)/, 'user sections gated');
-  // Asset bump: v32 everywhere, new assets precached + versioned.
-  assert.match(read('scripts/generate-pages.mjs'), /ASSET_VERSION = '32'/, 'ASSET_VERSION 31');
-  assert.match(sw, /kindmeet-v32/, 'SW v32');
-  assert.match(sw, /admin-analytics\.js\?v=32/, 'analytics js precached');
-  assert.match(sw, /admin-analytics\.css\?v=32/, 'analytics css precached');
+  // Asset bump: v33 everywhere, new assets precached + versioned.
+  assert.match(read('scripts/generate-pages.mjs'), /ASSET_VERSION = '33'/, 'ASSET_VERSION 33');
+  assert.match(sw, /kindmeet-v33/, 'SW v33');
+  assert.match(sw, /admin-analytics\.js\?v=33/, 'analytics js precached');
+  assert.match(sw, /admin-analytics\.css\?v=33/, 'analytics css precached');
   for (const [file] of [...PAGES, ['admin/index.html'], ['admin/login.html']]) {
-    assert.match(read(file), /admin-analytics\.js\?v=32/, `${file} analytics js v32`);
-    assert.match(read(file), /admin-analytics\.css\?v=32/, `${file} analytics css v32`);
+    assert.match(read(file), /admin-analytics\.js\?v=33/, `${file} analytics js v33`);
+    assert.match(read(file), /admin-analytics\.css\?v=33/, `${file} analytics css v33`);
   }
   assert.match(premium, /id="admin-analytics"/, 'analytics host in admin console');
 });
@@ -1184,11 +1184,105 @@ test('Chat completeness: unread, presence, typing, read receipts, emoji, images'
     '.km-report-conversation']) {
     assert.ok(css.includes(cls), `css ${cls}`);
   }
-  assert.match(read('scripts/generate-pages.mjs'), /ASSET_VERSION = '32'/, 'ASSET_VERSION 32');
-  assert.match(read('sw.js'), /kindmeet-v32/, 'SW kindmeet-v32');
-  assert.match(read('sw.js'), /assets\/js\/app\.js\?v=32/, 'app.js v32 precached');
+  assert.match(read('scripts/generate-pages.mjs'), /ASSET_VERSION = '33'/, 'ASSET_VERSION 33');
+  assert.match(read('sw.js'), /kindmeet-v33/, 'SW kindmeet-v33');
+  assert.match(read('sw.js'), /assets\/js\/app\.js\?v=33/, 'app.js v33 precached');
   for (const [file] of [...PAGES, ['admin/index.html'], ['admin/login.html']]) {
-    assert.match(read(file), /assets\/js\/app\.js\?v=32/, `${file} app.js v32`);
-    assert.match(read(file), /assets\/js\/ui\.js\?v=32/, `${file} ui.js v32`);
+    assert.match(read(file), /assets\/js\/app\.js\?v=33/, `${file} app.js v33`);
+    assert.match(read(file), /assets\/js\/ui\.js\?v=33/, `${file} ui.js v33`);
   }
+});
+
+test('five languages: fr/ar/ur locales, RTL, timezone hint, selectors, preference sync', () => {
+  const i18n = read('assets/js/i18n.js');
+  const app = read('assets/js/app.js');
+  const ui = read('assets/js/ui.js');
+  const en = JSON.parse(read('locales/en.json'));
+  const swLocale = JSON.parse(read('locales/sw.json'));
+  assert.deepEqual(Object.keys(swLocale).sort(), Object.keys(en).sort(), 'en/sw key parity exact');
+  for (const key of ['translate.seeTranslation', 'translate.seeOriginal', 'translate.translated',
+    'translate.translating', 'translate.failed', 'translate.autoChat', 'translate.signIn',
+    'language.french', 'language.arabic', 'language.urdu', 'language.selectorLabel']) {
+    assert.ok(en[key] && swLocale[key], `${key} in en+sw`);
+  }
+  // Supported set with native labels; ar/ur are RTL.
+  for (const label of ['English', 'Kiswahili', 'Français', 'العربية', 'اردو']) assert.ok(i18n.includes(label), label);
+  assert.match(i18n, /const RTL = \['ar', 'ur'\]/, 'ar+ur RTL');
+  assert.match(i18n, /document\.documentElement\.dir = RTL\.includes\(code\) \? 'rtl' : 'ltr'/, 'dir switching');
+  for (const code of ['fr', 'ar', 'ur']) {
+    assert.match(i18n, new RegExp(`locales/${code}\\.json`), `${code} locale file wired`);
+    assert.match(read('sw.js'), new RegExp(`locales/${code}\\.json`), `${code} precached`);
+    const locale = JSON.parse(read(`locales/${code}.json`));
+    for (const prefix of ['nav.', 'language.', 'auth.', 'chat.', 'profile.', 'common.', 'translate.']) {
+      assert.ok(Object.keys(locale).some((k) => k.startsWith(prefix)), `${code} keys ${prefix}`);
+    }
+    for (const key of ['settings.title', 'wallet.title', 'premium.title', 'notifications.title', 'help.title', 'safety.title']) {
+      assert.ok(locale[key], `${code} ${key}`);
+    }
+    for (const key of Object.keys(locale)) assert.ok(key in en, `${code} key ${key} exists in en`);
+  }
+  // Regional detection: browser languages + timezone hint, no IP/GPS.
+  assert.match(i18n, /navigator\.languages/, 'browser language list');
+  assert.match(i18n, /Intl\.DateTimeFormat\(\)\.resolvedOptions\(\)\.timeZone/, 'timezone hint');
+  for (const zone of ['Africa/Nairobi', 'Africa/Dar_es_Salaam', 'Europe/Paris', 'Africa/Cairo', 'Asia/Riyadh', 'Asia/Dubai', 'Asia/Karachi']) {
+    assert.ok(i18n.includes(`'${zone}'`), `timezone ${zone}`);
+  }
+  assert.ok(!/ipapi|geolocation\.getCurrentPosition/.test(i18n), 'no IP lookup or GPS prompt');
+  assert.match(i18n, /EXPLICIT_KEY\) === '1' \|\| serverApplied/, 'never suggest over an explicit/server choice');
+  assert.match(i18n, /DISMISSED_KEY\) === code/, 'dismissal respected');
+  const countries = JSON.parse(read('assets/js/country-languages.json'));
+  for (const code of ['EG', 'PK', 'MA', 'DZ', 'TN', 'SN', 'CI', 'CM', 'CD', 'AO', 'MZ']) {
+    assert.ok(countries.find((row) => row.code === code), `country ${code}`);
+  }
+  assert.ok(countries.find((row) => row.code === 'PK').official.includes('ur'), 'PK -> ur');
+  assert.ok(countries.find((row) => row.code === 'EG').official.includes('ar'), 'EG -> ar');
+  assert.ok(countries.find((row) => row.code === 'SN').official.includes('fr'), 'SN -> fr');
+  // Selectors: Settings (5 options) and nav drawer.
+  for (const option of ['<option value="en">', '<option value="sw">Kiswahili</option>',
+    '<option value="fr">Français</option>', '<option value="ar">العربية</option>', '<option value="ur">اردو</option>']) {
+    assert.ok(app.includes(option), `settings option ${option}`);
+  }
+  assert.match(ui, /id="drawer-language-select"/, 'drawer language selector');
+  assert.match(ui, /data-language-select/, 'drawer selector hook');
+  assert.match(ui, /KINDMEET_I18N\?\.setLanguage\(select\.value\)/, 'drawer selector switches language');
+  // Account preference sync both ways, defensive shapes, silent failure.
+  assert.match(i18n, /\/api\/profile\/preferences/, 'preferences endpoint');
+  assert.match(i18n, /method: 'PUT'/, 'preference PUT on explicit switch');
+  assert.match(i18n, /preferredLanguage: code/, 'preference body');
+  assert.match(i18n, /result\?\.preferences\?\.preferredLanguage/, 'nested preference shape');
+  assert.match(i18n, /result\?\.preferredLanguage/, 'flat preference shape');
+  assert.match(i18n, /kindmeet_language/, 'local persistence key kept');
+});
+
+test('See translation: bios, wishes, chat, auto-translate toggle, honest failure', () => {
+  const i18n = read('assets/js/i18n.js');
+  const app = read('assets/js/app.js');
+  const xmas = read('assets/js/christmas.js');
+  assert.match(i18n, /\/api\/translate/, 'translate endpoint');
+  assert.match(i18n, /async function translateText\(text, target = active/, 'translateText helper, current language default');
+  assert.match(i18n, /result\.translated !== true/, 'server fallback treated as failure');
+  assert.match(i18n, /hasSessionHint\(\)\) return null/, 'guests get null');
+  assert.match(i18n, /translate\.signIn/, 'guest sign-in hint');
+  assert.match(i18n, /translate\.failed/, 'honest failure note, original kept');
+  assert.match(i18n, /translate\.translating/, 'loading state');
+  assert.match(i18n, /translate\.translated/, 'Translated label');
+  assert.match(i18n, /data-km-translate/, 'reusable toggle control');
+  assert.match(i18n, /textEl\.textContent = translatedText/, 'textContent rendering preserves emojis');
+  // Profile card + detail bios and Christmas wishes are translatable.
+  assert.ok((app.match(/data-km-translatable/g) || []).length >= 2, 'bio containers in app.js');
+  assert.match(app, /class="muted bio" data-km-translate-text/, 'card bio translatable');
+  assert.match(app, /class="detail-bio" data-km-translate-text/, 'detail bio translatable');
+  assert.match(xmas, /data-km-translatable/, 'wish container translatable');
+  assert.match(xmas, /xmas-wish-text" data-km-translate-text/, 'wish text translatable');
+  // Chat: per-message control, auto-translate setting + in-memory cache.
+  assert.match(app, /createTranslateControl/, 'chat message translate control');
+  assert.match(app, /kindmeet_auto_translate_chat/, 'auto-translate storage key');
+  assert.match(app, /data-auto-translate-chat/, 'auto-translate toggle rendered');
+  assert.match(app, /chatTranslationCache = new Map\(\)/, 'chat translation cache');
+  assert.match(app, /if \(!mine && message\.body && autoTranslateChatOn\(\)\) autoTranslateBubble/, 'incoming auto-translate');
+  assert.match(app, /translate\.autoChat/, 'auto-translate label key');
+  // Version 33 everywhere.
+  assert.match(read('scripts/generate-pages.mjs'), /ASSET_VERSION = '33'/, 'ASSET_VERSION 33');
+  assert.match(read('sw.js'), /kindmeet-v33/, 'SW kindmeet-v33');
+  assert.match(read('index.html'), /assets\/js\/i18n\.js\?v=33/, 'generated pages v33');
 });

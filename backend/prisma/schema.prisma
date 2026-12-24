@@ -340,6 +340,9 @@ model Preference {
   genders        String[]
   countries      String[]
   maxDistanceKm Int?
+  // Preferred UI language: en, sw, fr, ar or ur (validated in
+  // services/translate.js). Null = client default.
+  preferredLanguage String?
   updatedAt      DateTime @updatedAt
 }
 
@@ -749,4 +752,21 @@ model ScheduledPost {
 
   @@index([status, scheduledFor])
   @@index([scheduledFor])
+}
+
+// Dynamic-translation cache: one row per (sha256 of trimmed text,
+// target language) so repeat views cost no provider quota. Originals
+// are never stored or modified here — only the hash and the
+// provider's translation. Rows are disposable cache, not user data.
+model TranslationCache {
+  id             String   @id @default(cuid())
+  textHash       String
+  target         String
+  source         String?
+  translatedText String
+  provider       String?
+  createdAt      DateTime @default(now())
+
+  @@unique([textHash, target])
+  @@index([createdAt])
 }

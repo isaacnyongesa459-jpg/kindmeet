@@ -552,6 +552,22 @@ function headerAuth() {
     <button class="btn-icon hide-mobile" type="button" data-signout aria-label="Sign out" title="Sign out">${icon('logout', 18)}</button>`;
 }
 
+
+/* Language selector for the nav drawer: same five supported languages as
+ * Settings, switchable any time and persisted by i18n.js (which also
+ * syncs the choice to the member's account preference when signed in). */
+function languageSelectorMarkup() {
+  const i18n = window.KINDMEET_I18N;
+  const options = i18n?.languageOptions?.() || [
+    { code: 'en', label: 'English' }, { code: 'sw', label: 'Kiswahili' },
+    { code: 'fr', label: 'Français' }, { code: 'ar', label: 'العربية' },
+    { code: 'ur', label: 'اردو' },
+  ];
+  const current = i18n?.current || 'en';
+  const label = i18n?.t('language.selectorLabel');
+  return `<div class="drawer-language"><label class="form-label" for="drawer-language-select">${escapeHtml(label && label !== 'language.selectorLabel' ? label : 'Language')}</label><select class="select" id="drawer-language-select" data-language-select aria-label="Language">${options.map((option) => `<option value="${option.code}"${option.code === current ? ' selected' : ''}>${escapeHtml(option.label)}</option>`).join('')}</select></div>`;
+}
+
 function headerMarkup(active, admin) {
   if (admin) {
     return `<div class="shell"><header class="topbar">
@@ -583,6 +599,7 @@ function headerMarkup(active, admin) {
   <aside class="drawer" id="drawer" aria-label="KindMeet navigation" aria-hidden="true" hidden>
     <div class="drawer-head"><a class="brand" href="index.html">${BRAND}</a><button class="btn-icon" type="button" id="drawer-close" aria-label="Close navigation">${icon('close', 20)}</button></div>
     <div class="drawer-auth">${headerAuth()}</div>
+    ${languageSelectorMarkup()}
     <nav class="drawer-nav" aria-label="KindMeet sections">
       ${NAV_SECTIONS.map((section) => `<section class="drawer-section"><h2 class="drawer-title">${trLabel(section.title)}</h2><div class="drawer-group">${section.items.map((item) => sidebarItem(item, active)).join('')}</div></section>`).join('')}
       ${getSession() ? `<button class="sidebar-link sidebar-signout" type="button" data-signout>${icon('logout', 17)}<span class="sidebar-link-label">${trLabel('Sign Out')}</span></button>` : ''}
@@ -728,6 +745,19 @@ function bindShellEvents() {
     if (event.target.closest('[data-signout]')) { openDrawer(false); signOut().then(() => location.reload()); }
     const details = document.querySelector('details.nav-more[open]');
     if (details && !details.contains(event.target)) details.removeAttribute('open');
+  });
+  document.addEventListener('change', async (event) => {
+    const select = event.target.closest?.('[data-language-select]');
+    if (!select) return;
+    const ok = await window.KINDMEET_I18N?.setLanguage(select.value);
+    if (!ok) {
+      select.value = window.KINDMEET_I18N?.current || 'en';
+      toast(window.KINDMEET_I18N?.t('language.notSupported') || 'Language unavailable.', 'info');
+    }
+    // kindmeet:language re-renders the page (app.js) with the new locale.
+  });
+  window.addEventListener('kindmeet:language', (event) => {
+    document.querySelectorAll('[data-language-select]').forEach((select) => { select.value = event.detail?.code || 'en'; });
   });
   document.addEventListener('keydown', (event) => {
     if (event.key === 'Escape') {

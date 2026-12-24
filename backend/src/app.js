@@ -25,6 +25,7 @@ import { gameRouter } from './routes/game.js';
 import { pushRouter } from './routes/push.js';
 import { callsRouter } from './routes/calls.js';
 import { verificationRouter } from './routes/verification.js';
+import { translateRouter } from './routes/translate.js';
 import {
   pushConfigFromEnv, isPushConfigured, sendSubscriptionExpiryReminders,
 } from './services/push.js';
@@ -97,6 +98,8 @@ app.use('/api/discover/reports', limiter(20));
 app.use('/api/discover/blocks', limiter(60));
 app.use('/api/auth', limiter(30));
 app.use('/api/messages', limiter(180));
+// Translation proxies a third-party provider quota; keep it tight.
+app.use('/api/translate', limiter(60));
 // Webhook gets its own generous bucket: PayPal sends from shared IPs and
 // a 429 there drops money events; signature verification still applies.
 app.use('/api/payments/paypal/webhook', limiter(600));
@@ -162,6 +165,7 @@ app.use('/api/game', gameRouter);
 app.use('/api/push', pushRouter);
 app.use('/api/calls', callsRouter);
 app.use('/api/verification', verificationRouter);
+app.use('/api/translate', translateRouter);
 
 const io = new Server(server, { cors: { origin: allowedOrigins, credentials: true } });
 app.set('io', io);

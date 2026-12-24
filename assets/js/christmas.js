@@ -792,8 +792,9 @@
     wishesHost.innerHTML = `<div class="xmas-wish-list">${wishes.map((wish) => {
       const author = wish.displayName || wish.author?.displayName || 'KindMeet member';
       const city = (wish.city || wish.author?.city) ? ` · ${wish.city || wish.author.city}` : '';
-      return `<article class="xmas-wish" data-xmas-wish="${esc(wish.id)}">
-        <p class="xmas-wish-text">“${esc(wish.text || '')}”</p>
+      return `<article class="xmas-wish" data-xmas-wish="${esc(wish.id)}" data-km-translatable>
+        <p class="xmas-wish-text" data-km-translate-text>“${esc(wish.text || '')}”</p>
+        ${wish.text ? (window.KINDMEET_I18N?.translateControlHtml?.() || '') : ''}
         <div class="xmas-wish-meta"><span>${esc(author + city)}${wish.createdAt ? ` · ${esc(when(wish.createdAt))}` : ''}</span>
         ${wishIsMine(wish) ? `<button class="btn btn-soft btn-sm" type="button" data-xmas-delete-wish="${esc(wish.id)}">Delete my wish</button>` : ''}
         </div><div data-xmas-wish-row-status role="status"></div></article>`;

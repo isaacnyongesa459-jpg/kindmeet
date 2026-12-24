@@ -10,6 +10,9 @@ import {
   cloudinaryConfigFromEnv, isCloudinaryConfigured, validatePhotoInput, uploadToCloudinary,
   deleteFromCloudinary, MAX_PHOTOS_PER_USER,
 } from '../services/cloudinary.js';
+import {
+  profilePreferencesSchema, serializeProfilePreferences,
+} from '../services/translate.js';
 
 export const profileRouter = express.Router();
 profileRouter.use(requireAuth);
@@ -36,6 +39,33 @@ profileRouter.patch('/me', validate(profileSchema), async (req, res, next) => {
   try {
     const profile = await prisma.profile.update({ where: { userId: req.auth.sub }, data: req.body });
     return res.json({ profile });
+  } catch (error) { return next(error); }
+});
+
+// Member preferences, including preferredLanguage (en/sw/fr/ar/ur,
+// null = client default). Both endpoints return
+// { preferences: { preferredLanguage, minAge, maxAge, genders,
+// countries, maxDistanceKm } }; a member with no Preference row yet
+// gets the defaults rather than a 404.
+profileRouter.get('/preferences', async (req, res, next) => {
+  try {
+    const preference = await prisma.preference.findUnique({
+      where: { userId: req.auth.sub },
+    });
+    return res.json({ preferences: serializeProfilePreferences(preference) });
+  } catch (error) { return next(error); }
+});
+
+profileRouter.put('/preferences', validate(profilePreferencesSchema), async (req, res, next) => {
+  try {
+    const preference = await prisma.preference.upsert({
+      where: { userId: req.auth.sub },
+      update: req.body,
+      // genders/countries have no database default; a first write
+      // that only sets the language still needs them.
+      create: { userId: req.auth.sub, genders: [], countries: [], ...req.body },
+    });
+    return res.json({ preferences: serializeProfilePreferences(preference) });
   } catch (error) { return next(error); }
 });
 
