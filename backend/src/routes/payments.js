@@ -13,6 +13,18 @@ import {
   fulfillCapturedPayment, applyRefund, adjustPendingUsd, markPaymentFailed,
 } from '../services/fulfillment.js';
 import { parseLimit, serializePayment } from './helpers.js';
+import { getPremiumConfig } from '../services/premium.js';
+import {
+  createMpesaClient, mpesaConfigFromEnv, isMpesaConfigured, parseMpesaCallback,
+} from '../services/mpesa.js';
+import {
+  createPesapalClient, pesapalConfigFromEnv, isPesapalConfigured,
+} from '../services/pesapal.js';
+import {
+  initiateMpesaDeposit, handleMpesaCallback, verifyMpesaPayment,
+  initiatePesapalDeposit, verifyPesapalPayment,
+} from '../services/deposits.js';
+import { frontendBaseUrl } from '../services/email.js';
 
 export const paymentsRouter = express.Router();
 
@@ -39,9 +51,11 @@ paymentsRouter.post('/paypal/orders', requireAuth, validate(orderSchema), async 
     const { client, configured } = paypal();
     if (!configured) return notConfigured(res);
     const limits = walletLimitsFromEnv(env);
+    // Premium price from the admin-configured catalogue, server-side.
+    const { plans } = await getPremiumConfig(prisma);
     const purchase = req.body.kind === 'deposit'
       ? resolveDeposit(req.body.amountUsdCents, limits)
-      : resolvePurchase(req.body, limits);
+      : resolvePurchase(req.body, limits, plans);
     if (!purchase) {
       return req.body.kind === 'deposit'
         ? res.status(422).json({
@@ -198,6 +212,176 @@ paymentsRouter.post('/paypal/webhook', async (req, res, next) => {
     }
     return res.json({ received: true });
   } catch (error) { return next(error); }
+});
+
+
+// ---- M-Pesa Daraja + PesaPal wallet deposits (Phase B) ------------------
+// Env-gated: without credentials these return an honest 503
+// MPESA_NOT_CONFIGURED / PESAPAL_NOT_CONFIGURED and create nothing.
+// Initiation only creates a pending payment; crediting happens only
+// after provider verification (see services/deposits.js).
+
+const mpesa = () => {
+  const config = mpesaConfigFromEnv(env);
+  return { config, client: createMpesaClient(config), configured: isMpesaConfigured(config) };
+};
+const pesapal = () => {
+  const config = pesapalConfigFromEnv(env);
+  return { config, client: createPesapalClient(config), configured: isPesapalConfigured(config) };
+};
+
+const DEPOSIT_ERROR_STATUS = {
+  MPESA_NOT_CONFIGURED: 503,
+  PESAPAL_NOT_CONFIGURED: 503,
+  DEPOSIT_AMOUNT_OUT_OF_RANGE: 422,
+  INVALID_PHONE_NUMBER: 422,
+  IDEMPOTENCY_KEY_CONFLICT: 409,
+  MPESA_ERROR: 502,
+  PESAPAL_ERROR: 502,
+};
+function depositError(res, error) {
+  const status = DEPOSIT_ERROR_STATUS[error?.code];
+  if (!status) return null;
+  return res.status(status).json({ error: error.code, ...(error.details || {}) });
+}
+
+const depositSchema = z.object({
+  amountUsdCents: z.number().int().positive().max(10_000_000),
+  idempotencyKey: z.string().trim().regex(/^[A-Za-z0-9._-]{8,128}$/).optional(),
+}).strict();
+const mpesaDepositSchema = depositSchema.extend({
+  phoneNumber: z.string().trim().min(9).max(20),
+}).strict();
+
+paymentsRouter.post('/mpesa/deposits', requireAuth, validate(mpesaDepositSchema), async (req, res, next) => {
+  try {
+    const { config, client, configured } = mpesa();
+    if (!configured) return res.status(503).json({ error: 'MPESA_NOT_CONFIGURED' });
+    const result = await initiateMpesaDeposit(prisma, {
+      userId: req.auth.sub,
+      amountUsdCents: req.body.amountUsdCents,
+      phoneNumber: req.body.phoneNumber,
+      idempotencyKey: req.body.idempotencyKey,
+      limits: walletLimitsFromEnv(env),
+      config, client,
+    });
+    return res.status(result.duplicate ? 200 : 201).json(result);
+  } catch (error) { return depositError(res, error) || next(error); }
+});
+
+// Daraja callback (no auth: authenticity is established by matching
+// the checkout/amount/receipt to our payment row AND confirming with
+// an STK query before any credit). Always acknowledge so Daraja does
+// not retry a callback we have recorded; a stored success callback can
+// still be settled by the verify endpoint below.
+paymentsRouter.post('/mpesa/callback', async (req, res, next) => {
+  try {
+    const { config, client, configured } = mpesa();
+    if (!configured) return res.status(503).json({ error: 'MPESA_NOT_CONFIGURED' });
+    const callback = parseMpesaCallback(req.body);
+    const result = await handleMpesaCallback(prisma, { callback, config, client })
+      .catch((error) => ({ received: true, verificationError: error?.code || 'ERROR' }));
+    return res.json({ ResultCode: 0, ResultDesc: 'Accepted', ...result });
+  } catch (error) { return next(error); }
+});
+
+paymentsRouter.post('/mpesa/deposits/:paymentId/verify', requireAuth, async (req, res, next) => {
+  try {
+    const payment = await prisma.payment.findFirst({
+      where: { id: req.params.paymentId, userId: req.auth.sub, provider: 'mpesa' },
+    });
+    if (!payment) return res.status(404).json({ error: 'PAYMENT_NOT_FOUND' });
+    const { config, client } = mpesa();
+    const result = await verifyMpesaPayment(prisma, { payment, config, client });
+    return res.json(result);
+  } catch (error) { return depositError(res, error) || next(error); }
+});
+
+paymentsRouter.post('/pesapal/deposits', requireAuth, validate(depositSchema), async (req, res, next) => {
+  try {
+    const { config, client, configured } = pesapal();
+    if (!configured) return res.status(503).json({ error: 'PESAPAL_NOT_CONFIGURED' });
+    const me = await prisma.user.findUnique({
+      where: { id: req.auth.sub }, select: { email: true },
+    });
+    const result = await initiatePesapalDeposit(prisma, {
+      userId: req.auth.sub,
+      email: me?.email,
+      amountUsdCents: req.body.amountUsdCents,
+      idempotencyKey: req.body.idempotencyKey,
+      limits: walletLimitsFromEnv(env),
+      config, client,
+      callbackUrl: config.callbackUrl || `${frontendBaseUrl(env)}/wallet.html`,
+    });
+    return res.status(result.duplicate ? 200 : 201).json(result);
+  } catch (error) { return depositError(res, error) || next(error); }
+});
+
+// PesaPal IPN (no auth: the notification only names a transaction;
+// crediting requires GetTransactionStatus to confirm Completed with
+// matching amount/currency/reference). PesaPal sends the ids as query
+// parameters (GET) or a JSON body (POST) depending on registration.
+async function pesapalIpn(req, res, next) {
+  try {
+    const { config, client, configured } = pesapal();
+    if (!configured) return res.status(503).json({ error: 'PESAPAL_NOT_CONFIGURED' });
+    const orderTrackingId = req.query.OrderTrackingId || req.body?.OrderTrackingId
+      || req.query.orderTrackingId || req.body?.orderTrackingId;
+    const orderMerchantReference = req.query.OrderMerchantReference
+      || req.body?.OrderMerchantReference
+      || req.query.orderMerchantReference || req.body?.orderMerchantReference;
+    const orderNotificationType = req.query.OrderNotificationType
+      || req.body?.OrderNotificationType || 'IPNCHANGE';
+    const payment = orderTrackingId
+      ? await prisma.payment.findFirst({
+        where: { provider: 'pesapal', providerOrderId: String(orderTrackingId) },
+      })
+      : orderMerchantReference
+        ? await prisma.payment.findFirst({
+          where: { provider: 'pesapal', providerReference: String(orderMerchantReference) },
+        })
+        : null;
+    if (payment) {
+      await verifyPesapalPayment(prisma, { payment, config, client })
+        .catch(() => null);
+    }
+    return res.json({
+      orderNotificationType,
+      orderTrackingId: orderTrackingId || null,
+      orderMerchantReference: orderMerchantReference || null,
+      status: 200,
+    });
+  } catch (error) { return next(error); }
+}
+paymentsRouter.get('/pesapal/ipn', pesapalIpn);
+paymentsRouter.post('/pesapal/ipn', pesapalIpn);
+
+// Browser-return / poll verification: the member returning from PesaPal
+// hosted checkout (OrderTrackingId in the wallet URL) or polling a
+// payment settles it through the same GetTransactionStatus check.
+const pesapalVerifySchema = z.object({
+  paymentId: z.string().trim().min(1).max(100).optional(),
+  orderTrackingId: z.string().trim().min(1).max(200).optional(),
+  merchantReference: z.string().trim().min(1).max(100).optional(),
+}).strict().refine(
+  (d) => d.paymentId || d.orderTrackingId || d.merchantReference,
+  { message: 'paymentId, orderTrackingId or merchantReference is required' },
+);
+paymentsRouter.post('/pesapal/verify', requireAuth, validate(pesapalVerifySchema), async (req, res, next) => {
+  try {
+    const where = req.body.paymentId
+      ? { id: req.body.paymentId }
+      : req.body.orderTrackingId
+        ? { providerOrderId: req.body.orderTrackingId }
+        : { providerReference: req.body.merchantReference };
+    const payment = await prisma.payment.findFirst({
+      where: { ...where, userId: req.auth.sub, provider: 'pesapal' },
+    });
+    if (!payment) return res.status(404).json({ error: 'PAYMENT_NOT_FOUND' });
+    const { config, client } = pesapal();
+    const result = await verifyPesapalPayment(prisma, { payment, config, client });
+    return res.json(result);
+  } catch (error) { return depositError(res, error) || next(error); }
 });
 
 paymentsRouter.get('/history', requireAuth, async (req, res, next) => {

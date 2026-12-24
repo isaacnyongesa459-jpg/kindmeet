@@ -6,9 +6,21 @@ import { clearRefreshCookie, createRefreshToken, hashToken, persistRefreshToken,
 import { validate, originGuard } from '../middleware/http.js';
 import { rotateRefreshToken } from '../services/sessions.js';
 import crypto from 'node:crypto';
-import { loginSchema, registerSchema } from './schemas.js';
+import {
+  loginSchema, registerSchema, forgotPasswordSchema, resetPasswordSchema, verifyEmailSchema,
+} from './schemas.js';
+import {
+  createEmailClient, emailConfigFromEnv, frontendBaseUrl, resetPasswordUrl, verifyEmailUrl,
+} from '../services/email.js';
+import {
+  requestPasswordReset, requestEmailVerification, resetPasswordWithToken, verifyEmailWithToken,
+} from '../services/accountEmail.js';
 import { generateReferralCode } from './referrals.js';
 import { applyWalletTransaction } from '../services/fulfillment.js';
+import { creditReferralGameBonus } from '../services/game.js';
+import { isPremium } from '../services/premium.js';
+import { pushForNotification, pushConfigFromEnv } from '../services/push.js';
+import { effectiveAdminRole } from '../services/rbac.js';
 
 export const authRouter = express.Router();
 const cookieOriginGuard = originGuard(env.FRONTEND_ORIGIN.split(','));
@@ -16,7 +28,18 @@ const cookieOriginGuard = originGuard(env.FRONTEND_ORIGIN.split(','));
 // tombstone), so login timing does not reveal whether an account exists.
 const DUMMY_HASH = bcrypt.hashSync(crypto.randomBytes(32).toString('hex'), 12);
 export const REFERRAL_DAILY_CAP = 10;
-const publicUser = (user) => ({ id: user.id, email: user.email, role: user.role, status: user.status, emailVerifiedAt: user.emailVerifiedAt, profile: user.profile });
+const mailer = () => createEmailClient(emailConfigFromEnv(env));
+const linkBase = () => frontendBaseUrl(env);
+const publicUser = (user) => ({
+  id: user.id, email: user.email, role: user.role, status: user.status,
+  // Own admin role only (drives the private /admin panel); never
+  // exposed for other members.
+  adminRole: effectiveAdminRole(user),
+  isVerified: Boolean(user.verifiedAt),
+  emailVerifiedAt: user.emailVerifiedAt, profile: user.profile,
+  premiumUntil: user.premiumUntil || null,
+  isPremium: isPremium(user.premiumUntil),
+});
 
 async function issueSession(user, req, res) {
   const refresh = createRefreshToken();
@@ -39,6 +62,7 @@ authRouter.post('/register', validate(registerSchema), async (req, res, next) =>
       if (!referrer) return res.status(422).json({ error: 'INVALID_REFERRAL_CODE' });
     }
     const passwordHash = await bcrypt.hash(password, 12);
+    let referralNotification = null;
     const user = await prisma.$transaction(async (tx) => {
       const created = await tx.user.create({
         data: {
@@ -61,6 +85,25 @@ authRouter.post('/register', validate(registerSchema), async (req, res, next) =>
           createdAt: { gt: new Date(Date.now() - 24 * 60 * 60 * 1000) },
         },
       }) : 0;
+      // Game-coin referral bonus (default 100, GameConfig.referralBonus):
+      // credited once per qualifying registration via a unique ledger
+      // ref, under the same daily cap. Game coins are separate from
+      // the wallet reward below and from the USD wallet.
+      let gameBonus = null;
+      if (referrer) {
+        gameBonus = await creditReferralGameBonus(tx, {
+          referrerId: referrer.id, referredUserId: created.id,
+          dailyCap: REFERRAL_DAILY_CAP,
+        });
+      }
+      if (referrer && gameBonus?.credited > 0) {
+        referralNotification = {
+          userId: referrer.id, type: 'game_referral_bonus',
+          title: 'Referral game bonus',
+          body: `Someone joined with your code. ${gameBonus.credited} game coins were added to your Tap Game balance.`,
+          data: { referredUserId: created.id },
+        };
+      }
       if (referrer && env.REFERRAL_REWARD_COINS > 0 && rewardsToday < REFERRAL_DAILY_CAP) {
         await applyWalletTransaction(tx, {
           userId: referrer.id, type: 'REFERRAL_REWARD',
@@ -69,7 +112,7 @@ authRouter.post('/register', validate(registerSchema), async (req, res, next) =>
           referenceType: 'referral', referenceId: created.id,
           idempotencyKey: `referral:${created.id}`,
         });
-        await tx.notification.create({
+        referralNotification = await tx.notification.create({
           data: {
             userId: referrer.id, type: 'referral', title: 'Referral reward',
             body: `Someone joined with your code. ${env.REFERRAL_REWARD_COINS} coins were added to your wallet.`,
@@ -79,7 +122,24 @@ authRouter.post('/register', validate(registerSchema), async (req, res, next) =>
       }
       return created;
     });
-    return res.status(201).json(await issueSession(user, req, res));
+    // Push after commit (in-app notification already created above);
+    // unconfigured push is a silent no-op, never a registration failure.
+    if (referralNotification) {
+      pushForNotification(prisma, referralNotification, { config: pushConfigFromEnv(env) })
+        .catch(() => {});
+    }
+    // Best-effort verification email: registration never fails because
+    // email is unconfigured/down, and the response says plainly which
+    // happened ('sent' | 'unavailable' | 'failed') — never a fake sent.
+    let emailVerification = 'unavailable';
+    try {
+      const result = await requestEmailVerification(prisma, {
+        userId: user.id, mailer: mailer(),
+        verifyUrlForToken: (token) => verifyEmailUrl(linkBase(), token),
+      });
+      emailVerification = result.sent ? 'sent' : result.error === 'EMAIL_NOT_CONFIGURED' ? 'unavailable' : 'failed';
+    } catch { emailVerification = 'failed'; }
+    return res.status(201).json({ ...(await issueSession(user, req, res)), emailVerification });
   } catch (error) {
     // Lost a duplicate-registration race on the unique email index.
     if (error?.code === 'P2002' && String(error?.meta?.target || '').includes('email')) {
@@ -144,5 +204,49 @@ authRouter.get('/me', requireAuth, async (req, res, next) => {
     const user = await prisma.user.findUnique({ where: { id: req.auth.sub }, include: { profile: true, photos: { orderBy: { createdAt: 'asc' } } } });
     if (!user || user.status !== 'ACTIVE') return res.status(401).json({ error: 'ACCOUNT_UNAVAILABLE' });
     return res.json({ user: publicUser({ ...user, profile: { ...user.profile, photos: user.photos } }) });
+  } catch (error) { return next(error); }
+});
+
+// Forgot password: identical generic answer whether or not the account
+// exists; 503 EMAIL_NOT_CONFIGURED when no email provider is set up.
+authRouter.post('/forgot-password', validate(forgotPasswordSchema), async (req, res, next) => {
+  try {
+    const result = await requestPasswordReset(prisma, {
+      email: req.body.email, mailer: mailer(),
+      resetUrlForToken: (token) => resetPasswordUrl(linkBase(), token),
+    });
+    if (result.error) return res.status(result.status || 503).json({ error: result.error });
+    return res.json({ ok: true, message: result.message });
+  } catch (error) { return next(error); }
+});
+
+authRouter.post('/reset-password', validate(resetPasswordSchema), async (req, res, next) => {
+  try {
+    const passwordHash = await bcrypt.hash(req.body.password, 12);
+    const result = await resetPasswordWithToken(prisma, { token: req.body.token, passwordHash });
+    if (result.error) return res.status(400).json({ error: result.error });
+    clearRefreshCookie(res);
+    return res.json({ ok: true, message: 'Your password has been reset. Sign in with your new password.' });
+  } catch (error) { return next(error); }
+});
+
+// Confirm an emailed verification token (single-use, 24h expiry).
+authRouter.post('/verify-email', validate(verifyEmailSchema), async (req, res, next) => {
+  try {
+    const result = await verifyEmailWithToken(prisma, { token: req.body.token });
+    if (result.error) return res.status(400).json({ error: result.error });
+    return res.json({ ok: true, emailVerifiedAt: result.emailVerifiedAt });
+  } catch (error) { return next(error); }
+});
+
+// Resend the verification email to the signed-in member.
+authRouter.post('/verify-email/request', requireAuth, async (req, res, next) => {
+  try {
+    const result = await requestEmailVerification(prisma, {
+      userId: req.auth.sub, mailer: mailer(),
+      verifyUrlForToken: (token) => verifyEmailUrl(linkBase(), token),
+    });
+    if (result.error) return res.status(result.status || 503).json({ error: result.error });
+    return res.json({ ok: true, sent: Boolean(result.sent), alreadyVerified: Boolean(result.alreadyVerified) });
   } catch (error) { return next(error); }
 });

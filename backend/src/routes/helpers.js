@@ -1,3 +1,5 @@
+import { isPremium as isPremiumNow } from '../services/premium.js';
+
 export const parseLimit = (value, fallback = 50, max = 100) => {
   const n = Number.parseInt(value, 10);
   return Number.isFinite(n) && n > 0 ? Math.min(n, max) : fallback;
@@ -30,6 +32,10 @@ export const serializePayment = (payment) => ({
   status: payment.status,
   provider: payment.provider,
   providerOrderId: payment.providerOrderId,
+  providerReference: payment.providerReference ?? null,
+  chargedAmount: payment.chargedAmount === null || payment.chargedAmount === undefined
+    ? null : Number(payment.chargedAmount),
+  chargedCurrency: payment.chargedCurrency ?? null,
   packageId: payment.packageId,
   planId: payment.planId,
   coins: payment.coins,
@@ -53,8 +59,8 @@ export const serializeWithdrawal = (w) => ({
 
 // Premium entitlement is derived server-side from premiumUntil only;
 // clients can never set it (register/profile schemas strip/reject it).
-export const isPremium = (premiumUntil, now = new Date()) =>
-  Boolean(premiumUntil && new Date(premiumUntil) > now);
+// Single implementation lives in services/premium.js.
+export { isPremium } from '../services/premium.js';
 
 // Withdrawal review state machine: PAID is only reachable from APPROVED,
 // and settled states are terminal.
@@ -84,10 +90,25 @@ export function serializePublicProfile(profile) {
   }
   return { ...rest, age };
 }
-export const serializePublicUser = (user) => (user ? {
-  id: user.id,
-  profile: serializePublicProfile(user.profile),
-  photos: (user.photos || []).map((ph) => ({
-    id: ph.id, publicUrl: ph.publicUrl, isPrimary: ph.isPrimary,
-  })),
-} : null);
+// Premium badge: derived from premiumUntil at serialization time, so
+// an expired subscription never shows a badge. Only the boolean/badge
+// is exposed to other members — never the expiry date.
+export const serializePublicUser = (user, now = new Date()) => {
+  if (!user) return null;
+  const premium = isPremiumNow(user.premiumUntil, now);
+  // Verified badge: boolean only. The submitted document/note are
+  // never part of any public serializer.
+  const verified = Boolean(user.verifiedAt);
+  const profile = serializePublicProfile(user.profile);
+  return {
+    id: user.id,
+    isPremium: premium,
+    premiumBadge: premium ? 'premium' : null,
+    isVerified: verified,
+    verifiedBadge: verified ? 'verified' : null,
+    profile: profile ? { ...profile, isPremium: premium, isVerified: verified, verified } : profile,
+    photos: (user.photos || []).map((ph) => ({
+      id: ph.id, publicUrl: ph.publicUrl, isPrimary: ph.isPrimary,
+    })),
+  };
+};

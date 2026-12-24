@@ -3,6 +3,8 @@ import rateLimit from 'express-rate-limit';
 import { prisma } from '../config/db.js';
 import { requireAuth, authenticateAccessToken } from '../middleware/auth.js';
 import { validate } from '../middleware/http.js';
+import { env } from '../config/env.js';
+import { pushForNotification, pushConfigFromEnv } from '../services/push.js';
 import {
   getFestivalConfig, sendGift, listGifts, claimDailyReward, dailyRewardStatus,
   listWishes, createWish, deleteWish, sendGiftSchema, wishSchema,
@@ -55,6 +57,16 @@ christmasRouter.post(
   async (req, res, next) => {
     try {
       const result = await sendGift(prisma, { senderId: req.auth.sub, ...req.body });
+      if (!result.duplicate) {
+        // In-app gift notification was created in the gift transaction;
+        // push it now that it has committed.
+        pushForNotification(prisma, {
+          userId: req.body.recipientId, type: 'christmas_gift',
+          title: 'You received a Christmas gift',
+          body: `You received a ${result.gift?.giftName || 'Christmas'} gift on KindMeet.`,
+          data: { giftTransactionId: result.gift?.id, senderId: req.auth.sub },
+        }, { config: pushConfigFromEnv(env) }).catch(() => {});
+      }
       return res.status(result.duplicate ? 200 : 201).json(result);
     } catch (error) { return christmasError(res, error) || next(error); }
   },

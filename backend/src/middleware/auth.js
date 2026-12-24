@@ -1,6 +1,7 @@
 import crypto from 'node:crypto';
 import { env } from '../config/env.js';
 import { prisma } from '../config/db.js';
+import { touchLastActiveSoon } from '../services/activity.js';
 
 export { JWT_ISSUER, JWT_AUDIENCE } from '../services/tokens.js';
 import {
@@ -59,6 +60,9 @@ export function requireAuth(req, res, next) {
     .then(({ auth, error }) => {
       if (error) return res.status(401).json({ error });
       req.auth = auth;
+      // Phase D: throttled last-seen tracking for DAU/WAU/MAU and the
+      // honest "online" count. Fire-and-forget; never blocks a request.
+      touchLastActiveSoon(prisma, auth.sub);
       return next();
     })
     .catch(next);

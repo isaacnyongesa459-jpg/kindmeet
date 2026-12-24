@@ -81,8 +81,10 @@ export async function buyCoinsWithUsd(db, { userId, packageId, idempotencyKey, l
   }
 }
 
-export async function buyPremiumWithUsd(db, { userId, planId, idempotencyKey }) {
-  const plan = findPlan(planId);
+export async function buyPremiumWithUsd(db, { userId, planId, idempotencyKey, plans, plan: resolvedPlan }) {
+  // Price comes from the server catalogue / admin-priced config the
+  // route resolved, never from the client.
+  const plan = resolvedPlan?.id === planId ? resolvedPlan : findPlan(planId, plans);
   if (!plan) throw codedError('UNKNOWN_PACKAGE_OR_PLAN');
   const key = `buy-premium:${userId}:${idempotencyKey}`;
   const reference = referenceFor('BP', userId, idempotencyKey);

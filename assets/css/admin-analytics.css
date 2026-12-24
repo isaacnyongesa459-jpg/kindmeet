@@ -1,0 +1,46 @@
+/* Phase D admin analytics (private /admin console only). */
+.km-an-grid {
+  display: grid; gap: 12px;
+  grid-template-columns: repeat(auto-fit, minmax(170px, 1fr));
+  margin: 14px 0;
+}
+.km-an-card {
+  border: 1px solid var(--km-line); border-radius: var(--km-radius-sm);
+  padding: 14px; background: var(--km-surface-2, var(--km-surface));
+}
+.km-an-value { font-size: 1.45rem; font-weight: 800; letter-spacing: -.02em; line-height: 1.2; }
+.km-an-filters {
+  display: flex; flex-wrap: wrap; gap: 10px; align-items: end; margin: 12px 0;
+}
+.km-an-filters label { display: grid; gap: 4px; font-weight: 650; font-size: .9rem; }
+.km-an-tablewrap { overflow-x: auto; margin: 12px 0; }
+.km-an-table { width: 100%; border-collapse: collapse; font-size: .92rem; }
+.km-an-table th, .km-an-table td {
+  text-align: start; padding: 8px 10px;
+  border-bottom: 1px solid var(--km-line); white-space: nowrap;
+}
+.km-an-table th { font-size: .78rem; text-transform: uppercase; letter-spacing: .06em; color: var(--km-muted); }
+.km-an-bars {
+  display: flex; align-items: end; gap: 2px; height: 72px;
+  margin: 14px 0 4px; padding: 8px;
+  border: 1px solid var(--km-line); border-radius: var(--km-radius-sm);
+}
+.km-an-bar {
+  flex: 1 1 2px; min-width: 2px; border-radius: 2px 2px 0 0;
+  background: linear-gradient(180deg, var(--km-rose), var(--km-iris));
+}
+.km-an-toggle { display: inline-flex; gap: 8px; align-items: center; font-weight: 650; }
+.km-an-section h3 { margin: 20px 0 6px; }
+
+/* Print / Save PDF: analytics report only, no chrome or controls. */
+@media print {
+  header, footer, nav, .km-hero, .km-an-controls, .km-an-filters,
+  .km-actions, button, [data-an-auto] { display: none !important; }
+  body { background: #fff !important; }
+  .km-card {
+    box-shadow: none !important; border: 1px solid #ccc;
+    break-inside: avoid; page-break-inside: avoid; margin-bottom: 14px;
+  }
+  .km-an-tablewrap { overflow: visible; }
+  .km-an-table th, .km-an-table td { white-space: normal; }
+}

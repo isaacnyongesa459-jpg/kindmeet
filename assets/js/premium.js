@@ -84,6 +84,29 @@
     if (maxCents != null) return `Maximum ${usdCents(maxCents)}.`;
     return 'Limits are set by KindMeet and checked on the server.';
   };
+  /* Deposit providers + approximate KES display. USD is the wallet
+     currency and the default; KES figures are labelled approximate
+     (server-provided rate) and the exact KES charged by M-Pesa is
+     confirmed in the payment record, never assumed by the browser. */
+  function depositProviders(config) {
+    const providers = config?.depositProviders || {};
+    return {
+      paypal: { configured: Boolean(providers.paypal?.configured ?? config?.paypal?.configured) },
+      mpesa: { configured: Boolean(providers.mpesa?.configured ?? config?.features?.mpesa) },
+      pesapal: { configured: Boolean(providers.pesapal?.configured ?? config?.features?.pesapal) },
+    };
+  }
+  const usdKesRate = (config) => {
+    const rate = Number(config?.fx?.usdKesRateApprox);
+    return Number.isFinite(rate) && rate > 0 ? rate : null;
+  };
+  function approxKesText(usdCentsValue, config) {
+    const rate = usdKesRate(config);
+    const centsValue = Number(usdCentsValue);
+    if (!rate || !Number.isFinite(centsValue) || centsValue <= 0) return '';
+    const kes = Math.ceil((centsValue / 100) * rate);
+    return `approx. KES ${kes.toLocaleString()}`;
+  }
   /* Parse a typed USD amount to integer cents without float rounding. */
   function parseUsdToCents(value) {
     const match = String(value ?? '').trim().match(/^(\d{1,9})(?:\.(\d{1,2}))?$/);
@@ -114,6 +137,12 @@
     PACKAGE_NOT_FOUND: 'That coin package is no longer available. Refresh the page to see current packages.',
     PLAN_NOT_FOUND: 'That plan is no longer available. Refresh the page to see current plans.',
     WALLET_NOT_FOUND: 'Your wallet could not be found. Please try again later.',
+    MPESA_NOT_CONFIGURED: 'M-Pesa deposits are not available yet. Nothing was charged.',
+    PESAPAL_NOT_CONFIGURED: 'PesaPal deposits are not available yet. Nothing was charged.',
+    MPESA_ERROR: 'M-Pesa could not start that deposit. Nothing was charged — please try again.',
+    PESAPAL_ERROR: 'PesaPal could not start that deposit. Nothing was charged — please try again.',
+    INVALID_PHONE_NUMBER: 'Enter a valid Kenyan M-Pesa phone number, for example 0712 345 678.',
+    PREMIUM_REQUIRED: 'That is a Premium feature. Upgrade on the Membership page to unlock it.',
   };
   const walletError = (error) => WALLET_ERRORS[error?.message]
     || (error?.status === 404 ? WALLET_ERRORS.RECIPIENT_NOT_FOUND : messageFor(error));
@@ -677,11 +706,205 @@
     });
   }
 
+
+  /* Deposit methods: PayPal (USD, default), M-Pesa Daraja (STK push,
+     KES charged for a USD credit) and PesaPal (hosted checkout, USD).
+     Unconfigured methods are shown honestly as unavailable and cannot
+     be submitted. A deposit is only ever shown as successful after
+     the KindMeet server verifies it with the provider. */
+  function depositMethodsHtml(config, limits) {
+    const providers = depositProviders(config);
+    const rate = usdKesRate(config);
+    const unavailableNote = (name) => `<p class="muted small">${name} is not available yet — it is not configured on the KindMeet server. Nothing will be charged.</p>`;
+    return `<fieldset class="km-deposit-methods">
+        <legend>Deposit method</legend>
+        <label class="km-method"><input type="radio" name="km-deposit-method" value="paypal" checked>
+          <span><b>PayPal</b><small>USD (default)${providers.paypal.configured ? '' : ' · not available yet'}</small></span></label>
+        <label class="km-method"><input type="radio" name="km-deposit-method" value="mpesa" ${providers.mpesa.configured ? '' : 'disabled'}>
+          <span><b>M-Pesa</b><small>STK push to your phone · charged in KES${providers.mpesa.configured ? '' : ' · not available yet'}</small></span></label>
+        <label class="km-method"><input type="radio" name="km-deposit-method" value="pesapal" ${providers.pesapal.configured ? '' : 'disabled'}>
+          <span><b>PesaPal</b><small>Card / mobile money checkout · USD${providers.pesapal.configured ? '' : ' · not available yet'}</small></span></label>
+      </fieldset>
+      <p class="muted small" data-km-kes-approx>${rate
+        ? `KES amounts are approximate (approx. KES ${rate.toLocaleString()} = $1). Your wallet is credited in USD; the exact KES charged is confirmed by the provider.`
+        : 'Your wallet is credited in USD. Any KES amount charged is confirmed by the provider.'}</p>
+      <div data-km-method-panel="paypal">
+        ${checkoutHost('deposit', '', `data-min-cents="${limits.minDepositUsdCents == null ? '' : esc(limits.minDepositUsdCents)}" data-max-cents="${limits.maxDepositUsdCents == null ? '' : esc(limits.maxDepositUsdCents)}"`)}
+      </div>
+      <div data-km-method-panel="mpesa" hidden>
+        ${providers.mpesa.configured ? `<div class="km-field"><label for="km-mpesa-phone">M-Pesa phone number</label>
+          <input class="input" id="km-mpesa-phone" name="phoneNumber" type="tel" inputmode="tel"
+            autocomplete="tel" placeholder="0712 345 678"></div>
+        <button class="btn btn-primary" type="button" data-km-mpesa-deposit>Send M-Pesa prompt</button>
+        <p class="muted small">You will get an STK prompt on that phone. The deposit is credited only after KindMeet verifies the M-Pesa payment on the server.</p>`
+        : unavailableNote('M-Pesa')}
+      </div>
+      <div data-km-method-panel="pesapal" hidden>
+        ${providers.pesapal.configured ? `<button class="btn btn-primary" type="button" data-km-pesapal-deposit>Continue to PesaPal checkout</button>
+        <p class="muted small">You will be redirected to PesaPal to pay. The deposit is credited only after KindMeet verifies the payment with PesaPal.</p>`
+        : unavailableNote('PesaPal')}
+      </div>
+      <div data-km-deposit-status class="notice" role="status" hidden></div>`;
+  }
+
+  function bindDepositMethods(host, config, limits, rerender) {
+    const section = host.querySelector('#deposit');
+    if (!section) return;
+    const status = section.querySelector('[data-km-deposit-status]');
+    const setStatus = (text, kind = '') => {
+      if (!status) return;
+      status.hidden = !text;
+      status.textContent = text || '';
+      status.className = `notice${kind === 'error' ? ' error' : ''}`;
+    };
+    const amountInput = section.querySelector('#km-deposit-amount');
+    const kesNote = section.querySelector('[data-km-kes-approx]');
+    const rate = usdKesRate(config);
+    const updateKes = () => {
+      if (!kesNote || !rate) return;
+      const centsValue = parseUsdToCents(amountInput?.value);
+      const approx = approxKesText(centsValue, config);
+      kesNote.textContent = approx
+        ? `That is ${approx} (approximate, at approx. KES ${rate.toLocaleString()} = $1). Your wallet is credited in USD; the exact KES charged is confirmed by the provider.`
+        : `KES amounts are approximate (approx. KES ${rate.toLocaleString()} = $1). Your wallet is credited in USD; the exact KES charged is confirmed by the provider.`;
+    };
+    amountInput?.addEventListener('input', updateKes);
+    updateKes();
+    section.querySelectorAll('input[name="km-deposit-method"]').forEach((radio) => {
+      radio.addEventListener('change', () => {
+        section.querySelectorAll('[data-km-method-panel]').forEach((panel) => {
+          panel.hidden = panel.dataset.kmMethodPanel !== radio.value;
+        });
+        setStatus('');
+      });
+    });
+    const readAmount = () => {
+      const amountUsdCents = parseUsdToCents(amountInput?.value);
+      const problem = amountError(
+        amountUsdCents, limits.minDepositUsdCents, limits.maxDepositUsdCents, 'deposit',
+      );
+      if (problem) {
+        setStatus(problem, 'error');
+        amountInput?.focus();
+        return null;
+      }
+      return amountUsdCents;
+    };
+    section.querySelector('[data-km-mpesa-deposit]')?.addEventListener('click', async (event) => {
+      const amountUsdCents = readAmount();
+      if (!amountUsdCents) return;
+      const phoneNumber = section.querySelector('#km-mpesa-phone')?.value.trim() || '';
+      if (!phoneNumber) {
+        setStatus('Enter your M-Pesa phone number first.', 'error');
+        section.querySelector('#km-mpesa-phone')?.focus();
+        return;
+      }
+      const button = event.target;
+      button.disabled = true;
+      setStatus('Sending the M-Pesa prompt to your phone…');
+      try {
+        const result = await api('/api/payments/mpesa/deposits', {
+          method: 'POST',
+          body: JSON.stringify({ amountUsdCents, phoneNumber, idempotencyKey: idempotencyKey() }),
+        });
+        setStatus(`Check your phone and enter your M-Pesa PIN${result.amountKes ? ` to pay KES ${Number(result.amountKes).toLocaleString()}` : ''}. `
+          + 'KindMeet is verifying the payment — this can take a minute. Do not pay again.');
+        // Poll the server verify endpoint; only its COMPLETED answer
+        // (callback + Daraja query) marks the deposit successful.
+        for (let attempt = 0; attempt < 24; attempt += 1) {
+          await pause(5000);
+          let check;
+          try {
+            check = await api(`/api/payments/mpesa/deposits/${encodeURIComponent(result.paymentId)}/verify`, { method: 'POST' });
+          } catch { continue; }
+          if (check.status === 'COMPLETED') {
+            toast('M-Pesa deposit confirmed by KindMeet.', 'success');
+            await rerender({ kind: 'success', text: 'M-Pesa deposit confirmed by KindMeet and added to your wallet balance below.' });
+            return;
+          }
+          if (check.status === 'FAILED') {
+            setStatus('That M-Pesa payment was not completed, so nothing was credited. You can try again.', 'error');
+            button.disabled = false;
+            return;
+          }
+        }
+        setStatus('KindMeet has not confirmed that M-Pesa payment yet. If you entered your PIN, check your wallet history in a few minutes before paying again — do not pay twice.');
+        button.disabled = false;
+      } catch (error) {
+        setStatus(error.status === 503
+          ? 'M-Pesa deposits are not available yet. Nothing was charged.'
+          : walletError(error), 'error');
+        button.disabled = false;
+      }
+    });
+    section.querySelector('[data-km-pesapal-deposit]')?.addEventListener('click', async (event) => {
+      const amountUsdCents = readAmount();
+      if (!amountUsdCents) return;
+      const button = event.target;
+      button.disabled = true;
+      setStatus('Preparing PesaPal checkout…');
+      try {
+        const result = await api('/api/payments/pesapal/deposits', {
+          method: 'POST',
+          body: JSON.stringify({ amountUsdCents, idempotencyKey: idempotencyKey() }),
+        });
+        const redirect = new URL(result.redirectUrl || '');
+        if (redirect.protocol !== 'https:' || !/(^|\.)pesapal\.com$/.test(redirect.hostname)) {
+          throw new Error('PESAPAL_ERROR');
+        }
+        setStatus('Redirecting you to PesaPal to complete the payment…');
+        location.href = redirect.toString();
+      } catch (error) {
+        setStatus(error.status === 503
+          ? 'PesaPal deposits are not available yet. Nothing was charged.'
+          : walletError(error), 'error');
+        button.disabled = false;
+      }
+    });
+  }
+
+  /* Returning from PesaPal hosted checkout: the wallet URL carries
+     OrderTrackingId. Verify it with the server (GetTransactionStatus)
+     once, then clean the URL. Never mark it successful locally. */
+  async function settlePesapalReturn() {
+    const params = new URLSearchParams(location.search);
+    const orderTrackingId = params.get('OrderTrackingId') || params.get('orderTrackingId');
+    if (!orderTrackingId || !isSignedIn()) return null;
+    const guardKey = `km_pesapal_return_${orderTrackingId}`;
+    try {
+      if (sessionStorage.getItem(guardKey)) return null;
+      sessionStorage.setItem(guardKey, '1');
+    } catch { /* storage unavailable: still verify once per render */ }
+    try {
+      const result = await api('/api/payments/pesapal/verify', {
+        method: 'POST',
+        body: JSON.stringify({ orderTrackingId }),
+      });
+      try { history.replaceState(null, '', location.pathname + location.hash); } catch {}
+      if (result.status === 'COMPLETED') {
+        return { kind: 'success', text: 'PesaPal deposit confirmed by KindMeet and added to your wallet balance below.' };
+      }
+      if (result.status === 'FAILED') {
+        return { kind: 'error', text: 'That PesaPal payment was not completed, so nothing was credited. You can try again below.' };
+      }
+      return { kind: 'pending', text: 'KindMeet is still verifying that PesaPal payment. It will appear in your wallet history once confirmed — please do not pay again.' };
+    } catch (error) {
+      try { history.replaceState(null, '', location.pathname + location.hash); } catch {}
+      return {
+        kind: 'error',
+        text: error.status === 503
+          ? 'PesaPal deposits are not available yet. Nothing was charged.'
+          : 'KindMeet could not verify that PesaPal payment yet. Check your wallet history before paying again — do not pay twice.',
+      };
+    }
+  }
+
   async function renderWallet(host, flash) {
     const head = hero('Wallet', 'Your KindMeet wallet', 'One USD balance for deposits, sending money, coins and premium — plus your coin balance.');
     if (!isSignedIn()) { host.innerHTML = head + signInPanel('wallet'); return; }
     host.innerHTML = head + wakeLoading('wallet');
     try {
+      if (!flash) flash = await settlePesapalReturn() || flash;
       /* Config/subscription run alongside the wallet fetch with their
          own 10s cap and honest fallbacks, so neither can block the
          wallet display behind a sleeping server. */
@@ -700,15 +923,15 @@
         ${flashHtml(flash)}
         ${walletBalanceCards(wallet)}
         <section class="km-card km-anchor" id="deposit" data-checkout-scope>
-          <h2>Deposit USD with PayPal</h2>
-          <p class="muted">Top up your wallet balance. Deposit from ${esc(usdCents(limits.minDepositUsdCents ?? 100))}. ${esc(limitsText(limits.minDepositUsdCents, limits.maxDepositUsdCents))}
-            The deposit is credited only after KindMeet confirms the PayPal capture; pending deposits are not spendable.</p>
+          <h2>Deposit to your wallet</h2>
+          <p class="muted">Top up your USD wallet balance. Deposit from ${esc(usdCents(limits.minDepositUsdCents ?? 100))}. ${esc(limitsText(limits.minDepositUsdCents, limits.maxDepositUsdCents))}
+            Pay with PayPal (USD, default), M-Pesa or PesaPal when available. The deposit is credited only after KindMeet verifies it with the provider; pending deposits are not spendable.</p>
           <div class="km-field"><label for="km-deposit-amount">Deposit amount (USD)</label>
             <input class="input km-amount-input" id="km-deposit-amount" name="amountUsd" type="number" inputmode="decimal"
               min="${limits.minDepositUsdCents == null ? '0.01' : esc((limits.minDepositUsdCents / 100).toFixed(2))}"
               ${limits.maxDepositUsdCents == null ? '' : `max="${esc((limits.maxDepositUsdCents / 100).toFixed(2))}"`}
               step="0.01" placeholder="10.00" autocomplete="off"></div>
-          ${checkoutHost('deposit', '', `data-min-cents="${limits.minDepositUsdCents == null ? '' : esc(limits.minDepositUsdCents)}" data-max-cents="${limits.maxDepositUsdCents == null ? '' : esc(limits.maxDepositUsdCents)}"`)}
+          ${depositMethodsHtml(config, limits)}
           <div data-checkout-status class="notice" role="status" hidden></div>
         </section>
         <section class="km-card km-anchor" id="send-money">
@@ -751,21 +974,25 @@
         </section>
         <section class="km-card km-anchor" id="premium"><h2>Premium</h2>
           ${mine.error ? `<p class="muted">Your current plan could not be loaded right now.</p>`
-            : subscription && (subscription.planId || subscription.plan || subscription.status)
-              ? `<p><b>${esc(subscription.plan?.name || subscription.planName || subscription.planId || 'KindMeet plan')}</b>
+            : subscription?.isPremium
+              ? `<p><b>${esc(subscription.plan?.name || subscription.planName || subscription.planId || subscription.plan || 'KindMeet Premium')}</b>
                  ${statusChip(subscription.status || 'active')}
                  ${subscriptionExpiry(subscription) ? `<span class="muted">Until ${esc(when(subscriptionExpiry(subscription)))}</span>` : ''}</p>`
-              : '<p class="muted">You are on the free plan. Pay for premium from your wallet balance, or directly with PayPal.</p>'}
+              : subscription?.status === 'expired'
+                ? '<p class="muted">Your Premium has expired, so you are back on the free plan (30 swipes a day; likes received and Super Likes need Premium). Renew below from your wallet balance, or directly with PayPal.</p>'
+                : '<p class="muted">You are on the free plan (30 swipes a day). Pay for premium from your wallet balance, or directly with PayPal, to see who liked you, swipe without a daily limit and send Super Likes.</p>'}
           ${plans.length ? `<div class="plans">${plans.map((plan) => planCard(plan, {
-            currentPlanId: subscription?.planId || subscription?.plan?.id,
+            currentPlanId: subscription?.isPremium ? (subscription?.planId || subscription?.plan?.id) : null,
             expiry: subscriptionExpiry(subscription),
             balanceUsdCents, signedIn: true, depositHref: '#deposit',
+            usdKesRateApprox: usdKesRate(config),
           })).join('')}</div>`
             : unavailable('Plans unavailable', 'No membership plans are configured right now. The free plan remains available.')}
         </section>
         <section class="km-card km-anchor" id="history"><h2>Wallet history</h2>
           <p class="muted">Deposits, transfers in and out, and coin and premium purchases in one history.</p>
           ${transactionRows(listOf(wallet, 'transactions'))}</section>`;
+      bindDepositMethods(host, config, limits, (nextFlash) => renderWallet(host, nextFlash));
       bindSendMoney(host, wallet, limits, (nextFlash) => renderWallet(host, nextFlash));
       bindWalletPurchases(host, (nextFlash) => renderWallet(host, nextFlash));
       await mountPayPalCheckouts(config, (info) => renderWallet(host, payPalFlash(info)));
@@ -822,7 +1049,7 @@
   }
 
   async function renderReferrals(host) {
-    const head = hero('Referrals', 'Invite friends', 'Share KindMeet, earn rewards when friends join, and receive wallet money with your referral code.');
+    const head = hero('Referrals', 'Invite friends', 'Share your invite link: when a friend registers with your code you earn wallet coins and Tap Game coins. You can also receive wallet money with your referral code.');
     if (!isSignedIn()) { host.innerHTML = head + signInPanel('referrals'); return; }
     host.innerHTML = head + loading;
     try {
@@ -845,7 +1072,10 @@
         <div class="km-grid">
           <section class="km-card"><span class="km-stat-label">Friends joined</span><div class="km-stat-value">${referrals.length}</div></section>
           <section class="km-card"><span class="km-stat-label">Coins earned</span><div class="km-stat-value">${esc(coins(data.earningsCoins))}</div>
-            ${referralUsd == null ? '' : `<p class="km-stat-sub">Plus ${esc(usdCents(referralUsd))} USD earned.</p>`}</section>
+            ${referralUsd == null ? '' : `<p class="km-stat-sub">Plus ${esc(usdCents(referralUsd))} USD earned.</p>`}
+            <p class="km-stat-sub">Wallet coins from referrals${data.rewardCoins ? ` (${esc(coins(data.rewardCoins))} per friend who joins)` : ''}.</p></section>
+          <section class="km-card"><span class="km-stat-label">Game coins earned</span><div class="km-stat-value">${esc(coins(data.gameCoinsEarned))}</div>
+            <p class="km-stat-sub">Tap Game coins from referrals${data.gameReferralBonus ? ` (${esc(coins(data.gameReferralBonus))} per friend who joins)` : ''}. Game coins are separate from your wallet and USD balance. <a href="games.html">Open Tap Game</a></p></section>
           ${wallet ? `<section class="km-card"><span class="km-stat-label">Wallet balance (USD)</span>
             <div class="km-stat-value">${esc(usdCents(wallet.balanceUsdCents))}</div>
             <p class="km-stat-sub">${esc(coins(wallet.balanceCoins))} · <a href="wallet.html">Open wallet</a></p></section>` : ''}
@@ -891,6 +1121,77 @@
     } catch (error) { host.innerHTML = head + errorBox(error, 'notifications'); }
   }
 
+  async function hydrateEmailVerification(host) {
+    const slot = host.querySelector('#km-email-verification');
+    if (!slot) return;
+    try {
+      const { user } = await api('/api/auth/me');
+      slot.innerHTML = user.emailVerifiedAt
+        ? `<p><b>${esc(user.email)}</b> is verified.</p>`
+        : `<p class="muted"><b>${esc(user.email)}</b> is not verified yet. Verifying helps you recover your account if you forget your password.</p>
+           <form id="km-resend-verify"><button class="btn btn-primary" type="submit">Send verification email</button>
+           <div data-status class="notice" role="status"></div></form>`;
+      slot.querySelector('#km-resend-verify')?.addEventListener('submit', async (event) => {
+        event.preventDefault();
+        const form = event.target;
+        const status = form.querySelector('[data-status]');
+        const button = form.querySelector('button[type=submit]');
+        button.disabled = true;
+        try {
+          const result = await api('/api/auth/verify-email/request', { method: 'POST' });
+          status.textContent = result.alreadyVerified
+            ? 'Your email address is already verified.'
+            : 'Verification email sent. Open the link within 24 hours.';
+          status.className = 'notice';
+        } catch (error) {
+          status.textContent = messageFor(error);
+          status.className = 'notice error';
+        } finally { button.disabled = false; }
+      });
+    } catch (error) {
+      slot.innerHTML = `<p class="muted">${esc(messageFor(error))}</p>`;
+    }
+  }
+
+  async function hydrateBlockedList(host) {
+    const slot = host.querySelector('#km-blocked-list');
+    if (!slot) return;
+    try {
+      const { blocks } = await api('/api/discover/blocks');
+      if (!blocks?.length) {
+        slot.innerHTML = emptyRow('You have not blocked anyone. Block or report a member from their profile, a match or a conversation.');
+        return;
+      }
+      slot.innerHTML = `<div class="km-list">${blocks.map((block) => {
+        const name = block.user?.profile?.displayName || 'KindMeet member';
+        const place = [block.user?.profile?.city, block.user?.profile?.country].filter(Boolean).join(', ');
+        return `<div class="km-row"><div><b>${esc(name)}</b><p>${esc(place || 'Location hidden')} · blocked ${esc(when(block.createdAt))}</p></div>
+          <span class="km-actions">
+            <button class="btn btn-soft btn-sm" type="button" data-km-report="${esc(block.user?.id || '')}" data-km-name="${esc(name)}">Report</button>
+            <button class="btn btn-outline btn-sm" type="button" data-km-unblock="${esc(block.user?.id || '')}" data-km-name="${esc(name)}">Unblock</button>
+          </span></div>`;
+      }).join('')}</div>`;
+      slot.querySelectorAll('[data-km-unblock]').forEach((button) => button.addEventListener('click', async () => {
+        if (!window.confirm(`Unblock ${button.dataset.kmName}? They will be able to see your profile and contact you again.`)) return;
+        button.disabled = true;
+        try {
+          await api(`/api/discover/blocks/${encodeURIComponent(button.dataset.kmUnblock)}`, { method: 'DELETE' });
+          toast(`${button.dataset.kmName} has been unblocked.`, 'success');
+          await hydrateBlockedList(host);
+        } catch (error) { toast(messageFor(error), 'error'); button.disabled = false; }
+      }));
+      slot.querySelectorAll('[data-km-report]').forEach((button) => button.addEventListener('click', () => {
+        window.KindMeet?.openSafetyDialog?.({
+          targetId: button.dataset.kmReport, name: button.dataset.kmName, mode: 'report',
+          onDone: () => hydrateBlockedList(host),
+        });
+      }));
+    } catch (error) {
+      slot.innerHTML = `<p class="muted">${esc(messageFor(error))}</p>`;
+    }
+  }
+
+
   function renderSecurity(host) {
     const head = hero('Security Centre', 'Security Centre', 'Password and account controls.');
     if (!isSignedIn()) { host.innerHTML = head + signInPanel('security'); return; }
@@ -907,8 +1208,11 @@
           <button class="btn btn-primary" type="submit">Change password</button>
           <div data-status class="notice" role="status"></div>
         </form></section>
+      <section class="km-card" id="email-verification"><h2>Email verification</h2>
+        <div id="km-email-verification"><p class="muted">Checking your email verification…</p></div></section>
       <section class="km-card" id="blocked"><h2>Blocked members</h2>
-        ${unavailable('Blocking is not available yet', 'In-app blocking and reporting are not available yet, so there is no blocked-members list to show. If someone makes you uncomfortable, stop replying and email Kindmeet.love@gmail.com.')}
+        <p class="muted">Blocked members cannot see your profile, like you, match with you or message you.</p>
+        <div id="km-blocked-list"><p class="muted">Loading blocked members…</p></div>
         <div class="km-actions"><a class="btn btn-outline" href="safety.html">Visit the Safety Centre</a></div></section>
       <section class="km-card km-danger-zone"><h2>Delete account</h2>
         <p class="muted">Deleting your account is permanent. Your profile, matches and messages will be removed.</p>
@@ -947,6 +1251,8 @@
         location.href = 'index.html';
       } catch (error) { status.textContent = messageFor(error); status.className = 'notice error'; button.disabled = false; }
     });
+    hydrateEmailVerification(host);
+    hydrateBlockedList(host);
   }
 
   function renderHelp(host) {
@@ -988,6 +1294,8 @@
       ${plan.popular ? '<span class="plan-flag">Most popular</span>' : ''}
       <h3>${esc(plan.name || 'KindMeet plan')}</h3><p class="muted">${esc(plan.description || plan.tagline || '')}</p>
       <div class="price"><b>${priceCents == null ? 'Price at checkout' : esc(usdCents(priceCents, plan.currency || 'USD'))}</b><span>${esc(suffix)}</span></div>
+      ${priceCents != null && approxKesText(priceCents, { fx: { usdKesRateApprox: ctx.usdKesRateApprox } })
+        ? `<p class="muted small">${esc(approxKesText(priceCents, { fx: { usdKesRateApprox: ctx.usdKesRateApprox } }))} (approximate)</p>` : ''}
       ${Array.isArray(perks) && perks.length ? `<ul class="check-list">${perks.map((perk) => `<li>${esc(perk)}</li>`).join('')}</ul>` : ''}
       ${isCurrent
         ? `<p class="notice">This is your current plan.${ctx.expiry ? ` It runs until ${esc(when(ctx.expiry))}.` : ''}</p>`
@@ -1012,7 +1320,7 @@
         isSignedIn() ? api('/api/wallet').catch(() => null) : Promise.resolve(null),
       ]);
       const subscription = mine && !mine.error ? (mine.subscription ?? mine) : null;
-      const hasSubscription = subscription && (subscription.planId || subscription.plan || subscription.status);
+      const hasSubscription = Boolean(subscription?.isPremium);
       const expiry = subscriptionExpiry(subscription);
       const balanceUsdCents = wallet?.balanceUsdCents == null ? null : Number(wallet.balanceUsdCents);
       if (subscriptionHost) {
@@ -1024,7 +1332,7 @@
           subscriptionHost.innerHTML = `<h2>Your subscription</h2>${flashHtml(flash)}${errorBox(mine.error, page)}`;
         } else if (hasSubscription) {
           subscriptionHost.innerHTML = `<h2>Your subscription</h2>${flashHtml(flash)}
-            <p><b>${esc(subscription.plan?.name || subscription.planName || subscription.planId || 'KindMeet plan')}</b>
+            <p><b>${esc(subscription.plan?.name || subscription.planName || subscription.planId || subscription.plan || 'KindMeet Premium')}</b>
             ${statusChip(subscription.status || 'active')}</p>
             ${expiry ? `<p class="muted">${subscription.status === 'cancelled' ? 'Access ends' : 'Current period ends'} ${esc(when(expiry))}.</p>` : ''}
             <p class="muted">Wallet balance: <b>${esc(usdCents(balanceUsdCents))}</b> available${wallet?.pendingUsdCents ? `, ${esc(usdCents(wallet.pendingUsdCents))} pending` : ''}.
@@ -1045,7 +1353,9 @@
           });
         } else {
           subscriptionHost.innerHTML = `<h2>Your subscription</h2>${flashHtml(flash)}
-            <p class="muted">You are on the free plan. Choose a paid plan below and pay from your wallet balance, or directly with PayPal.</p>
+            <p class="muted">${subscription?.status === 'expired'
+              ? 'Your Premium has expired, so you are back on the free plan. Renew below to see who liked you again, swipe without a daily limit and send Super Likes.'
+              : 'You are on the free plan (30 swipes a day). Choose a paid plan below to see who liked you, swipe without a daily limit and send Super Likes. Pay from your wallet balance, or directly with PayPal.'}</p>
             <p class="muted">Wallet balance: <b>${esc(usdCents(balanceUsdCents))}</b> available${wallet?.pendingUsdCents ? `, ${esc(usdCents(wallet.pendingUsdCents))} pending` : ''}.
               <a href="wallet.html#deposit">Deposit USD</a> · <a href="wallet.html">Open wallet</a></p>`;
         }
@@ -1054,8 +1364,9 @@
         const plans = listOf(config, 'plans');
         plansHost.innerHTML = plans.length
           ? plans.map((plan) => planCard(plan, {
-              currentPlanId: subscription?.planId || subscription?.plan?.id,
+              currentPlanId: subscription?.isPremium ? (subscription?.planId || subscription?.plan?.id) : null,
               expiry, balanceUsdCents, signedIn: isSignedIn(),
+              usdKesRateApprox: usdKesRate(config),
             })).join('')
           : unavailable('Plans unavailable', 'No membership plans are configured right now. The free plan remains available.');
         bindWalletPurchases(plansHost, (nextFlash) => hydratePlans(nextFlash));
@@ -1076,37 +1387,525 @@
       <tbody>${rows.map((row) => `<tr>${columns.map((c) => `<td>${esc(cell(row?.[c]))}</td>`).join('')}</tr>`).join('')}</tbody></table></div>`;
   }
 
+  /* Reports review + photo moderation (admin guard is server-side). */
+  const REPORT_ACTIONS = [
+    ['under_review', 'Under review'], ['resolve', 'Resolve'], ['dismiss', 'Dismiss'],
+    ['suspend', 'Suspend member'], ['ban', 'Ban member'],
+  ];
+
+  function reportRow(report) {
+    const targetName = report.target?.profile?.displayName || report.target?.email || 'member';
+    const reporterName = report.reporter?.profile?.displayName || report.reporter?.email || 'member';
+    return `<article class="km-row km-report" data-report-id="${esc(report.id)}">
+      <div>
+        <b>${esc(report.reason || 'report')}</b> ${statusChip(report.status)}
+        <p>About <b>${esc(targetName)}</b> (${esc(report.target?.status || '')}) · reported by ${esc(reporterName)} · ${esc(when(report.createdAt))}</p>
+        ${report.details ? `<p class="muted">${esc(report.details)}</p>` : ''}
+        ${report.adminNote ? `<p class="muted small">Admin note: ${esc(report.adminNote)}</p>` : ''}
+        <div class="km-actions" data-report-actions>
+          ${REPORT_ACTIONS.map(([action, label]) => `<button class="btn ${action === 'ban' || action === 'suspend' ? 'btn-danger' : 'btn-soft'} btn-sm" type="button" data-report-action="${action}" data-report-target="${esc(targetName)}">${label}</button>`).join('')}
+        </div>
+        <div data-status class="notice" role="status"></div>
+      </div>
+    </article>`;
+  }
+
+  function bindReportActions(host, rerender) {
+    host.querySelectorAll('[data-report-action]').forEach((button) => {
+      button.addEventListener('click', async () => {
+        const row = button.closest('[data-report-id]');
+        const action = button.dataset.reportAction;
+        const status = row.querySelector('[data-status]');
+        // Two-step confirm for account-ending actions.
+        if (['suspend', 'ban'].includes(action) && button.dataset.armed !== '1') {
+          button.dataset.armed = '1';
+          button.textContent = `Confirm ${action} ${button.dataset.reportTarget}?`;
+          setTimeout(() => { delete button.dataset.armed; }, 6000);
+          return;
+        }
+        row.querySelectorAll('button').forEach((b) => { b.disabled = true; });
+        try {
+          const result = await api(`/api/admin/reports/${encodeURIComponent(row.dataset.reportId)}/review`, {
+            method: 'POST', body: JSON.stringify({ action }),
+          });
+          toast(`Report ${String(result.report?.status || '').toLowerCase().replace('_', ' ')}${result.target ? ` — member ${result.target.status.toLowerCase()}` : ''}.`, 'success');
+          await rerender();
+        } catch (error) {
+          status.textContent = messageFor(error);
+          status.className = 'notice error';
+          row.querySelectorAll('button').forEach((b) => { b.disabled = false; });
+        }
+      });
+    });
+  }
+
+  function photoModerationRow(photo) {
+    const name = photo.user?.profile?.displayName || photo.user?.email || 'member';
+    const url = typeof photo.publicUrl === 'string' && photo.publicUrl.startsWith('https://') ? photo.publicUrl : '';
+    return `<article class="km-row" data-photo-id="${esc(photo.id)}">
+      <div>${url ? `<img class="km-admin-photo" src="${esc(url)}" alt="Photo awaiting moderation" loading="lazy">` : ''}
+        <b>${esc(name)}</b> ${statusChip(photo.moderationStatus)}
+        <p class="muted small">${esc(when(photo.createdAt))}</p>
+        <div class="km-actions">
+          <button class="btn btn-primary btn-sm" type="button" data-photo-moderate="APPROVED">Approve</button>
+          <button class="btn btn-danger btn-sm" type="button" data-photo-moderate="REJECTED">Reject</button>
+        </div>
+        <div data-status class="notice" role="status"></div>
+      </div>
+    </article>`;
+  }
+
+  function bindPhotoModeration(host, rerender) {
+    host.querySelectorAll('[data-photo-moderate]').forEach((button) => {
+      button.addEventListener('click', async () => {
+        const row = button.closest('[data-photo-id]');
+        row.querySelectorAll('button').forEach((b) => { b.disabled = true; });
+        try {
+          await api(`/api/admin/photos/${encodeURIComponent(row.dataset.photoId)}`, {
+            method: 'PATCH',
+            body: JSON.stringify({ moderationStatus: button.dataset.photoModerate }),
+          });
+          toast(`Photo ${button.dataset.photoModerate.toLowerCase()}.`, 'success');
+          await rerender();
+        } catch (error) {
+          const status = row.querySelector('[data-status]');
+          status.textContent = messageFor(error);
+          status.className = 'notice error';
+          row.querySelectorAll('button').forEach((b) => { b.disabled = false; });
+        }
+      });
+    });
+  }
+
+
+
+  /* Premium plan pricing editor (admin only; the API guard decides).
+     Prices are edited in USD and sent as integer cents; the server
+     validates plan ids and is the only price authority. */
+  function premiumPricingSection(config) {
+    if (!config?.plans?.length) return '';
+    return `<section class="km-card" id="admin-premium-pricing"><h2>Premium plan prices</h2>
+      <p class="muted">Prices members pay for Premium (USD). Changes apply to new purchases immediately; existing subscriptions keep the period they already paid for.</p>
+      <form id="km-premium-pricing-form">
+        ${config.plans.map((plan) => `<div class="km-field">
+          <label for="km-price-${esc(plan.id)}">${esc(plan.name)} (${esc(plan.durationDays)} days) — price (USD)</label>
+          <input class="input km-amount-input" id="km-price-${esc(plan.id)}" name="${esc(plan.id)}"
+            type="number" inputmode="decimal" min="0.01" step="0.01"
+            value="${esc(((plan.priceUsdCents ?? Math.round((plan.priceUsd || 0) * 100)) / 100).toFixed(2))}" required>
+        </div>`).join('')}
+        <div class="km-field"><label for="km-free-swipe-limit">Free daily swipe limit</label>
+          <input class="input" id="km-free-swipe-limit" name="freeDailySwipeLimit" type="number"
+            min="0" step="1" value="${esc(config.freeDailySwipeLimit ?? 30)}" required>
+          <small class="muted">Premium members always swipe without a daily limit.</small></div>
+        <button class="btn btn-primary" type="submit">Save premium prices</button>
+        <div data-status class="notice" role="status"></div>
+      </form></section>`;
+  }
+
+  function bindPremiumPricing(host, rerender) {
+    host.querySelector('#km-premium-pricing-form')?.addEventListener('submit', async (event) => {
+      event.preventDefault();
+      const form = event.target;
+      const status = form.querySelector('[data-status]');
+      const planPrices = {};
+      for (const input of form.querySelectorAll('input[name^="premium-"]')) {
+        const centsValue = parseUsdToCents(input.value);
+        if (!centsValue || centsValue < 1) {
+          status.textContent = 'Every plan price must be at least $0.01.';
+          status.className = 'notice error';
+          input.focus();
+          return;
+        }
+        planPrices[input.name] = centsValue;
+      }
+      const freeDailySwipeLimit = Number(form.elements.freeDailySwipeLimit.value);
+      if (!Number.isInteger(freeDailySwipeLimit) || freeDailySwipeLimit < 0) {
+        status.textContent = 'The free daily swipe limit must be a whole number of 0 or more.';
+        status.className = 'notice error';
+        return;
+      }
+      const button = form.querySelector('button[type=submit]');
+      button.disabled = true;
+      try {
+        await api('/api/admin/premium/config', {
+          method: 'PUT',
+          body: JSON.stringify({ planPrices, freeDailySwipeLimit }),
+        });
+        toast('Premium prices saved.', 'success');
+        await rerender();
+      } catch (error) {
+        status.textContent = error.status === 403
+          ? 'Admin access is required to change premium prices. Nothing was changed.'
+          : messageFor(error);
+        status.className = 'notice error';
+        button.disabled = false;
+      }
+    });
+  }
+
+  /* Private admin panel (Phase C): separate login at /admin/login.html,
+     role-based sections (server enforces; UI only mirrors), analytics
+     from real records, admin/role management + audit log (Super Admin),
+     verification review, social scheduling, game task review. */
+  const ADMIN_ROLE_LABELS = {
+    SUPER_ADMIN: 'Super Admin', FINANCE: 'Finance Admin',
+    MODERATOR: 'Moderator', SUPPORT: 'Support Admin',
+  };
+  const isAdminLoginPage = () => /\/admin\/login\.html$/.test(location.pathname);
+
+  function adminLoginSection() {
+    return `<section class="km-card" id="admin-login"><h2>Admin sign in</h2>
+      <p class="muted">Authorised KindMeet staff only. Sign-in attempts are recorded in the audit log.</p>
+      <form id="km-admin-login-form">
+        <div class="km-field"><label for="km-admin-email">Email</label>
+          <input class="input" id="km-admin-email" name="email" type="email" autocomplete="username" required></div>
+        <div class="km-field"><label for="km-admin-password">Password</label>
+          <input class="input" id="km-admin-password" name="password" type="password" autocomplete="current-password" required></div>
+        <button class="btn btn-primary" type="submit">Sign in to admin</button>
+        <div data-status class="notice" role="status"></div>
+      </form></section>`;
+  }
+
+  function bindAdminLogin(host, rerender) {
+    host.querySelector('#km-admin-login-form')?.addEventListener('submit', async (event) => {
+      event.preventDefault();
+      const form = event.currentTarget;
+      const status = form.querySelector('[data-status]');
+      const button = form.querySelector('button[type=submit]');
+      button.disabled = true;
+      try {
+        const result = await api('/api/admin/login', {
+          method: 'POST',
+          body: JSON.stringify({
+            email: form.elements.email.value.trim(),
+            password: form.elements.password.value,
+          }),
+        });
+        state.accessToken = result.accessToken;
+        state.user = result.user;
+        // Same session persistence as member login (hint only; the
+        // access token stays in memory, refresh is the httpOnly cookie).
+        persistRealSession(result.user);
+        if (isAdminLoginPage()) { location.href = 'index.html'; return; }
+        await rerender();
+      } catch (error) {
+        status.textContent = error?.status === 401
+          ? 'Those credentials do not have admin access.'
+          : messageFor(error);
+        status.className = 'notice error';
+        button.disabled = false;
+      }
+    });
+  }
+
+  function verificationRow(request) {
+    const name = request.user?.profile?.displayName || request.user?.email || 'member';
+    const doc = typeof request.documentUrl === 'string' && request.documentUrl.startsWith('https://')
+      ? request.documentUrl : '';
+    return `<article class="km-row" data-verification-id="${esc(request.id)}"><div>
+      <b>${esc(name)}</b> ${statusChip(request.status)}
+      <p class="muted small">${esc(request.user?.email || '')} · ${esc(when(request.createdAt))}</p>
+      ${request.note ? `<p>${esc(request.note)}</p>` : ''}
+      ${doc ? `<p><a href="${esc(doc)}" target="_blank" rel="noopener noreferrer">View submitted document</a> <span class="muted small">(admin only — never public)</span></p>` : ''}
+      <div class="km-actions">
+        <button class="btn btn-primary btn-sm" type="button" data-verification-review="APPROVED">Approve badge</button>
+        <button class="btn btn-danger btn-sm" type="button" data-verification-review="REJECTED">Reject</button>
+      </div>
+      <div data-status class="notice" role="status"></div>
+    </div></article>`;
+  }
+
+  function socialSection(posts, publishingConfigured) {
+    const rows = posts.map((post) => `<article class="km-row" data-social-id="${esc(post.id)}"><div>
+      <b>${esc(post.platform)}</b> ${statusChip(post.status)}
+      <span class="muted small">${esc(when(post.scheduledFor))}</span>
+      <p>${esc(post.content)}</p>
+      ${post.error ? `<p class="muted small">Status note: ${esc(post.error)}</p>` : ''}
+      <div class="km-actions">
+        ${post.status !== 'PUBLISHED' ? `<button class="btn btn-soft btn-sm" type="button" data-social-action="queue">${post.status === 'QUEUED' ? 'Queued' : 'Queue'}</button>
+        <button class="btn btn-primary btn-sm" type="button" data-social-action="publish">Publish now</button>
+        <button class="btn btn-outline btn-sm" type="button" data-social-action="cancel">Cancel</button>
+        <button class="btn btn-danger btn-sm" type="button" data-social-action="delete">Delete</button>` : ''}
+      </div>
+      <div data-status class="notice" role="status"></div>
+    </div></article>`).join('');
+    return `<section class="km-card" id="admin-social"><h2>Social media scheduling</h2>
+      <p class="muted">${publishingConfigured
+        ? 'Publishing is configured. Queued posts publish at their scheduled time; a post is only marked published after the publisher confirms.'
+        : 'Publishing is not configured yet (SOCIAL_WEBHOOK_URL). Posts can be drafted and queued, and stay queued — nothing is marked published until a publisher confirms.'}</p>
+      <form id="km-social-form">
+        <div class="km-field"><label for="km-social-platform">Platform</label>
+          <select class="select" id="km-social-platform" name="platform">
+            ${['instagram', 'facebook', 'telegram', 'whatsapp', 'tiktok', 'x'].map((p) => `<option value="${p}">${p}</option>`).join('')}
+          </select></div>
+        <div class="km-field"><label for="km-social-content">Post content</label>
+          <textarea class="input" id="km-social-content" name="content" rows="3" maxlength="4000" required></textarea></div>
+        <div class="km-field"><label for="km-social-media">Media URL (optional, https)</label>
+          <input class="input" id="km-social-media" name="mediaUrl" type="url" maxlength="2048"></div>
+        <div class="km-field"><label for="km-social-when">Scheduled for</label>
+          <input class="input" id="km-social-when" name="scheduledFor" type="datetime-local" required></div>
+        <div class="km-field"><label for="km-social-status">Status</label>
+          <select class="select" id="km-social-status" name="status">
+            <option value="DRAFT">Draft</option><option value="QUEUED">Queued</option>
+          </select></div>
+        <button class="btn btn-primary" type="submit">Schedule post</button>
+        <div data-status class="notice" role="status"></div>
+      </form>
+      <h3>Scheduled posts</h3>
+      ${posts.length ? `<div class="km-list">${rows}</div>` : emptyRow('No scheduled posts yet.')}
+    </section>`;
+  }
+
+  function adminsSection(admins, roles) {
+    const rows = admins.map((admin) => `<article class="km-row" data-admin-id="${esc(admin.id)}"><div>
+      <b>${esc(admin.displayName || admin.email)}</b> ${statusChip(admin.adminRole || 'NONE')}
+      <p class="muted small">${esc(admin.email)} · ${esc(admin.status)}</p>
+      <div class="km-actions">
+        <select class="select" data-admin-role-select aria-label="Admin role for ${esc(admin.email)}">
+          <option value="" ${!admin.adminRole ? 'selected' : ''}>No admin access</option>
+          ${roles.map((role) => `<option value="${role}" ${admin.adminRole === role ? 'selected' : ''}>${esc(ADMIN_ROLE_LABELS[role] || role)}</option>`).join('')}
+        </select>
+        <button class="btn btn-soft btn-sm" type="button" data-admin-role-save>Save role</button>
+      </div>
+      <div data-status class="notice" role="status"></div>
+    </div></article>`).join('');
+    return `<section class="km-card" id="admin-admins"><h2>Administrators</h2>
+      <p class="muted">Only the Super Admin can create administrators and assign roles.</p>
+      <form id="km-admin-create-form">
+        <div class="km-field"><label for="km-new-admin-name">Display name</label>
+          <input class="input" id="km-new-admin-name" name="displayName" required minlength="2" maxlength="80"></div>
+        <div class="km-field"><label for="km-new-admin-email">Email</label>
+          <input class="input" id="km-new-admin-email" name="email" type="email" required></div>
+        <div class="km-field"><label for="km-new-admin-password">Temporary password (12+ characters)</label>
+          <input class="input" id="km-new-admin-password" name="password" type="password" required minlength="12" maxlength="128" autocomplete="new-password"></div>
+        <div class="km-field"><label for="km-new-admin-role">Role</label>
+          <select class="select" id="km-new-admin-role" name="adminRole">
+            ${roles.map((role) => `<option value="${role}">${esc(ADMIN_ROLE_LABELS[role] || role)}</option>`).join('')}
+          </select></div>
+        <button class="btn btn-primary" type="submit">Create administrator</button>
+        <div data-status class="notice" role="status"></div>
+      </form>
+      <h3>Current administrators</h3>
+      ${admins.length ? `<div class="km-list">${rows}</div>` : emptyRow('No administrators found.')}
+    </section>`;
+  }
+
+  function bindAdminExtras(host, rerender) {
+    host.querySelectorAll('[data-verification-review]').forEach((button) => {
+      button.addEventListener('click', async () => {
+        const row = button.closest('[data-verification-id]');
+        const status = row.querySelector('[data-status]');
+        row.querySelectorAll('button').forEach((b) => { b.disabled = true; });
+        try {
+          await api(`/api/admin/verification-requests/${encodeURIComponent(row.dataset.verificationId)}`, {
+            method: 'PATCH', body: JSON.stringify({ status: button.dataset.verificationReview }),
+          });
+          toast(`Verification ${button.dataset.verificationReview.toLowerCase()}.`, 'success');
+          await rerender();
+        } catch (error) {
+          status.textContent = messageFor(error); status.className = 'notice error';
+          row.querySelectorAll('button').forEach((b) => { b.disabled = false; });
+        }
+      });
+    });
+    host.querySelector('#km-social-form')?.addEventListener('submit', async (event) => {
+      event.preventDefault();
+      const form = event.currentTarget;
+      const status = form.querySelector('[data-status]');
+      try {
+        await api('/api/admin/social-posts', {
+          method: 'POST',
+          body: JSON.stringify({
+            platform: form.elements.platform.value,
+            content: form.elements.content.value.trim(),
+            mediaUrl: form.elements.mediaUrl.value.trim() || null,
+            scheduledFor: new Date(form.elements.scheduledFor.value).toISOString(),
+            status: form.elements.status.value,
+          }),
+        });
+        toast('Post scheduled.', 'success');
+        await rerender();
+      } catch (error) { status.textContent = messageFor(error); status.className = 'notice error'; }
+    });
+    host.querySelectorAll('[data-social-action]').forEach((button) => {
+      button.addEventListener('click', async () => {
+        const row = button.closest('[data-social-id]');
+        const status = row.querySelector('[data-status]');
+        const id = encodeURIComponent(row.dataset.socialId);
+        button.disabled = true;
+        try {
+          if (button.dataset.socialAction === 'publish') {
+            await api(`/api/admin/social-posts/${id}/publish`, { method: 'POST' });
+            toast('Post published (publisher confirmed).', 'success');
+          } else if (button.dataset.socialAction === 'delete') {
+            await api(`/api/admin/social-posts/${id}`, { method: 'DELETE' });
+            toast('Post deleted.', 'success');
+          } else {
+            await api(`/api/admin/social-posts/${id}`, {
+              method: 'PATCH',
+              body: JSON.stringify({ status: button.dataset.socialAction === 'queue' ? 'QUEUED' : 'CANCELLED' }),
+            });
+            toast('Post updated.', 'success');
+          }
+          await rerender();
+        } catch (error) {
+          status.textContent = error?.status === 503
+            ? 'Publishing is not configured yet — the post stays queued and nothing was published.'
+            : messageFor(error);
+          status.className = 'notice error';
+          button.disabled = false;
+        }
+      });
+    });
+    host.querySelector('#km-admin-create-form')?.addEventListener('submit', async (event) => {
+      event.preventDefault();
+      const form = event.currentTarget;
+      const status = form.querySelector('[data-status]');
+      try {
+        await api('/api/admin/admins', {
+          method: 'POST',
+          body: JSON.stringify({
+            displayName: form.elements.displayName.value.trim(),
+            email: form.elements.email.value.trim(),
+            password: form.elements.password.value,
+            adminRole: form.elements.adminRole.value,
+          }),
+        });
+        toast('Administrator created.', 'success');
+        await rerender();
+      } catch (error) { status.textContent = messageFor(error); status.className = 'notice error'; }
+    });
+    host.querySelectorAll('[data-admin-role-save]').forEach((button) => {
+      button.addEventListener('click', async () => {
+        const row = button.closest('[data-admin-id]');
+        const status = row.querySelector('[data-status]');
+        const value = row.querySelector('[data-admin-role-select]').value;
+        button.disabled = true;
+        try {
+          await api(`/api/admin/admins/${encodeURIComponent(row.dataset.adminId)}`, {
+            method: 'PATCH', body: JSON.stringify({ adminRole: value || null }),
+          });
+          toast('Admin role updated. That account must sign in again.', 'success');
+          await rerender();
+        } catch (error) {
+          status.textContent = messageFor(error); status.className = 'notice error';
+          button.disabled = false;
+        }
+      });
+    });
+    host.querySelectorAll('[data-game-task-action]').forEach((button) => {
+      button.addEventListener('click', async () => {
+        const row = button.closest('[data-game-task-id]');
+        const status = row.querySelector('[data-status]');
+        row.querySelectorAll('button').forEach((b) => { b.disabled = true; });
+        try {
+          await api(`/api/admin/game/submissions/${encodeURIComponent(row.dataset.gameTaskId)}/${button.dataset.gameTaskAction}`, { method: 'POST' });
+          toast(`Task ${button.dataset.gameTaskAction === 'approve' ? 'approved' : 'rejected'}.`, 'success');
+          await rerender();
+        } catch (error) {
+          status.textContent = messageFor(error); status.className = 'notice error';
+          row.querySelectorAll('button').forEach((b) => { b.disabled = false; });
+        }
+      });
+    });
+  }
+
   async function renderAdmin(host) {
-    const head = hero('Admin', 'KindMeet admin', 'Operations console for authorised KindMeet staff.');
-    if (!isSignedIn()) { host.innerHTML = head + signInPanel('admin/index'); return; }
-    const role = getSession()?.role || (typeof state !== 'undefined' ? state.user?.role : '');
-    if (role && !/admin/i.test(role)) {
-      host.innerHTML = head + unavailable('Admin access required', 'Your account does not have admin access. If you believe this is a mistake, contact the KindMeet team.');
+    const head = hero('Admin', 'KindMeet admin', 'Private operations console for authorised KindMeet staff.');
+    if (isAdminLoginPage() || !isSignedIn()) {
+      host.innerHTML = head + adminLoginSection();
+      bindAdminLogin(host, () => renderAdmin(host));
       return;
     }
     host.innerHTML = head + loading;
-    const sections = [
-      ['Users', '/api/admin/users', 'users'], ['Reports', '/api/admin/reports', 'reports'],
-      ['Transactions', '/api/admin/transactions', 'transactions'],
-      ['Subscriptions', '/api/admin/subscriptions', 'subscriptions'],
-      ['Withdrawals', '/api/admin/withdrawals', 'withdrawals'],
-    ];
+    let me;
     try {
-      const stats = await api('/api/admin/stats');
-      const results = await Promise.all(sections.map(async ([title, path, key]) => {
-        try { return { title, rows: listOf(await api(path), key) }; }
-        catch (error) { return { title, error }; }
-      }));
-      const statEntries = Object.entries(stats?.stats || stats || {}).filter(([, v]) => ['string', 'number', 'boolean'].includes(typeof v));
-      host.innerHTML = `${head}
-        <section class="km-card"><h2>Overview</h2>
-          ${statEntries.length ? `<div class="km-grid">${statEntries.map(([key, value]) => `<div><span class="km-stat-label">${esc(key.replace(/([A-Z])/g, ' $1'))}</span><div class="km-stat-value">${esc(value)}</div></div>`).join('')}</div>` : emptyRow('No statistics returned.')}
-        </section>
-        ${results.map(({ title, rows, error }) => `<section class="km-card"><h2>${esc(title)}</h2>${error ? errorBox(error, 'admin/index') : genericTable(rows, `No ${title.toLowerCase()} returned.`)}</section>`).join('')}`;
+      me = await api('/api/admin/me');
     } catch (error) {
-      host.innerHTML = head + (error.status === 403
-        ? unavailable('Admin access required', 'Your account does not have admin access. If you believe this is a mistake, contact the KindMeet team.')
+      host.innerHTML = head + (error.status === 403 || error.status === 401
+        ? unavailable('Admin access required', 'Your account does not have admin access. Use the separate admin sign-in if you are KindMeet staff.')
+          + '<p><a class="btn btn-primary" href="login.html">Admin sign in</a></p>'
         : errorBox(error, 'admin/index'));
+      return;
+    }
+    const adminRole = me.user?.adminRole;
+    const can = (...roles) => roles.includes(adminRole);
+    const fetchOr = (path, fallback) => api(path).catch(() => fallback);
+    try {
+      const [users, transactions, subscriptions, withdrawals,
+        reportsOpen, reportsReview, photos, premiumConfig,
+        verification, social, admins, audit, gameTasks] = await Promise.all([
+        can('SUPER_ADMIN', 'MODERATOR', 'SUPPORT') ? fetchOr('/api/admin/users', null) : null,
+        can('SUPER_ADMIN', 'FINANCE') ? fetchOr('/api/admin/transactions', null) : null,
+        can('SUPER_ADMIN', 'FINANCE') ? fetchOr('/api/admin/subscriptions', null) : null,
+        can('SUPER_ADMIN', 'FINANCE') ? fetchOr('/api/admin/withdrawals', null) : null,
+        can('SUPER_ADMIN', 'MODERATOR', 'SUPPORT') ? fetchOr('/api/admin/reports?status=OPEN', null) : null,
+        can('SUPER_ADMIN', 'MODERATOR', 'SUPPORT') ? fetchOr('/api/admin/reports?status=UNDER_REVIEW', { reports: [] }) : null,
+        can('SUPER_ADMIN', 'MODERATOR') ? fetchOr('/api/admin/photos?status=PENDING', null) : null,
+        can('SUPER_ADMIN', 'FINANCE') ? fetchOr('/api/admin/premium/config', null) : null,
+        can('SUPER_ADMIN', 'MODERATOR') ? fetchOr('/api/admin/verification-requests?status=PENDING', null) : null,
+        can('SUPER_ADMIN', 'SUPPORT') ? fetchOr('/api/admin/social-posts', null) : null,
+        can('SUPER_ADMIN') ? fetchOr('/api/admin/admins', null) : null,
+        can('SUPER_ADMIN') ? fetchOr('/api/admin/audit-log?limit=50', null) : null,
+        can('SUPER_ADMIN', 'MODERATOR') ? fetchOr('/api/admin/game/submissions?status=PENDING', null) : null,
+      ]);
+      const openReports = [...listOf(reportsOpen, 'reports'), ...listOf(reportsReview, 'reports')];
+      const pendingPhotos = listOf(photos, 'photos');
+      const tableSection = (title, payload, key) => (payload
+        ? `<section class="km-card"><h2>${esc(title)}</h2>${genericTable(listOf(payload, key), `No ${title.toLowerCase()} returned.`)}</section>` : '');
+      const gameTaskRows = listOf(gameTasks, 'submissions');
+      host.innerHTML = `${head}
+        <section class="km-card"><h2>Your access</h2>
+          <p>Signed in as <b>${esc(me.user?.email || '')}</b> — ${esc(ADMIN_ROLE_LABELS[adminRole] || adminRole || '')}.
+          Sections below are limited to your role; the server enforces the same rules on every request.</p>
+        </section>
+        <div id="admin-analytics"></div>
+        ${reportsOpen ? `<section class="km-card" id="admin-reports"><h2>Reports awaiting review</h2>
+          ${openReports.length ? `<div class="km-list">${openReports.map(reportRow).join('')}</div>` : emptyRow('No open reports. New member reports will appear here.')}
+        </section>` : ''}
+        ${photos ? `<section class="km-card" id="admin-photos"><h2>Photos awaiting moderation</h2>
+          ${pendingPhotos.length ? `<div class="km-list">${pendingPhotos.map(photoModerationRow).join('')}</div>` : emptyRow('No photos awaiting moderation.')}
+        </section>` : ''}
+        ${verification ? `<section class="km-card" id="admin-verification"><h2>Verified badge requests</h2>
+          ${listOf(verification, 'requests').length
+            ? `<div class="km-list">${listOf(verification, 'requests').map(verificationRow).join('')}</div>`
+            : emptyRow('No pending verification requests.')}
+        </section>` : ''}
+        ${gameTasks ? `<section class="km-card" id="admin-game-tasks"><h2>Game tasks awaiting review</h2>
+          ${gameTaskRows.length ? `<div class="km-list">${gameTaskRows.map((task) => `<article class="km-row" data-game-task-id="${esc(task.id)}"><div>
+            <b>${esc(task.taskId)}</b> ${statusChip(task.status)}
+            <p class="muted small">${esc(task.user?.email || task.userId || '')} · reward ${esc(task.reward)} game coins · ${esc(when(task.createdAt))}</p>
+            <p>${esc(task.proof)}</p>
+            <div class="km-actions">
+              <button class="btn btn-primary btn-sm" type="button" data-game-task-action="approve">Approve</button>
+              <button class="btn btn-danger btn-sm" type="button" data-game-task-action="reject">Reject</button>
+            </div><div data-status class="notice" role="status"></div></div></article>`).join('')}</div>`
+            : emptyRow('No game tasks awaiting review.')}
+        </section>` : ''}
+        ${premiumConfig?.config ? premiumPricingSection(premiumConfig.config) : ''}
+        ${social ? socialSection(listOf(social, 'posts'), Boolean(social.publishingConfigured)) : ''}
+        ${admins ? adminsSection(listOf(admins, 'admins'), admins.roles || Object.keys(ADMIN_ROLE_LABELS)) : ''}
+        ${tableSection('Users', users, 'users')}
+        ${tableSection('Transactions', transactions, 'transactions')}
+        ${tableSection('Subscriptions', subscriptions, 'subscriptions')}
+        ${tableSection('Withdrawals', withdrawals, 'withdrawals')}
+        ${audit ? `<section class="km-card" id="admin-audit"><h2>Audit log</h2>
+          <p class="muted">Admin logins and actions, newest first. The log is append-only.</p>
+          ${genericTable(listOf(audit, 'logs').map((log) => ({
+            when: when(log.createdAt), actor: log.actorEmail || log.actorId || '',
+            role: log.adminRole || '', action: log.action,
+            target: [log.targetType, log.targetId].filter(Boolean).join(' '),
+          })), 'No audit entries yet.')}
+        </section>` : ''}`;
+      const rerender = () => renderAdmin(host);
+      // Phase D analytics dashboard (admin-analytics.js, /admin only).
+      window.KMAdminAnalytics?.mount(host.querySelector('#admin-analytics'), adminRole);
+      bindReportActions(host, rerender);
+      bindPhotoModeration(host, rerender);
+      bindPremiumPricing(host, rerender);
+      bindAdminExtras(host, rerender);
+    } catch (error) {
+      host.innerHTML = head + errorBox(error, 'admin/index');
     }
   }
 

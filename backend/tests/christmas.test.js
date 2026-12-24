@@ -392,7 +392,8 @@ test('routes, admin guard, schema and migration are wired additively', async () 
   ]) assert.ok(christmas.includes(route), `missing route ${route}`);
   // Admin config sits behind the router-level DB role guard: a MEMBER
   // gets 403 FORBIDDEN before any /api/admin route handler runs.
-  const guardAt = admin.indexOf("user.role !== 'ADMIN'");
+  // Phase C RBAC: effectiveAdminRole guard (legacy ADMIN = SUPER_ADMIN).
+  const guardAt = admin.indexOf('effectiveAdminRole(user)');
   const configAt = admin.indexOf("adminRouter.put(\n  '/christmas/config'");
   assert.ok(guardAt > -1 && configAt > guardAt);
   assert.match(admin, /res\.status\(403\)\.json\(\{ error: 'FORBIDDEN' \}\)/);

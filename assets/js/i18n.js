@@ -1,4 +1,4 @@
-/* KindMeet localization runtime. English is complete/default; Swahili is a limited preview. */
+/* KindMeet localization runtime. English is complete/default; Kiswahili covers the main UI (nav/auth/profile/chat/wallet/premium/notifications/settings/help/safety), with English fallback for the rest. */
 (() => {
   const PREF_KEY = 'kindmeet_language';
   const EXPLICIT_KEY = 'kindmeet_language_explicit';

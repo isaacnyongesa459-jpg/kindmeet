@@ -207,7 +207,7 @@ test('buy coins: atomic USD debit + coin credit, duplicate and insufficient safe
 test('buy premium: debit + stacked subscription, duplicate and insufficient safe', async () => {
   const db = fakeDb({ users: [{ id: 'u1' }] });
   seedUsd(db, 'u1', 2000);
-  const plan = PLANS[0];
+  const plan = PLANS.find((p) => p.id === 'premium-monthly');
   const first = await buyPremiumWithUsd(db, { userId: 'u1', planId: plan.id, idempotencyKey: 'prem-001' });
   assert.equal(first.balanceUsdCents, 2000 - plan.priceUsdCents);
   assert.ok(new Date(first.premiumUntil) > new Date(Date.now() + 29 * 86400000));

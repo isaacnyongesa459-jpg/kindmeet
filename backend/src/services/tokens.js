@@ -40,7 +40,7 @@ export async function authenticateAccessToken(db, token, secret) {
   const [user, revoked] = await Promise.all([
     db.user.findUnique({
       where: { id: payload.sub },
-      select: { id: true, role: true, status: true, tokenVersion: true },
+      select: { id: true, role: true, adminRole: true, status: true, tokenVersion: true },
     }),
     payload.jti && db.revokedAccessToken
       ? db.revokedAccessToken.findUnique({ where: { jti: payload.jti }, select: { jti: true } })
@@ -49,5 +49,5 @@ export async function authenticateAccessToken(db, token, secret) {
   if (!user || user.status !== 'ACTIVE') return { error: 'ACCOUNT_UNAVAILABLE' };
   if ((user.tokenVersion || 0) !== payload.tv) return { error: 'INVALID_ACCESS_TOKEN' };
   if (revoked) return { error: 'INVALID_ACCESS_TOKEN' };
-  return { auth: { sub: user.id, role: user.role, jti: payload.jti, exp: payload.exp } };
+  return { auth: { sub: user.id, role: user.role, adminRole: user.adminRole || null, jti: payload.jti, exp: payload.exp } };
 }

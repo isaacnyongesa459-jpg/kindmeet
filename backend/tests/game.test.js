@@ -658,7 +658,7 @@ test('routes, admin guard, schema and migration are wired additively', async () 
   ]) assert.ok(game.includes(route), `missing route ${route}`);
   assert.match(game, /gameRouter\.use\(requireAuth\)/);
   // Admin game endpoints sit behind the router-level DB role guard.
-  const guardAt = admin.indexOf("user.role !== 'ADMIN'");
+  const guardAt = admin.indexOf('effectiveAdminRole(user)'); // Phase C RBAC guard
   for (const route of [
     "adminRouter.get('/game/config'", "adminRouter.put('/game/config'",
     "adminRouter.get('/game/submissions'",

@@ -14,8 +14,13 @@ const backendFile = (p) => readFile(new URL(`../${p}`, import.meta.url), 'utf8')
 test('public config matches the frontend contract shape', () => {
   const off = publicConfig({ paypalConfigured: false, paypalClientId: 'x', paypalMode: 'sandbox', photosConfigured: false });
   assert.equal(off.apiVersion, 'v1');
+  // Phase C: no public 'admin' flag (private panel), calls/verification
+  // are real features, push is env-gated.
   assert.deepEqual(Object.keys(off.features).sort(),
-    ['admin', 'auth', 'calls', 'discovery', 'kyc', 'messaging', 'payments', 'photos', 'profiles']);
+    ['auth', 'calls', 'discovery', 'email', 'messaging', 'mpesa', 'payments', 'pesapal', 'photos', 'profiles', 'push', 'verification']);
+  assert.equal(off.features.calls, true);
+  assert.equal(off.features.verification, true);
+  assert.equal(off.features.push, false);
   assert.equal(off.features.payments, false);
   assert.equal(off.features.photos, false);
   assert.equal(off.paypal.clientId, null);
@@ -187,7 +192,7 @@ test('premium fulfilment extends from current premiumUntil and is idempotent', a
   const future = new Date(Date.now() + 10 * 24 * 3600 * 1000);
   assert.ok(computePremiumUntil(future, 30) > new Date(future.getTime() + 29 * 24 * 3600 * 1000));
   const db = fakeDb({
-    payment: { id: 'pay2', userId: 'u1', kind: 'PREMIUM', status: 'CREATED', planId: PLANS[0].id, amountUsd: PLANS[0].priceUsd },
+    payment: { id: 'pay2', userId: 'u1', kind: 'PREMIUM', status: 'CREATED', planId: 'premium-monthly', amountUsd: PLANS.find((p) => p.id === 'premium-monthly').priceUsd },
     user: { id: 'u1', premiumUntil: future },
   });
   const first = await fulfillCapturedPayment(db, 'pay2', { captureId: 'CAP2' });

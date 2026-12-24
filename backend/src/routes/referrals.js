@@ -3,6 +3,7 @@ import crypto from 'node:crypto';
 import { prisma } from '../config/db.js';
 import { env } from '../config/env.js';
 import { requireAuth } from '../middleware/auth.js';
+import { getGameConfig } from '../services/game.js';
 
 export const referralsRouter = express.Router();
 referralsRouter.use(requireAuth);
@@ -32,7 +33,7 @@ referralsRouter.get('/me', async (req, res, next) => {
   try {
     const code = await ensureReferralCode(req.auth.sub);
     const origin = env.FRONTEND_ORIGIN.split(',')[0].trim().replace(/\/$/, '');
-    const [referrals, earnings] = await Promise.all([
+    const [referrals, earnings, gameEarnings, gameConfig] = await Promise.all([
       prisma.user.findMany({
         where: { referredById: req.auth.sub },
         select: { id: true, status: true, createdAt: true, profile: { select: { displayName: true } } },
@@ -42,6 +43,12 @@ referralsRouter.get('/me', async (req, res, next) => {
         where: { userId: req.auth.sub, type: 'REFERRAL_REWARD' },
         _sum: { amountCoins: true },
       }),
+      // Game-coin referral bonus (separate from wallet coins / USD).
+      prisma.gameLedger.aggregate({
+        where: { userId: req.auth.sub, type: 'REFERRAL' },
+        _sum: { amount: true },
+      }),
+      getGameConfig(prisma),
     ]);
     return res.json({
       code,
@@ -49,8 +56,11 @@ referralsRouter.get('/me', async (req, res, next) => {
       referrals: referrals.map((r) => ({
         id: r.id, displayName: r.profile?.displayName || null, status: r.status, joinedAt: r.createdAt,
       })),
+      invitedCount: referrals.length,
       earningsCoins: earnings._sum.amountCoins || 0,
       rewardCoins: env.REFERRAL_REWARD_COINS,
+      gameCoinsEarned: gameEarnings._sum.amount || 0,
+      gameReferralBonus: gameConfig.referralBonus,
     });
   } catch (error) { return next(error); }
 });

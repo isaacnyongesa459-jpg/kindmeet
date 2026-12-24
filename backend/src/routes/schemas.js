@@ -41,3 +41,13 @@ export const withdrawalSchema = z.object({
     { message: 'details must contain 1-10 payout fields and no credentials' },
   ),
 });
+
+const emailField = z.string().trim().email().transform((value) => value.toLowerCase());
+export const forgotPasswordSchema = z.object({ email: emailField }).strict();
+export const resetPasswordSchema = z.object({
+  token: z.string().trim().min(16).max(256),
+  password: z.string().min(12).max(128),
+}).strict();
+export const verifyEmailSchema = z.object({
+  token: z.string().trim().min(16).max(256),
+}).strict();

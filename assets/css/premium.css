@@ -239,3 +239,56 @@
   .km-tx { gap: 10px; }
   .km-confirm .km-actions .btn { flex: 1 1 auto; }
 }
+
+/* Phase A: safety dialog, photo manager, admin review */
+.safety-actions { display: inline-flex; gap: 6px; flex-wrap: wrap; }
+.profile-card .safety-actions { margin-top: 10px; }
+.deck-safety { display: flex; justify-content: center; margin-top: 10px; }
+.detail-safety { margin-top: 22px; }
+.safety-dialog { text-align: left; max-height: min(92vh, 760px); overflow-y: auto; }
+.safety-dialog h2 { margin-top: 0; }
+.safety-categories { border: 0; padding: 0; margin: 12px 0; display: grid; gap: 8px; }
+.safety-categories legend { font-weight: 600; margin-bottom: 6px; }
+.safety-dialog textarea { width: 100%; margin-bottom: 12px; }
+.photo-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(140px, 1fr)); gap: 12px; margin: 12px 0; }
+.photo-tile { margin: 0; display: grid; gap: 8px; }
+.photo-tile img { width: 100%; aspect-ratio: 1; object-fit: cover; border-radius: 14px; display: block; }
+.photo-tile figcaption { display: grid; gap: 6px; }
+.photo-tile-actions { display: flex; gap: 6px; flex-wrap: wrap; }
+.photo-upload-row { display: grid; grid-template-columns: 1fr auto auto; gap: 10px; align-items: center; margin: 8px 0; font-size: .9rem; }
+.photo-upload-row progress { width: 140px; max-width: 40vw; }
+.km-admin-photo { width: 96px; height: 96px; object-fit: cover; border-radius: 12px; display: block; margin-bottom: 8px; }
+.km-report .km-actions { margin-top: 8px; flex-wrap: wrap; }
+
+/* Phase B: premium badge + deposit methods */
+.badge-premium {
+  display: inline-flex; align-items: center; gap: 5px;
+  font-size: 11.5px; font-weight: 700; padding: 5px 9px; border-radius: 99px;
+  background: var(--km-amber-soft, #fdf3e3); color: var(--km-amber, #92600a);
+  vertical-align: middle; white-space: nowrap;
+}
+.deck-card .deck-premium { position: absolute; top: 14px; left: 14px; z-index: 2; }
+.km-deposit-methods {
+  border: 1px solid var(--km-line); border-radius: var(--km-radius-sm);
+  padding: 12px 14px; margin: 14px 0 8px; display: grid; gap: 8px;
+}
+.km-deposit-methods legend { font-weight: 650; padding: 0 6px; }
+.km-method {
+  display: flex; gap: 10px; align-items: flex-start; cursor: pointer;
+  padding: 10px 12px; border: 1px solid var(--km-line);
+  border-radius: var(--km-radius-sm); background: var(--km-surface-2);
+}
+.km-method:has(input:checked) { border-color: var(--km-accent, currentColor); }
+.km-method:has(input:disabled) { opacity: .55; cursor: not-allowed; }
+.km-method input { margin-top: 3px; }
+.km-method span { display: grid; gap: 1px; }
+.km-method small { color: var(--km-muted); }
+
+/* Phase C: WebRTC call modal + push preferences */
+.km-call-card { max-width: 560px; text-align: center; }
+.km-call-videos { position: relative; margin: 16px 0; }
+.km-call-videos video[data-call-remote] { width: 100%; aspect-ratio: 4 / 3; object-fit: cover; border-radius: 16px; background: #17101a; }
+.km-call-videos video[data-call-local] { position: absolute; right: 12px; bottom: 12px; width: 28%; aspect-ratio: 3 / 4; object-fit: cover; border-radius: 12px; border: 2px solid rgba(255,255,255,.7); background: #2b1a2e; }
+.push-preferences { border: 0; padding: 0; margin: 16px 0; display: grid; gap: 8px; }
+.push-preferences legend { font-weight: 600; margin-bottom: 8px; }
+.push-preferences .check-row { display: flex; gap: 10px; align-items: center; }

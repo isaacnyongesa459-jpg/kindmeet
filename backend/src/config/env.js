@@ -33,6 +33,15 @@ const schema = z.object({
   ),
   PAYPAL_WEBHOOK_ID: optionalString,
   // Cloudinary photo uploads (optional; 503 PHOTOS_NOT_CONFIGURED until set).
+  // Email (optional; forgot-password / verification return
+  // 503 EMAIL_NOT_CONFIGURED until provider + key + EMAIL_FROM are set).
+  EMAIL_PROVIDER: optionalString,
+  RESEND_API_KEY: optionalString,
+  SENDGRID_API_KEY: optionalString,
+  EMAIL_FROM: optionalString,
+  // Full frontend base URL for emailed links (may include a path);
+  // defaults to the first FRONTEND_ORIGIN.
+  FRONTEND_URL: optionalString,
   CLOUDINARY_CLOUD_NAME: optionalString,
   CLOUDINARY_API_KEY: optionalString,
   CLOUDINARY_API_SECRET: optionalString,
@@ -70,6 +79,56 @@ const schema = z.object({
     (value) => (typeof value === 'string' && value.trim() === '' ? undefined : value),
     z.coerce.number().int().min(1).max(10_000_000).default(50),
   ),
+  // M-Pesa Daraja (optional; deposit initiation returns
+  // 503 MPESA_NOT_CONFIGURED until key/secret/shortcode/passkey/
+  // callback URL are all set). MPESA_ENV is sandbox (default) or live.
+  MPESA_CONSUMER_KEY: optionalString,
+  MPESA_CONSUMER_SECRET: optionalString,
+  MPESA_SHORTCODE: optionalString,
+  MPESA_PASSKEY: optionalString,
+  MPESA_CALLBACK_URL: optionalString,
+  MPESA_ENV: z.preprocess(
+    (value) => (typeof value === 'string' && value.trim() === '' ? undefined : value),
+    z.enum(['sandbox', 'live']).default('sandbox'),
+  ),
+  // CustomerPayBillOnline (default) or CustomerBuyGoodsOnline (till).
+  MPESA_TRANSACTION_TYPE: optionalString,
+  // PesaPal (optional; 503 PESAPAL_NOT_CONFIGURED until key/secret/IPN
+  // id are set). PESAPAL_ENV is sandbox (default) or live;
+  // PESAPAL_CALLBACK_URL is the browser return URL (defaults to the
+  // wallet page on FRONTEND_URL / first FRONTEND_ORIGIN).
+  PESAPAL_CONSUMER_KEY: optionalString,
+  PESAPAL_CONSUMER_SECRET: optionalString,
+  PESAPAL_IPN_ID: optionalString,
+  PESAPAL_ENV: z.preprocess(
+    (value) => (typeof value === 'string' && value.trim() === '' ? undefined : value),
+    z.enum(['sandbox', 'live']).default('sandbox'),
+  ),
+  PESAPAL_CALLBACK_URL: optionalString,
+  // Approximate USD->KES rate used to price an M-Pesa (KES) deposit for
+  // a USD wallet credit and for labelled-approximate KES display.
+  // Set it to a current rate before enabling M-Pesa; the exact KES
+  // charged is stored on the payment record.
+  // Web Push VAPID (optional; push returns 503 PUSH_NOT_CONFIGURED
+  // until all three are set). Generate a pair once and keep the
+  // private key server-side only. SUBJECT is a mailto: or https URL.
+  VAPID_PUBLIC_KEY: optionalString,
+  VAPID_PRIVATE_KEY: optionalString,
+  VAPID_SUBJECT: optionalString,
+  // WebRTC TURN relay (optional; calls use public STUN until set).
+  // TURN_URLS is comma-separated turn:/turns: URLs. Served only to
+  // authenticated members, never in public config or frontend code.
+  TURN_URLS: optionalString,
+  TURN_USERNAME: optionalString,
+  TURN_CREDENTIAL: optionalString,
+  // Social scheduling publishing webhook (optional; scheduled posts
+  // stay QUEUED/NOT_CONFIGURED until SOCIAL_WEBHOOK_URL is set).
+  SOCIAL_WEBHOOK_URL: optionalString,
+  SOCIAL_WEBHOOK_SECRET: optionalString,
+  USD_KES_RATE: z.preprocess(
+    (value) => (typeof value === 'string' && value.trim() === '' ? undefined : value),
+    z.coerce.number().positive().max(100000).default(130),
+  ),
 });
 
 const result = schema.safeParse({
@@ -84,6 +143,11 @@ const result = schema.safeParse({
   PAYPAL_CLIENT_SECRET: process.env.PAYPAL_CLIENT_SECRET,
   PAYPAL_MODE: process.env.PAYPAL_MODE,
   PAYPAL_WEBHOOK_ID: process.env.PAYPAL_WEBHOOK_ID,
+  EMAIL_PROVIDER: process.env.EMAIL_PROVIDER,
+  RESEND_API_KEY: process.env.RESEND_API_KEY,
+  SENDGRID_API_KEY: process.env.SENDGRID_API_KEY,
+  EMAIL_FROM: process.env.EMAIL_FROM,
+  FRONTEND_URL: process.env.FRONTEND_URL,
   CLOUDINARY_CLOUD_NAME: process.env.CLOUDINARY_CLOUD_NAME,
   CLOUDINARY_API_KEY: process.env.CLOUDINARY_API_KEY,
   CLOUDINARY_API_SECRET: process.env.CLOUDINARY_API_SECRET,
@@ -95,6 +159,27 @@ const result = schema.safeParse({
   TRANSFER_DAILY_MAX_USD_CENTS: process.env.TRANSFER_DAILY_MAX_USD_CENTS,
   WITHDRAWAL_MIN_USD_CENTS: process.env.WITHDRAWAL_MIN_USD_CENTS,
   BUY_COINS_MIN_USD_CENTS: process.env.BUY_COINS_MIN_USD_CENTS,
+  MPESA_CONSUMER_KEY: process.env.MPESA_CONSUMER_KEY,
+  MPESA_CONSUMER_SECRET: process.env.MPESA_CONSUMER_SECRET,
+  MPESA_SHORTCODE: process.env.MPESA_SHORTCODE,
+  MPESA_PASSKEY: process.env.MPESA_PASSKEY,
+  MPESA_CALLBACK_URL: process.env.MPESA_CALLBACK_URL,
+  MPESA_ENV: process.env.MPESA_ENV,
+  MPESA_TRANSACTION_TYPE: process.env.MPESA_TRANSACTION_TYPE,
+  PESAPAL_CONSUMER_KEY: process.env.PESAPAL_CONSUMER_KEY,
+  PESAPAL_CONSUMER_SECRET: process.env.PESAPAL_CONSUMER_SECRET,
+  PESAPAL_IPN_ID: process.env.PESAPAL_IPN_ID,
+  PESAPAL_ENV: process.env.PESAPAL_ENV,
+  PESAPAL_CALLBACK_URL: process.env.PESAPAL_CALLBACK_URL,
+  VAPID_PUBLIC_KEY: process.env.VAPID_PUBLIC_KEY,
+  VAPID_PRIVATE_KEY: process.env.VAPID_PRIVATE_KEY,
+  VAPID_SUBJECT: process.env.VAPID_SUBJECT,
+  TURN_URLS: process.env.TURN_URLS,
+  TURN_USERNAME: process.env.TURN_USERNAME,
+  TURN_CREDENTIAL: process.env.TURN_CREDENTIAL,
+  SOCIAL_WEBHOOK_URL: process.env.SOCIAL_WEBHOOK_URL,
+  SOCIAL_WEBHOOK_SECRET: process.env.SOCIAL_WEBHOOK_SECRET,
+  USD_KES_RATE: process.env.USD_KES_RATE,
 });
 
 if (!result.success) {
@@ -129,6 +214,31 @@ if (result.data.TRANSFER_MIN_USD_CENTS > result.data.TRANSFER_MAX_USD_CENTS) {
 }
 if (result.data.TRANSFER_DAILY_MAX_USD_CENTS < result.data.TRANSFER_MIN_USD_CENTS) {
   crossProblems.push('TRANSFER_DAILY_MAX_USD_CENTS must be at least TRANSFER_MIN_USD_CENTS');
+}
+if (result.data.FRONTEND_URL) {
+  try {
+    const url = new URL(result.data.FRONTEND_URL);
+    if (!['https:', 'http:'].includes(url.protocol)) crossProblems.push('FRONTEND_URL must be an http(s) URL');
+  } catch { crossProblems.push('FRONTEND_URL must be a valid URL'); }
+}
+if (result.data.EMAIL_PROVIDER && !['resend', 'sendgrid'].includes(result.data.EMAIL_PROVIDER.toLowerCase())) {
+  crossProblems.push('EMAIL_PROVIDER must be resend or sendgrid');
+}
+for (const name of ['MPESA_CALLBACK_URL', 'PESAPAL_CALLBACK_URL', 'SOCIAL_WEBHOOK_URL']) {
+  if (result.data[name]) {
+    try {
+      const url = new URL(result.data[name]);
+      if (url.protocol !== 'https:') crossProblems.push(`${name} must be an https URL`);
+    } catch { crossProblems.push(`${name} must be a valid https URL`); }
+  }
+}
+if (result.data.VAPID_SUBJECT
+    && !/^(mailto:|https:\/\/)/.test(result.data.VAPID_SUBJECT)) {
+  crossProblems.push('VAPID_SUBJECT must be a mailto: address or https URL');
+}
+if (result.data.MPESA_TRANSACTION_TYPE
+    && !['CustomerPayBillOnline', 'CustomerBuyGoodsOnline'].includes(result.data.MPESA_TRANSACTION_TYPE)) {
+  crossProblems.push('MPESA_TRANSACTION_TYPE must be CustomerPayBillOnline or CustomerBuyGoodsOnline');
 }
 if (!/^postgres(ql)?:\/\//.test(result.data.DATABASE_URL)) {
   crossProblems.push('DATABASE_URL must be a postgresql:// URL');

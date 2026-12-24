@@ -43,8 +43,8 @@ const NAV_SECTIONS = [
   ]},
   { title: 'Connect & Communicate', items: [
     ['Tap Game','games.html','dice','Play'],
-    ['Messages','messages.html','message'], ['Voice Calls','messages.html?feature=voice-calls','phone','Not connected'],
-    ['Video Calls','messages.html?feature=video-calls','video','Not connected'],
+    ['Messages','messages.html','message'], ['Voice Calls','messages.html?feature=voice-calls','phone'],
+    ['Video Calls','messages.html?feature=video-calls','video'],
     ['Conversations','messages.html','message'],
   ]},
   { title: 'Explore KindMeet', items: [
@@ -60,7 +60,7 @@ const NAV_SECTIONS = [
     ['Local Stores','stores.html','coffee','Soon'], ['Events','events.html','calendar','Soon'],
   ]},
   { title: 'Safety & Trust', items: [
-    ['Verified Profiles','verification.html','shield','Soon'], ['Safety Centre','safety.html','shield'], ['Security Centre','security.html','lock'],
+    ['Verified Profiles','verification.html','shield'], ['Safety Centre','safety.html','shield'], ['Security Centre','security.html','lock'],
     ['Blocked Users','security.html#blocked','lock'],
     ['Privacy Centre','privacy.html','eyeoff'], ['Dating Safety Tips','safety.html','info'],
   ]},
@@ -179,10 +179,54 @@ const BOTTOM_ACTIVE = {
   earnings: 'wallet', referrals: 'wallet', premium: 'wallet', membership: 'wallet',
 };
 
+
+/* Kiswahili (and future locales): nav labels translate through
+ * locales/*.json keys; English label is the fallback and default. */
+const NAV_LABEL_KEYS = {
+  'Home': 'nav.home', 'Discover': 'nav.discover', 'Browse Profiles': 'nav.browse',
+  'Matches': 'nav.matches', 'My Matches': 'nav.myMatches', 'Events': 'nav.events',
+  'Games': 'nav.games', 'Tap Game': 'nav.tapGame', 'How It Works': 'nav.howItWorks',
+  'Membership Plans': 'nav.membership', 'Premium Features': 'nav.premiumFeatures',
+  'KindMeet Premium': 'nav.premium', 'Christmas Festival': 'nav.christmas',
+  'Wallet': 'nav.wallet', 'Notifications': 'nav.notifications', 'Security': 'nav.security',
+  'Help': 'nav.help', 'Help Centre': 'nav.helpCentre', 'Local Stores': 'nav.stores',
+  'About Us': 'nav.about', 'Contact Us': 'nav.contact', 'FAQ': 'nav.faq',
+  'Privacy Policy': 'nav.privacy', 'Terms and Conditions': 'nav.terms',
+  'Terms & Conditions': 'nav.terms', 'Likes': 'nav.likes', 'Likes Received': 'nav.likesReceived',
+  'See Who Likes Me': 'nav.seeWhoLikesMe', 'Messages': 'nav.messages',
+  'Voice Calls': 'nav.voiceCalls', 'Video Calls': 'nav.videoCalls',
+  'Conversations': 'nav.conversations', 'Profile': 'nav.profile',
+  'My Profile': 'nav.myProfile', 'Edit Profile': 'nav.editProfile',
+  'My Dashboard': 'nav.dashboard', 'Settings': 'nav.settings',
+  'Earnings': 'nav.earnings', 'Referrals': 'nav.referrals',
+  'Verified Profiles': 'nav.verifiedProfiles', 'Safety Centre': 'nav.safety',
+  'Security Centre': 'nav.securityCentre', 'Blocked Users': 'nav.blockedUsers',
+  'Privacy Centre': 'nav.privacyCentre', 'Dating Safety Tips': 'nav.safetyTips',
+  'Subscription Management': 'nav.subscription', 'Language': 'nav.language',
+  'Country & Region': 'nav.countryRegion', 'Currency': 'nav.currency',
+  'Appearance': 'nav.appearance', 'Notification Preferences': 'nav.notificationPreferences',
+  'Privacy Preferences': 'nav.privacyPreferences', 'Events & Meetups': 'nav.eventsMeetups',
+  'Dating Communities': 'nav.communities', 'Verification': 'nav.verification',
+  'Log in': 'nav.login', 'Sign up': 'nav.signup', 'Sign Out': 'nav.signOut',
+  'Main': 'nav.sectionMain', 'Connect & Communicate': 'nav.sectionConnect',
+  'Explore KindMeet': 'nav.sectionExplore', 'Premium Experience': 'nav.sectionPremium',
+  'KindMeet Marketplace': 'nav.sectionMarketplace', 'Safety & Trust': 'nav.sectionSafety',
+  'Account': 'nav.sectionAccount', 'Preferences': 'nav.sectionPreferences',
+  'Support': 'nav.sectionSupport', 'Explore': 'nav.sectionExploreShort',
+  'Company': 'nav.sectionCompany', 'Membership': 'nav.sectionMembership',
+  'Legal': 'nav.sectionLegal', 'More': 'nav.more',
+};
+function trLabel(label) {
+  const key = NAV_LABEL_KEYS[label];
+  if (!key || !window.KINDMEET_I18N) return label;
+  const value = window.KINDMEET_I18N.t(key);
+  return value && value !== key ? value : label;
+}
+
 function bottomNavMarkup(active) {
   const current = BOTTOM_ACTIVE[active] || active;
   return `<nav class="km-bottom-nav" aria-label="Primary">
-    ${NAV_BOTTOM.map((item) => `<a href="${item.href}"${item.page === current ? ' class="active" aria-current="page"' : ''}>${icon(item.glyph, 21)}<span>${item.label}</span></a>`).join('')}
+    ${NAV_BOTTOM.map((item) => `<a href="${item.href}"${item.page === current ? ' class="active" aria-current="page"' : ''}>${icon(item.glyph, 21)}<span>${trLabel(item.label)}</span></a>`).join('')}
   </nav>`;
 }
 
@@ -285,7 +329,7 @@ function clearLegacyLocalData() {
 
 function getSession() {
   if (typeof state !== 'undefined' && state.user) {
-    return { id: state.user.id || '', name: state.user.profile?.displayName || state.user.displayName || state.user.email || 'Member', email: state.user.email || '', role: state.user.role || '' };
+    return { id: state.user.id || '', name: state.user.profile?.displayName || state.user.displayName || state.user.email || 'Member', email: state.user.email || '', role: state.user.role || '', adminRole: state.user.adminRole || '' };
   }
   try {
     const raw = localStorage.getItem(SESSION_KEY);
@@ -429,20 +473,20 @@ const BRAND = `<span class="brand-mark" aria-hidden="true">${icon('heart', 20)}<
 
 function navLink(item, active) {
   const isActive = item.page === active;
-  return `<a class="nav-link${isActive ? ' active' : ''}" href="${item.href}"${isActive ? ' aria-current="page"' : ''}>${item.label}${item.badge ? `<span class="nav-badge">${item.badge}</span>` : ''}</a>`;
+  return `<a class="nav-link${isActive ? ' active' : ''}" href="${item.href}"${isActive ? ' aria-current="page"' : ''}>${trLabel(item.label)}${item.badge ? `<span class="nav-badge">${item.badge}</span>` : ''}</a>`;
 }
 
 function sidebarItem([label, href, glyph, badge], active) {
   const target = href.split('?')[0].replace('.html', '');
   const pageKey = ({ 'how-it-works': 'how' })[target] || target;
   const activePage = pageKey === 'index' ? active === 'home' : pageKey === active;
-  return `<a class="sidebar-link${activePage ? ' active' : ''}" href="${href}" data-drawer-link${activePage ? ' aria-current="page"' : ''}>${icon(glyph, 17)}<span class="sidebar-link-label">${label}</span>${badge ? `<span class="sidebar-badge${badge === 'Not connected' ? ' is-muted' : ''}">${badge}</span>` : ''}</a>`;
+  return `<a class="sidebar-link${activePage ? ' active' : ''}" href="${href}" data-drawer-link${activePage ? ' aria-current="page"' : ''}>${icon(glyph, 17)}<span class="sidebar-link-label">${trLabel(label)}</span>${badge ? `<span class="sidebar-badge${badge === 'Not connected' ? ' is-muted' : ''}">${badge}</span>` : ''}</a>`;
 }
 
 function headerAuth() {
   const session = getSession();
   if (!session) {
-    return `<a class="btn btn-soft hide-mobile" href="${KM_BASE}login.html">Log in</a><a class="btn btn-primary" href="${KM_BASE}register.html">Sign up</a>`;
+    return `<a class="btn btn-soft hide-mobile" href="${KM_BASE}login.html">${trLabel('Log in')}</a><a class="btn btn-primary" href="${KM_BASE}register.html">${trLabel('Sign up')}</a>`;
   }
   const initial = escapeHtml((session.name || 'M').trim().charAt(0).toUpperCase());
   return `<a class="user-chip" href="${KM_BASE}dashboard.html" title="Your dashboard"><span class="avatar">${initial}</span><span class="hide-mobile">${escapeHtml((session.name || 'Member').split(' ')[0])}</span></a>
@@ -464,7 +508,7 @@ function headerMarkup(active, admin) {
     <a class="brand" href="index.html" aria-label="KindMeet home">${BRAND}</a>
     <nav class="nav" aria-label="Primary">${NAV_PRIMARY.map((item) => navLink(item, active)).join('')}
       <details class="nav-more${moreActive ? ' is-active' : ''}">
-        <summary class="nav-link"${moreActive ? ' aria-current="true"' : ''}>More ${icon('chevron', 14)}</summary>
+        <summary class="nav-link"${moreActive ? ' aria-current="true"' : ''}>${trLabel('More')} ${icon('chevron', 14)}</summary>
         <div class="nav-menu" role="menu">
           ${NAV_MORE.map((item) => navLink(item, active).replace('class="nav-link', 'class="menu-link')).join('')}
         </div>
@@ -481,8 +525,8 @@ function headerMarkup(active, admin) {
     <div class="drawer-head"><a class="brand" href="index.html">${BRAND}</a><button class="btn-icon" type="button" id="drawer-close" aria-label="Close navigation">${icon('close', 20)}</button></div>
     <div class="drawer-auth">${headerAuth()}</div>
     <nav class="drawer-nav" aria-label="KindMeet sections">
-      ${NAV_SECTIONS.map((section) => `<section class="drawer-section"><h2 class="drawer-title">${section.title}</h2><div class="drawer-group">${section.items.map((item) => sidebarItem(item, active)).join('')}</div></section>`).join('')}
-      ${getSession() ? `<button class="sidebar-link sidebar-signout" type="button" data-signout>${icon('logout', 17)}<span class="sidebar-link-label">Sign Out</span></button>` : ''}
+      ${NAV_SECTIONS.map((section) => `<section class="drawer-section"><h2 class="drawer-title">${trLabel(section.title)}</h2><div class="drawer-group">${section.items.map((item) => sidebarItem(item, active)).join('')}</div></section>`).join('')}
+      ${getSession() ? `<button class="sidebar-link sidebar-signout" type="button" data-signout>${icon('logout', 17)}<span class="sidebar-link-label">${trLabel('Sign Out')}</span></button>` : ''}
     </nav>
     <button class="btn btn-soft full install-btn" type="button" data-install hidden>${icon('download', 16)} Install app</button>
   </aside>`;
@@ -567,7 +611,7 @@ function footerMarkup() {
         <button class="btn btn-soft install-btn" type="button" data-install hidden>${icon('download', 16)} Install the app</button>
         ${socialIconsMarkup()}
       </div>
-      ${NAV_FOOTER_GROUPS.map((group) => `<div class="footer-col"><h4>${group.title}</h4><ul>${group.links.map((l) => `<li><a href="${KM_BASE}${l.href}">${l.label}</a></li>`).join('')}</ul></div>`).join('')}
+      ${NAV_FOOTER_GROUPS.map((group) => `<div class="footer-col"><h4>${trLabel(group.title)}</h4><ul>${group.links.map((l) => `<li><a href="${KM_BASE}${l.href}" >${trLabel(l.label)}</a></li>`).join('')}</ul></div>`).join('')}
     </div>
     <div class="footer-bottom">
       <span>© 2026 KindMeet. All rights reserved.</span>

@@ -1,4 +1,4 @@
-import { findPlan, usdToCents } from '../config/catalog.js';
+import { findKnownPlan, usdToCents } from '../config/catalog.js';
 
 // Idempotent money movement. Every credit/debit carries a unique
 // idempotencyKey, and payment fulfilment runs in one DB transaction, so a
@@ -190,12 +190,13 @@ export async function fulfillCapturedPayment(db, paymentId, capture) {
       let result;
       if (payment.kind === 'DEPOSIT') {
         const amountUsdCents = usdToCents(payment.amountUsd);
+        const providerLabel = { mpesa: 'M-Pesa', pesapal: 'PesaPal' }[payment.provider] || 'PayPal';
         const credited = await applyWalletTransaction(tx, {
           userId: payment.userId, type: 'DEPOSIT', amountCoins: 0, amountUsdCents,
           currency: 'USD', reference: `deposit:${payment.id}`,
-          description: 'Wallet deposit via PayPal',
+          description: `Wallet deposit via ${providerLabel}`,
           referenceType: 'payment', referenceId: payment.id,
-          idempotencyKey: `paypal:capture:${capture.captureId}`,
+          idempotencyKey: `${payment.provider || 'paypal'}:capture:${capture.captureId}`,
           pendingUsdDeltaCents: -amountUsdCents,
         });
         result = walletBalances(credited);
@@ -208,14 +209,14 @@ export async function fulfillCapturedPayment(db, paymentId, capture) {
           currency: 'COIN', reference: `payment:${payment.id}`,
           description: `Purchased ${payment.coins} coins`,
           referenceType: 'payment', referenceId: payment.id,
-          idempotencyKey: `paypal:capture:${capture.captureId}`,
+          idempotencyKey: `${payment.provider || 'paypal'}:capture:${capture.captureId}`,
         });
         result = walletBalances(credited);
         await tx.notification.create({
           data: { userId: payment.userId, type: 'payment', title: 'Coins added', body: `${payment.coins} coins were added to your wallet.`, data: { paymentId: payment.id } },
         });
       } else {
-        const plan = findPlan(payment.planId);
+        const plan = findKnownPlan(payment.planId);
         const existingSub = await tx.subscription.findUnique({ where: { paymentId: payment.id } });
         if (existingSub) {
           result = { premiumUntil: existingSub.currentPeriodEnd };
@@ -299,7 +300,7 @@ export async function applyRefund(db, paymentId, { refundId, amountUsd } = {}) {
         currency: 'USD', reference: `refund:${refundId}`,
         description: 'Refund of wallet deposit',
         referenceType: 'payment', referenceId: payment.id,
-        idempotencyKey: `paypal:refund:${refundId}`,
+        idempotencyKey: `${payment.provider || 'paypal'}:refund:${refundId}`,
         allowNegative: true,
       });
       balanceCoins = debited.balanceCoins;
@@ -315,7 +316,7 @@ export async function applyRefund(db, paymentId, { refundId, amountUsd } = {}) {
           currency: 'COIN', reference: `refund:${refundId}`,
           description: 'Refund of coin purchase',
           referenceType: 'payment', referenceId: payment.id,
-          idempotencyKey: `paypal:refund:${refundId}`,
+          idempotencyKey: `${payment.provider || 'paypal'}:refund:${refundId}`,
           allowNegative: true,
         });
         balanceCoins = debited.balanceCoins;
@@ -333,7 +334,7 @@ export async function applyRefund(db, paymentId, { refundId, amountUsd } = {}) {
         // plan must not leave free premium behind.
         const user = await tx.user.findUnique({ where: { id: payment.userId }, select: { premiumUntil: true } });
         if (user?.premiumUntil && new Date(user.premiumUntil) > new Date()) {
-          const durationDays = findPlan(payment.planId)?.durationDays || 30;
+          const durationDays = findKnownPlan(payment.planId)?.durationDays || 30;
           const pulledBack = new Date(new Date(user.premiumUntil).getTime() - durationDays * 24 * 60 * 60 * 1000);
           await tx.user.update({
             where: { id: payment.userId },
@@ -343,7 +344,7 @@ export async function applyRefund(db, paymentId, { refundId, amountUsd } = {}) {
       }
     }
     await tx.notification.create({
-      data: { userId: payment.userId, type: 'payment', title: 'Refund processed', body: `A refund of $${refundAmount.toFixed(2)} was processed via PayPal.`, data: { paymentId: payment.id } },
+      data: { userId: payment.userId, type: 'payment', title: 'Refund processed', body: `A refund of $${refundAmount.toFixed(2)} was processed.`, data: { paymentId: payment.id } },
     });
     return { status: updated.status, balanceCoins, balanceUsdCents, alreadyApplied: false };
   });

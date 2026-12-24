@@ -29,6 +29,9 @@ export const PAGES = [
   ['privacy.html', 'privacy', 'Privacy Policy', 'How KindMeet collects, uses and protects your data.'],
   ['terms.html', 'terms', 'Terms and Conditions', 'The terms that apply when you use KindMeet.'],
   ['login.html', 'login', 'Log in', 'Log in to KindMeet.'],
+  ['forgot-password.html', 'forgot', 'Forgot password', 'Reset your KindMeet password by email.'],
+  ['reset-password.html', 'reset', 'Reset password', 'Choose a new KindMeet password.'],
+  ['verify-email.html', 'verify', 'Verify email', 'Verify your KindMeet email address.'],
   ['register.html', 'register', 'Sign up', 'Create a free KindMeet profile.'],
   ['dashboard.html', 'dashboard', 'Dashboard', 'Your KindMeet dashboard (members only).'],
   ['likes.html', 'likes', 'Likes', 'People who liked you on KindMeet (members only).'],
@@ -52,7 +55,7 @@ export const PAGES = [
  * JS/CSS (GitHub Pages serves max-age=600 and the old SW served JS
  * stale-while-revalidate — that mismatch left users on the loading
  * fallback after rapid deploys). */
-export const ASSET_VERSION = '30';
+export const ASSET_VERSION = '31';
 
 /* Inline boot watchdog: runs even if every external script fails. After
  * 8s without a render it swaps the loading screen for a friendly error
@@ -125,6 +128,7 @@ function page([file, key, title, description], { prefix = '', admin = false } = 
   <link rel="stylesheet" href="${v('assets/css/party.css')}">
   <link rel="stylesheet" href="${v('assets/css/aurora.css')}">
   <link rel="stylesheet" href="${v('assets/css/christmas.css')}">
+  <link rel="stylesheet" href="${v('assets/css/admin-analytics.css')}">
   ${BOOT_STYLE}
 </head>
 <body data-page="${key}">
@@ -140,6 +144,8 @@ function page([file, key, title, description], { prefix = '', admin = false } = 
   <script src="${v('assets/js/premium.js')}" defer></script>
   <script src="${v('assets/js/party.js')}" defer></script>
   <script src="${v('assets/js/christmas.js')}" defer></script>
+  <script src="${v('assets/js/phase-c.js')}" defer></script>
+  <script src="${v('assets/js/admin-analytics.js')}" defer></script>
 </body>
 </html>
 `;
@@ -150,5 +156,8 @@ if (process.argv[1] === fileURLToPath(import.meta.url)) {
   const [adminFile, adminKey] = ['admin/index.html', 'admin'];
   mkdirSync(join(root, 'admin'), { recursive: true });
   writeFileSync(join(root, adminFile), page([adminFile, adminKey, 'Admin', 'KindMeet admin console for authorised staff.'], { prefix: '../', admin: true }));
-  console.log(`Generated ${PAGES.length + 1} pages.`);
+  // Separate admin login route (/admin/login.html). Not linked from
+  // any member page; noindex via the admin flag.
+  writeFileSync(join(root, 'admin/login.html'), page(['admin/login.html', adminKey, 'Admin sign in', 'KindMeet admin sign in for authorised staff.'], { prefix: '../', admin: true }));
+  console.log(`Generated ${PAGES.length + 2} pages.`);
 }

@@ -4,20 +4,20 @@
  * - Navigations AND JS/CSS: network first (revalidated), cache only as
  *   offline fallback. Serving JS stale-while-revalidate paired fresh
  *   HTML with stale scripts after rapid deploys and left users stuck on
- *   the loading screen; asset URLs are also versioned (?v=30, bump with
+ *   the loading screen; asset URLs are also versioned (?v=31, bump with
  *   ASSET_VERSION in scripts/generate-pages.mjs).
  * - Images/icons/locales: stale-while-revalidate, exact-URL match only.
  * Works from any base path (GitHub Pages project sites included) because all
  * URLs are resolved relative to the service worker's own location.
  */
-const VERSION = 'kindmeet-v30';
+const VERSION = 'kindmeet-v31';
 const url = (path) => new URL(path, self.location).toString();
 
 const CORE = [
   './', 'index.html', 'offline.html', 'manifest.webmanifest',
-  'assets/css/styles.css?v=30', 'assets/css/site.css?v=30', 'assets/css/upgrade.css?v=30', 'assets/css/redesign.css?v=30', 'assets/css/premium.css?v=30', 'assets/css/refined.css?v=30', 'assets/css/party.css?v=30', 'assets/css/aurora.css?v=30', 'assets/css/christmas.css?v=30',
-  'assets/js/i18n.js?v=30', 'assets/js/country-languages.json', 'locales/en.json', 'locales/sw.json',
-  'assets/js/config.js?v=30', 'assets/js/data.js?v=30', 'assets/js/ui.js?v=30', 'assets/js/app.js?v=30', 'assets/js/upgrade.js?v=30', 'assets/js/redesign.js?v=30', 'assets/js/premium.js?v=30', 'assets/js/party.js?v=30', 'assets/js/christmas.js?v=30',
+  'assets/css/styles.css?v=31', 'assets/css/site.css?v=31', 'assets/css/upgrade.css?v=31', 'assets/css/redesign.css?v=31', 'assets/css/premium.css?v=31', 'assets/css/refined.css?v=31', 'assets/css/party.css?v=31', 'assets/css/aurora.css?v=31', 'assets/css/christmas.css?v=31', 'assets/css/admin-analytics.css?v=31',
+  'assets/js/i18n.js?v=31', 'assets/js/country-languages.json', 'locales/en.json', 'locales/sw.json',
+  'assets/js/config.js?v=31', 'assets/js/data.js?v=31', 'assets/js/ui.js?v=31', 'assets/js/app.js?v=31', 'assets/js/upgrade.js?v=31', 'assets/js/redesign.js?v=31', 'assets/js/premium.js?v=31', 'assets/js/party.js?v=31', 'assets/js/christmas.js?v=31', 'assets/js/phase-c.js?v=31', 'assets/js/admin-analytics.js?v=31',
   'assets/icons/icon-192.png', 'assets/icons/icon-512.png', 'assets/icons/apple-touch-icon.png', 'assets/icons/favicon-64.png',
   'assets/images/hero.webp',
 ];
@@ -25,7 +25,7 @@ const CORE = [
 /* Public pages are cached lazily on first visit, then served offline. */
 /* Page shells only (no account data — that comes from the API, cross-origin
  * and never cached), so every page at least opens offline. */
-const PREFETCH = ['browse.html', 'discover.html', 'events.html', 'stores.html', 'membership.html', 'premium.html', 'faq.html', 'how-it-works.html', 'wallet.html', 'earnings.html', 'referrals.html', 'notifications.html', 'security.html', 'help.html', 'games.html', 'christmas.html', 'login.html', 'register.html', 'dashboard.html', 'likes.html', 'matches.html', 'messages.html', 'settings.html', 'profile.html', 'about.html', 'contact.html', 'privacy.html', 'terms.html', 'safety.html', 'verification.html', 'community.html', 'referrals.html', 'earnings.html'];
+const PREFETCH = ['browse.html', 'discover.html', 'events.html', 'stores.html', 'membership.html', 'premium.html', 'faq.html', 'how-it-works.html', 'wallet.html', 'earnings.html', 'referrals.html', 'notifications.html', 'security.html', 'help.html', 'games.html', 'christmas.html', 'login.html', 'register.html', 'forgot-password.html', 'reset-password.html', 'verify-email.html', 'dashboard.html', 'likes.html', 'matches.html', 'messages.html', 'settings.html', 'profile.html', 'about.html', 'contact.html', 'privacy.html', 'terms.html', 'safety.html', 'verification.html', 'community.html', 'referrals.html', 'earnings.html'];
 
 self.addEventListener('install', (event) => {
   event.waitUntil((async () => {
@@ -110,4 +110,36 @@ self.addEventListener('fetch', (event) => {
     return;
   }
   event.respondWith(staleWhileRevalidate(request));
+});
+
+/* Web Push: show the notification the server sent; clicking opens
+ * the in-app page it points at (same-origin paths only). */
+self.addEventListener('push', (event) => {
+  let payload = {};
+  try { payload = event.data ? event.data.json() : {}; } catch { payload = {}; }
+  const title = payload.title || 'KindMeet';
+  const target = typeof payload.url === 'string' && payload.url.startsWith('/')
+    ? payload.url.slice(1) : 'notifications.html';
+  event.waitUntil(self.registration.showNotification(title, {
+    body: payload.body || 'You have a new KindMeet notification.',
+    icon: url('assets/icons/icon-192.png'),
+    badge: url('assets/icons/favicon-64.png'),
+    tag: payload.category || 'kindmeet',
+    data: { url: url(target) },
+  }));
+});
+
+self.addEventListener('notificationclick', (event) => {
+  event.notification.close();
+  const target = event.notification.data?.url || url('notifications.html');
+  event.waitUntil((async () => {
+    const clients = await self.clients.matchAll({ type: 'window', includeUncontrolled: true });
+    const existing = clients.find((client) => client.url.startsWith(self.location.origin));
+    if (existing) {
+      await existing.focus();
+      if ('navigate' in existing) await existing.navigate(target).catch(() => {});
+      return;
+    }
+    await self.clients.openWindow(target);
+  })());
 });

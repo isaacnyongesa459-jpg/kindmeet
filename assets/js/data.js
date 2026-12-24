@@ -8,9 +8,9 @@
 
 const premiumFeatures = [
   { icon: 'zap', title: 'Profile Boost', text: 'Get shown to more people in your area for a limited time, when boosts are enabled for your plan.' },
-  { icon: 'heart', title: 'See Who Liked You', text: 'Open your Likes page to see members who liked your profile and like them back.' },
-  { icon: 'infinity', title: 'More Likes', text: 'Paid plans raise your daily like limits. Exact limits are shown with each plan.' },
-  { icon: 'star', title: 'Super Likes', text: 'Stand out with a Super Like that lets someone know you are sure.' },
+  { icon: 'heart', title: 'See Who Liked You', text: 'Premium members can open the Likes page to see who liked their profile and like them back.' },
+  { icon: 'infinity', title: 'Unlimited Swipes', text: 'Free accounts get 30 swipes a day. Premium removes the daily swipe limit.' },
+  { icon: 'star', title: 'Super Likes', text: 'Premium members stand out with a Super Like that lets someone know they are sure.' },
   { icon: 'sliders', title: 'Advanced Filters', text: 'Filter members by interests, location and age in Browse.' },
   { icon: 'shield', title: 'Safety Tools', text: 'Account security controls from the Security Centre, plus a safety team you can email.' },
 ];
@@ -32,8 +32,8 @@ const coreValues = [
 const faqs = [
   { q: 'Do I need an account to explore KindMeet?', a: 'You can read about KindMeet, membership plans and safety without an account. Member profiles, likes, matches and messages are private, so those need a free account.' },
   { q: 'Is KindMeet free to use?', a: 'Yes. You can create a free profile, discover members and match without paying. Paid plans and coin packages are optional and are priced on the Membership and Wallet pages.' },
-  { q: 'How does KindMeet keep me safe?', a: 'Keep personal details private until you trust someone, meet in a public place for a first date, and email Kindmeet.love@gmail.com if someone makes you uncomfortable. In-app blocking and reporting are not available yet.' },
-  { q: 'How do payments work?', a: 'When payments are enabled, coin packages and plans are paid through PayPal. KindMeet confirms your purchase on the server after PayPal completes — never from the browser alone. If PayPal is not configured yet, checkout is shown as unavailable and nothing is charged.' },
+  { q: 'How does KindMeet keep me safe?', a: 'Keep personal details private until you trust someone, meet in a public place for a first date, and email Kindmeet.love@gmail.com if someone makes you uncomfortable. You can block or report any member from their profile, a match or a conversation; blocking stops likes, matches and messages in both directions.' },
+  { q: 'How do payments work?', a: 'Plans and coins can be paid from your USD wallet or directly with PayPal. Wallet deposits are available through PayPal and, when configured on the server, M-Pesa and PesaPal. KindMeet confirms every payment on the server after the provider completes — never from the browser alone. If a payment method is not configured yet, it is shown as unavailable and nothing is charged.' },
   { q: 'Can I cancel my subscription?', a: 'Yes. Cancel from the Membership page; your plan stays active until the end of the current billing period.' },
   { q: 'How do I delete my account?', a: 'Go to the Security Centre and choose Delete account. Deletion is permanent.' },
   { q: 'Is there an age requirement?', a: 'Yes. KindMeet is strictly for adults aged 18 and over. We verify date of birth during registration.' },

@@ -16,6 +16,26 @@ const page = document.body.dataset.page || 'home';
 
 const connected = () => Boolean(API_BASE);
 
+/* Referral attribution: a ?ref=CODE link (from Referrals / Tap Game
+ * friends) is captured on whatever page it lands on and persisted on
+ * this device until registration completes, so navigating around the
+ * site first does not lose the inviter. The register form shows the
+ * code (editable) and sends it as referralCode; the server validates
+ * it and credits rewards — the browser never awards anything. */
+const REFERRAL_STORAGE_KEY = 'kindmeet_referral_code';
+const cleanReferralCode = (value) => {
+  const code = String(value || '').trim().toUpperCase();
+  return /^[A-Z0-9-]{3,40}$/.test(code) ? code : '';
+};
+function captureReferralCode() {
+  try {
+    const fromUrl = cleanReferralCode(new URLSearchParams(location.search).get('ref'));
+    if (fromUrl) localStorage.setItem(REFERRAL_STORAGE_KEY, fromUrl);
+    return fromUrl || cleanReferralCode(localStorage.getItem(REFERRAL_STORAGE_KEY));
+  } catch { return ''; }
+}
+const storedReferralCode = captureReferralCode();
+
 let refreshPromise = null;
 let slowNoticeShown = false;
 let serverAwake = false;
@@ -117,6 +137,7 @@ function persistRealSession(user) {
     name: user.profile?.displayName || user.displayName || user.email,
     email: user.email,
     role: user.role || '',
+    adminRole: user.adminRole || '',
   }));
 }
 
@@ -191,6 +212,30 @@ const messageFor = (error) => ({
   INSUFFICIENT_FUNDS: 'Your wallet balance is not enough for this. Deposit more USD first — nothing was charged.',
   RECIPIENT_NOT_FOUND: 'No member was found for that ID, referral code or email.',
   SELF_TRANSFER: 'You cannot send money to yourself.',
+  EMAIL_NOT_CONFIGURED: 'Email is not set up on KindMeet yet, so no email was sent. Please contact Kindmeet.love@gmail.com for help with your account.',
+  EMAIL_SEND_FAILED: 'KindMeet could not send that email just now. Nothing was sent — please try again shortly.',
+  INVALID_OR_EXPIRED_TOKEN: 'That link is invalid or has expired. Request a new one and try again.',
+  RATE_LIMITED: 'Too many attempts. Please wait a few minutes and try again.',
+  BLOCKED: 'You cannot contact this member because one of you has blocked the other.',
+  CANNOT_BLOCK_SELF: 'You cannot block yourself.',
+  CANNOT_REPORT_SELF: 'You cannot report yourself.',
+  PHOTOS_NOT_CONFIGURED: 'Photo uploads are not available yet. Your profile has not changed.',
+  PHOTO_LIMIT_REACHED: 'You have reached the photo limit. Remove a photo before adding another.',
+  PHOTO_UPLOAD_FAILED: 'That photo could not be uploaded. Your profile has not changed.',
+  PHOTO_DELETE_FAILED: 'That photo could not be removed just now. It is still on your profile.',
+  PHOTO_NOT_FOUND: 'That photo is no longer on your profile.',
+  PREMIUM_REQUIRED: 'That is a Premium feature. Upgrade on the Membership page to unlock it.',
+  DAILY_SWIPE_LIMIT_REACHED: 'You have reached today’s free swipe limit. Premium members swipe without a daily limit — or come back tomorrow.',
+  INVALID_REFERRAL_CODE: 'That referral code is not valid. Check it, or clear it to register without one.',
+  MPESA_NOT_CONFIGURED: 'M-Pesa deposits are not available yet. Nothing was charged.',
+  PESAPAL_NOT_CONFIGURED: 'PesaPal deposits are not available yet. Nothing was charged.',
+  PUSH_NOT_CONFIGURED: 'Push notifications are not available yet.',
+  SOCIAL_NOT_CONFIGURED: 'Social publishing is not configured yet — nothing was published.',
+  ALREADY_VERIFIED: 'Your profile is already verified.',
+  VERIFICATION_PENDING: 'Your verification request is already being reviewed.',
+  MPESA_ERROR: 'M-Pesa could not start that deposit. Nothing was charged — please try again.',
+  PESAPAL_ERROR: 'PesaPal could not start that deposit. Nothing was charged — please try again.',
+  INVALID_PHONE_NUMBER: 'Enter a valid Kenyan M-Pesa phone number, for example 0712 345 678.',
 }[error.message] || (connected() ? 'Something went wrong. Please try again.' : 'The KindMeet API is not connected yet. Set apiBase in assets/js/config.js after deploying the backend.'));
 
 function escapeHtml(value) {
@@ -240,7 +285,8 @@ function normalizeRealProfile(record) {
       interests: Array.isArray(pr.interests) ? pr.interests : [],
       photo: safePhotoUrl(record.photos?.[0]?.publicUrl),
       photoPosition: 'center',
-      verified: Boolean(pr.verified || pr.isVerified),
+      verified: Boolean(pr.verified || pr.isVerified || record.isVerified || record.verifiedBadge),
+      isPremium: Boolean(record.isPremium || pr.isPremium || record.premiumBadge),
       online: false,
       lastActive: 'KindMeet member',
     },
@@ -263,7 +309,7 @@ function getPublicConfig(timeoutMs) {
   }
   return publicConfigPromise;
 }
-window.KindMeet = { api, getPublicConfig, messageFor, escapeHtml };
+window.KindMeet = { api, getPublicConfig, messageFor, escapeHtml, openSafetyDialog };
 
 /* ------------------------------------------------------------------ */
 /* Reusable blocks                                                      */
@@ -286,7 +332,7 @@ function profileCard(profile, { compact = false } = {}) {
   return `<article class="card profile-card" data-profile-id="${escapeHtml(profile.id)}" data-age="${p.age || ''}" data-name="${name}">
     <a class="profile-image${photo ? '' : ' no-photo'}" href="profile.html?id=${encodeURIComponent(profile.id)}" style="${style}" aria-label="View profile of ${name}">
       ${photo ? '' : `<span class="photo-fallback">${icon('user', 40)}</span>`}
-      <span class="photo-badges"><span class="badge-member">Member</span>${p.verified ? `<span class="badge-verified">${icon('shield', 12)} Verified</span>` : ''}</span>
+      <span class="photo-badges"><span class="badge-member">Member</span>${p.isPremium ? `<span class="badge-premium">${icon('crown', 12)} Premium</span>` : ''}${p.verified ? `<span class="badge-verified">${icon('shield', 12)} Verified</span>` : ''}</span>
       <div class="profile-info"><h3>${name}</h3><span>${icon('map', 13)} ${escapeHtml([p.city, p.country].filter(Boolean).join(', ') || 'Location hidden')}</span></div>
     </a>
     <div class="profile-body">
@@ -298,8 +344,145 @@ function profileCard(profile, { compact = false } = {}) {
         <button class="btn btn-soft" type="button" data-action="message" data-id="${escapeHtml(profile.id)}" data-name="${name}">${icon('message', 16)} Message</button>
         <button class="btn btn-primary grow" type="button" data-action="like" data-id="${escapeHtml(profile.id)}" data-name="${name}">${icon('heart', 16)} Like</button>
       </div>
+      ${safetyButtons(profile.id, p.name || 'this member')}
     </div>
   </article>`;
+}
+
+
+/* ------------------------------------------------------------------ */
+/* Safety: block / report                                               */
+/* ------------------------------------------------------------------ */
+
+const REPORT_CATEGORIES = [
+  ['harassment', 'Harassment or abuse'],
+  ['scam', 'Scam or asking for money'],
+  ['fake', 'Fake profile or impersonation'],
+  ['inappropriate', 'Inappropriate content or behaviour'],
+  ['other', 'Something else'],
+];
+
+// Small Block / Report buttons shown on member cards and profiles.
+const safetyButtons = (id, name, conversationId = '') => `
+  <span class="safety-actions">
+    <button class="btn btn-soft btn-sm" type="button" data-action="report" data-id="${escapeHtml(id)}" data-name="${escapeHtml(name)}" data-conversation="${escapeHtml(conversationId)}">${icon('shield', 14)} Report</button>
+    <button class="btn btn-soft btn-sm" type="button" data-action="block" data-id="${escapeHtml(id)}" data-name="${escapeHtml(name)}" data-conversation="${escapeHtml(conversationId)}">Block</button>
+  </span>`;
+
+function closeSafetyDialog() {
+  document.getElementById('safety-dialog-root')?.remove();
+  document.body.classList.remove('no-scroll');
+}
+
+// Accessible confirm dialog for blocking and reporting. Nothing is
+// sent until the member confirms; the API result decides the toast.
+function openSafetyDialog({ targetId, name = 'this member', mode = 'block', conversationId = '', onDone } = {}) {
+  if (!targetId) return;
+  closeSafetyDialog();
+  const root = document.createElement('div');
+  root.id = 'safety-dialog-root';
+  const isReport = mode === 'report';
+  root.innerHTML = `
+    <div class="modal-backdrop" data-safety-close></div>
+    <div class="modal-card safety-dialog" role="dialog" aria-modal="true" aria-labelledby="safety-dialog-title" tabindex="-1">
+      <button class="modal-x" type="button" data-safety-close aria-label="Close">${icon('close', 20)}</button>
+      <h2 id="safety-dialog-title">${isReport ? `Report ${escapeHtml(name)}` : `Block ${escapeHtml(name)}?`}</h2>
+      ${isReport ? `
+      <form id="safety-report-form">
+        <p class="muted">Tell the KindMeet team what happened. ${escapeHtml(name)} will not be told who reported them.</p>
+        <fieldset class="safety-categories">
+          <legend>Reason</legend>
+          ${REPORT_CATEGORIES.map(([value, label], i) => `
+            <label class="consent"><input type="radio" name="reason" value="${value}"${i === 0 ? ' required' : ''}> ${label}</label>`).join('')}
+        </fieldset>
+        <label class="form-label" for="safety-details">Details (optional)</label>
+        <textarea class="input" id="safety-details" name="details" rows="3" maxlength="1000" placeholder="Anything the team should know"></textarea>
+        <label class="consent"><input type="checkbox" name="alsoBlock" checked> Also block ${escapeHtml(name)} so they cannot contact me</label>
+        <div data-status class="notice" role="status"></div>
+        <div class="gate-actions">
+          <button class="btn btn-danger full" type="submit">Send report</button>
+          <button class="btn btn-outline full" type="button" data-safety-close>Cancel</button>
+        </div>
+      </form>` : `
+      <p class="muted">${escapeHtml(name)} will no longer see your profile, like you, match with you or message you. You can unblock them later in the Security Centre.</p>
+      <div data-status class="notice" role="status"></div>
+      <div class="gate-actions">
+        <button class="btn btn-danger full" type="button" data-safety-confirm-block>Block ${escapeHtml(name)}</button>
+        <button class="btn btn-outline full" type="button" data-safety-close>Cancel</button>
+      </div>`}
+    </div>`;
+  document.body.appendChild(root);
+  document.body.classList.add('no-scroll');
+  root.querySelector('.modal-card')?.focus();
+  const status = root.querySelector('[data-status]');
+  const finish = (message) => {
+    closeSafetyDialog();
+    toast(message, 'success', 4200);
+    if (typeof onDone === 'function') onDone();
+    else {
+      document.querySelectorAll(`.profile-card[data-profile-id="${CSS.escape(targetId)}"]`)
+        .forEach((card) => card.remove());
+    }
+  };
+  root.addEventListener('click', async (event) => {
+    if (event.target.closest('[data-safety-close]')) { closeSafetyDialog(); return; }
+    const confirm = event.target.closest('[data-safety-confirm-block]');
+    if (!confirm) return;
+    confirm.disabled = true;
+    try {
+      await api('/api/discover/blocks', { method: 'POST', body: JSON.stringify({ targetUserId: targetId }) });
+      finish(`${name} has been blocked. They can no longer contact you.`);
+    } catch (error) {
+      status.textContent = messageFor(error);
+      status.className = 'notice error';
+      confirm.disabled = false;
+    }
+  });
+  root.querySelector('#safety-report-form')?.addEventListener('submit', async (event) => {
+    event.preventDefault();
+    const form = event.target;
+    const data = Object.fromEntries(new FormData(form).entries());
+    if (!data.reason) {
+      status.textContent = 'Please choose a reason for your report.';
+      status.className = 'notice error';
+      return;
+    }
+    const button = form.querySelector('button[type=submit]');
+    button.disabled = true;
+    try {
+      const result = await api('/api/discover/reports', {
+        method: 'POST',
+        body: JSON.stringify({
+          targetUserId: targetId,
+          reason: data.reason,
+          details: (data.details || '').trim() || undefined,
+          conversationId: conversationId || undefined,
+          alsoBlock: Boolean(data.alsoBlock),
+        }),
+      });
+      finish(result.duplicate
+        ? 'You already reported this member recently — the team has your earlier report.'
+        : `Thank you. Your report about ${name} has been sent to the KindMeet team${result.blocked ? ' and they have been blocked' : ''}.`);
+    } catch (error) {
+      status.textContent = messageFor(error);
+      status.className = 'notice error';
+      button.disabled = false;
+    }
+  });
+  const onKey = (event) => {
+    if (event.key === 'Escape') { closeSafetyDialog(); document.removeEventListener('keydown', onKey); }
+  };
+  document.addEventListener('keydown', onKey);
+}
+
+async function unblockMember(targetId, name = 'this member', onDone) {
+  try {
+    await api(`/api/discover/blocks/${encodeURIComponent(targetId)}`, { method: 'DELETE' });
+    toast(`${name} has been unblocked.`, 'success');
+    if (typeof onDone === 'function') onDone();
+  } catch (error) {
+    toast(messageFor(error), 'error');
+  }
 }
 
 /* ------------------------------------------------------------------ */
@@ -403,12 +586,14 @@ function deckCard(p, depth) {
     <div class="deck-photo"${photo ? ` style="background-image:url('${photo}');background-position:${safePhotoPosition(pr.photoPosition)}"` : ''}>
       ${photo ? '' : `<span class="photo-fallback">${icon('user', 48)}</span>`}
       <div class="deck-shade"></div>
+      ${pr.isPremium ? `<span class="badge-premium deck-premium">${icon('crown', 12)} Premium</span>` : ''}
       <div class="deck-info"><h2>${escapeHtml(pr.displayName)}</h2><span>${icon('map', 14)} ${escapeHtml(place || 'Location hidden')} · ${escapeHtml(pr.lastActive || '')}</span><p>${escapeHtml(pr.intention || '')}</p></div>
       <span class="stamp like">LIKE</span><span class="stamp nope">PASS</span>
     </div>
   </article>`;
 }
 
+let discoverPremium = null;
 function deckHtml(list) {
   const deck = list.slice(0, 3).map((profile, i) => deckCard(profile, i)).reverse().join('');
   const controls = `<div class="deck-controls">
@@ -417,7 +602,13 @@ function deckHtml(list) {
     <button class="deck-btn super" type="button" data-action="superlike" data-id="${escapeHtml(list[0]?.id || '')}" data-name="${escapeHtml(list[0]?.profile?.name || '')}" aria-label="Super like">${icon('star', 22)}</button>
     <button class="deck-btn like" type="button" data-action="like" data-id="${escapeHtml(list[0]?.id || '')}" data-name="${escapeHtml(list[0]?.profile?.name || '')}" aria-label="Like">${icon('heart', 28)}</button>
   </div>`;
-  return `<div class="deck" id="deck">${deck}</div>${controls}<p class="deck-hint">Tip: use ← and → keys. ${list.length} member${list.length === 1 ? '' : 's'} left.</p>`;
+  const top = list[0];
+  const safety = top ? `<div class="deck-safety">${safetyButtons(top.id, top.profile?.name || 'this member')}</div>` : '';
+  const swipeHint = discoverPremium && !discoverPremium.isPremium
+    && discoverPremium.swipesRemainingToday != null
+    ? ` ${discoverPremium.swipesRemainingToday} free swipe${discoverPremium.swipesRemainingToday === 1 ? '' : 's'} left today (Premium is unlimited).`
+    : '';
+  return `<div class="deck" id="deck">${deck}</div>${controls}${safety}<p class="deck-hint">Tip: use ← and → keys. ${list.length} member${list.length === 1 ? '' : 's'} left.${swipeHint}</p>`;
 }
 
 async function hydrateDiscover() {
@@ -425,7 +616,8 @@ async function hydrateDiscover() {
   if (!host || host.dataset.loading) return;
   host.dataset.loading = '1';
   try {
-    const { profiles } = await api('/api/discover');
+    const { profiles, premium } = await api('/api/discover');
+    discoverPremium = premium || null;
     const list = (profiles || []).filter((r) => r.profile).map(normalizeRealProfile);
     host.innerHTML = list.length ? deckHtml(list) : emptyState({
       iconName: 'sparkles',
@@ -580,7 +772,7 @@ async function hydrateProfileDetail(id) {
     host.innerHTML = `<div class="detail-grid">
       <figure class="detail-photo"${p.photo ? ` style="background-image:url('${p.photo}');background-position:center"` : ''}>
         ${p.photo ? '' : `<span class="photo-fallback">${icon('user', 48)}</span>`}
-        <figcaption>${p.verified ? `<span class="badge-verified">${icon('shield', 12)} Verified</span>` : ''}</figcaption>
+        <figcaption>${p.isPremium ? `<span class="badge-premium">${icon('crown', 12)} Premium</span>` : ''}${p.verified ? `<span class="badge-verified">${icon('shield', 12)} Verified</span>` : ''}</figcaption>
       </figure>
       <div class="detail-body">
         <div class="eyebrow">${escapeHtml(p.intention || 'KindMeet member')}</div>
@@ -594,6 +786,7 @@ async function hydrateProfileDetail(id) {
           <button class="btn btn-outline" type="button" data-action="message" data-id="${escapeHtml(profile.id)}" data-name="${name}">${icon('message', 18)} Message</button>
         </div>
         <p class="muted small">${icon('lock', 14)} Messaging opens when you match.</p>
+        <div class="detail-safety"><h2>Safety</h2><p class="muted small">If this member makes you uncomfortable, report or block them. Blocking stops likes, matches and messages in both directions.</p>${safetyButtons(profile.id, p.name || 'this member')}</div>
       </div>
     </div>`;
   } catch (error) {
@@ -645,7 +838,7 @@ async function hydrateMatches() {
       const chat = m.conversation?.id
         ? `<a class="btn btn-soft btn-sm" href="messages.html?chat=${encodeURIComponent(m.conversation.id)}">${icon('message', 15)} Open conversation</a>`
         : '<span class="muted small">Conversation is being set up.</span>';
-      return `<article class="card match-row">${avatarHtml(other)}<div class="match-main"><div class="match-top"><h3>${escapeHtml(other.profile.displayName)}</h3><span class="muted small">${escapeHtml(when)}</span></div><p class="muted chat-preview">${escapeHtml([other.profile.city, other.profile.country].filter(Boolean).join(', ') || other.profile.intention || 'KindMeet member')}</p>${chat}</div></article>`;
+      return `<article class="card match-row">${avatarHtml(other)}<div class="match-main"><div class="match-top"><h3>${escapeHtml(other.profile.displayName)}</h3><span class="muted small">${escapeHtml(when)}</span></div><p class="muted chat-preview">${escapeHtml([other.profile.city, other.profile.country].filter(Boolean).join(', ') || other.profile.intention || 'KindMeet member')}</p><div class="inline-actions">${chat}${safetyButtons(other.id, other.profile.name || 'this member', m.conversation?.id || '')}</div></div></article>`;
     }).join('')}</div>`;
   } catch (error) {
     host.innerHTML = errorPanel(error, 'retry-matches');
@@ -667,7 +860,7 @@ async function hydrateConversations() {
       const other = normalizeRealProfile(otherMember?.user || { id: '', profile: {} });
       const last = c.messages?.[0];
       const preview = last ? `${last.senderId === myUserId() ? 'You: ' : ''}${last.body}` : 'Say hello — you matched!';
-      return `<a class="card match-row link-row" href="messages.html?chat=${encodeURIComponent(c.id)}">${avatarHtml(other)}<div class="match-main"><div class="match-top"><h3>${escapeHtml(other.profile.displayName)}</h3></div><p class="muted chat-preview">${escapeHtml(preview)}</p></div></a>`;
+      return `<article class="card match-row">${avatarHtml(other)}<div class="match-main"><div class="match-top"><h3>${escapeHtml(other.profile.displayName)}</h3>${c.blocked ? '<span class="tag">Blocked</span>' : ''}</div><p class="muted chat-preview">${escapeHtml(preview)}</p><div class="inline-actions"><a class="btn btn-soft btn-sm" href="messages.html?chat=${encodeURIComponent(c.id)}">${icon('message', 15)} Open conversation</a>${other.id ? safetyButtons(other.id, other.profile.name || 'this member', c.id) : ''}</div></div></article>`;
     }).join('')}</div>`;
   } catch (error) {
     host.innerHTML = errorPanel(error, 'retry-messages');
@@ -742,10 +935,48 @@ async function connectChatSocket(conversationId) {
   } catch { fallback(); }
 }
 
+async function hydrateChatMeta(conversationId) {
+  const safetyHost = document.getElementById('chat-safety');
+  const banner = document.getElementById('chat-blocked-banner');
+  if (!safetyHost && !banner) return;
+  try {
+    const { conversations } = await api('/api/messages/conversations');
+    const conversation = (conversations || []).find((c) => String(c.id) === String(conversationId));
+    if (!conversation) return;
+    const otherMember = (conversation.members || []).find((m) => m.user?.id !== myUserId());
+    const other = normalizeRealProfile(otherMember?.user || { id: '', profile: {} });
+    const title = document.getElementById('chat-title');
+    if (title && other.profile.name) title.textContent = other.profile.name;
+    if (safetyHost && other.id) {
+      safetyHost.innerHTML = conversation.blockedByMe
+        ? `<button class="btn btn-soft btn-sm" type="button" data-action="unblock" data-id="${escapeHtml(other.id)}" data-name="${escapeHtml(other.profile.name || 'this member')}">Unblock</button>
+           <button class="btn btn-soft btn-sm" type="button" data-action="report" data-id="${escapeHtml(other.id)}" data-name="${escapeHtml(other.profile.name || 'this member')}" data-conversation="${escapeHtml(conversationId)}">${icon('shield', 14)} Report</button>`
+        : safetyButtons(other.id, other.profile.name || 'this member', conversationId);
+    }
+    if (banner) {
+      banner.innerHTML = conversation.blocked
+        ? `<div class="notice error" role="status">${conversation.blockedByMe
+          ? `You blocked ${escapeHtml(other.profile.name || 'this member')}. Messages cannot be sent in this conversation.`
+          : 'Messages cannot be sent in this conversation because one of you has blocked the other.'}</div>`
+        : '';
+    }
+    document.querySelectorAll('[data-call-kind]').forEach((button) => {
+      if (other.id) { button.dataset.peerId = other.id; button.dataset.peerName = other.profile.name || 'your match'; }
+      button.disabled = Boolean(conversation.blocked);
+    });
+    const form = document.getElementById('real-chat-form');
+    if (form && conversation.blocked) {
+      form.querySelector('input[name=message]').disabled = true;
+      form.querySelector('button[type=submit]').disabled = true;
+    }
+  } catch { /* meta is best-effort; sending still enforces blocks server-side */ }
+}
+
 async function hydrateChat(conversationId) {
   const host = document.getElementById('real-bubbles');
   if (!host || host.dataset.loading) return;
   host.dataset.loading = '1';
+  hydrateChatMeta(conversationId);
   try {
     host.innerHTML = '';
     const messages = await loadChatHistory(conversationId);
@@ -764,7 +995,7 @@ async function hydrateMyProfile() {
     const { profile } = await api('/api/profile/me');
     const place = [profile.city, profile.country].filter(Boolean).join(', ');
     host.innerHTML = `<div class="dash-avatar lg">${escapeHtml((profile.displayName || 'K').charAt(0).toUpperCase())}</div>
-      <h2>${escapeHtml(profile.displayName || 'KindMeet member')}</h2>
+      <h2>${escapeHtml(profile.displayName || 'KindMeet member')}${profile.isPremium ? ` <span class="badge-premium">${icon('crown', 12)} Premium</span>` : ''}</h2>
       <p class="muted">${escapeHtml(place || 'Location not set')}${profile.intention ? ` · ${escapeHtml(profile.intention)}` : ''}</p>
       <p class="muted">${escapeHtml(profile.bio || 'Your bio will appear here once you add one in Settings.')}</p>
       ${(profile.interests || []).length ? `<div class="tags">${profile.interests.map((t) => `<span class="tag">${escapeHtml(t)}</span>`).join('')}</div>` : ''}
@@ -804,8 +1035,12 @@ function chatThread(conversationId) {
   return layout(`<main class="page" id="main">
     <a class="back-link" href="messages.html">${icon('arrow', 16)} Back to messages</a>
     <section class="card chat card-thread">
-      <header class="chat-head"><div><h2>Conversation</h2><span class="muted small" id="chat-live-note">Connecting…</span></div>
-      <button class="btn btn-soft btn-sm" type="button" data-action="retry-chat">Refresh</button></header>
+      <header class="chat-head"><div><h2 id="chat-title">Conversation</h2><span class="muted small" id="chat-live-note">Connecting…</span></div>
+      <div class="inline-actions"><span id="chat-safety"></span>
+      <button class="btn btn-soft btn-sm" type="button" data-call-kind="voice" aria-label="Voice call" title="Voice call">${icon('phone', 15)} <span data-i18n="call.voice">Voice</span></button>
+      <button class="btn btn-soft btn-sm" type="button" data-call-kind="video" aria-label="Video call" title="Video call">${icon('video', 15)} <span data-i18n="call.video">Video</span></button>
+      <button class="btn btn-soft btn-sm" type="button" data-action="retry-chat">Refresh</button></div></header>
+      <div id="chat-blocked-banner"></div>
       <div class="bubbles" id="real-bubbles">${loadingPanel('Loading messages…')}</div>
       <form class="chat-input" id="real-chat-form" data-conversation="${escapeHtml(conversationId)}"><input class="input" name="message" placeholder="Write a message…" aria-label="Message" maxlength="4000" required><button class="btn btn-primary" type="submit">Send</button></form>
     </section>
@@ -834,12 +1069,18 @@ async function hydrateLikes() {
       ? `<div class="grid">${list.map((profile) => profileCard(profile)).join('')}</div>`
       : emptyState({ iconName: 'heart', title: 'No likes yet', text: 'When another member likes your profile, they will appear here. Like them back to match.', action: '<a class="btn btn-primary" href="discover.html">Go to Discover</a>' });
   } catch (error) {
-    host.innerHTML = errorPanel(error, 'retry-likes');
+    host.innerHTML = error.message === 'PREMIUM_REQUIRED'
+      ? emptyState({
+        iconName: 'crown', title: 'See who liked you with Premium',
+        text: 'Likes received is a Premium feature. Upgrade to see everyone who liked your profile and like them back. Your matches and messages stay available on the free plan.',
+        action: '<a class="btn btn-primary" href="membership.html">View Premium plans</a>',
+      })
+      : errorPanel(error, 'retry-likes');
   } finally { delete host.dataset.loading; }
 }
 
 function likesPage() {
-  if (!isSignedIn()) return lockedPage('Likes', 'See everyone who liked your profile and like them back.', 'likes');
+  if (!isSignedIn()) return lockedPage('Likes', 'Premium members can see everyone who liked their profile and like them back.', 'likes');
   setTimeout(hydrateLikes, 0);
   return layout(`<main class="page" id="main">${pageHero('Likes', 'People who liked you', 'Like them back to start a conversation.')}
     <div id="real-likes">${loadingPanel('Loading your likes…')}</div></main>`, 'likes');
@@ -866,10 +1107,15 @@ async function hydrateDashboard() {
   ]);
   const count = (result, key) => (result.status === 'fulfilled' ? (result.value[key]?.length ?? null) : null);
   const subscription = subscriptionResult.status === 'fulfilled' ? (subscriptionResult.value.subscription ?? subscriptionResult.value) : null;
-  const planName = subscriptionResult.status !== 'fulfilled' ? '—' : (subscription?.plan?.name || subscription?.planName || subscription?.planId || 'Free');
+  const planName = subscriptionResult.status !== 'fulfilled' ? '—'
+    : subscription?.isPremium
+      ? (subscription?.plan?.name || subscription?.planName || subscription?.planId || subscription?.plan || 'Premium')
+      : subscription?.status === 'expired' ? 'Free (Premium expired)' : 'Free';
   const stats = [
     ['Matches', count(matchesResult, 'matches')],
-    ['Likes received', likesResult.status === 'fulfilled' ? likesRecords(likesResult.value).length : null],
+    ['Likes received', likesResult.status === 'fulfilled'
+      ? likesRecords(likesResult.value).length
+      : likesResult.reason?.message === 'PREMIUM_REQUIRED' ? 'Premium' : null],
     ['Conversations', count(conversationsResult, 'conversations')],
     ['Plan', planName],
     ['Wallet (USD)', walletResult.status === 'fulfilled' && walletResult.value.balanceUsdCents != null
@@ -896,7 +1142,7 @@ async function hydrateDashboard() {
         <p class="muted">Deposit USD, send money, buy coins or premium from your wallet, invite friends and track earnings.</p>
         <div class="inline-actions"><a class="btn btn-soft" href="wallet.html">Wallet</a><a class="btn btn-outline" href="referrals.html">Referrals</a></div></section>
       <section class="card panel plan-card"><div class="panel-head"><h2>Your plan</h2><span class="tag">${escapeHtml(planName)}</span></div>
-        <p class="muted">Upgrade for more likes, Super Likes and advanced filters.</p><a class="btn btn-primary" href="membership.html">View plans</a></section>
+        <p class="muted">Upgrade to see who liked you, swipe without a daily limit and send Super Likes.</p><a class="btn btn-primary" href="membership.html">View plans</a></section>
     </div>`;
   delete host.dataset.loading;
 }
@@ -924,10 +1170,10 @@ function settingsPage() {
   const session = getSession();
   const languagePanel = `<section class="card panel language-panel" id="language" aria-labelledby="language-heading">
       <h2 id="language-heading" data-i18n="language.settingsTitle">Language</h2>
-      <p class="muted" data-i18n="language.settingsDescription">Choose the language you prefer. English is the default; other translations are currently a preview and some content may remain in English.</p>
+      <p class="muted" data-i18n="language.settingsDescription">Choose the language you prefer. English is the default; Kiswahili covers the main screens and some content may remain in English.</p>
       <label class="form-label" for="language-select" data-i18n="language.selectLabel">Display language</label>
-      <select class="select" id="language-select" aria-describedby="language-status"><option value="en">English — complete</option><option value="sw">Kiswahili — preview</option></select>
-      <p class="muted small" id="language-status" data-i18n="language.preview">Preview — some screens remain in English</p>
+      <select class="select" id="language-select" aria-describedby="language-status"><option value="en">English — complete</option><option value="sw">Kiswahili</option></select>
+      <p class="muted small" id="language-status" data-i18n="language.preview">Kiswahili covers the main screens — some content may remain in English</p>
     </section>`;
   const preferencesPanel = `<section class="card panel preferences-panel" aria-labelledby="preferences-heading">
       <h2 id="preferences-heading">Country, Currency &amp; Appearance</h2>
@@ -939,12 +1185,14 @@ function settingsPage() {
       </div>
       <p class="notice" role="status" id="settings-save-status">Preferences are stored on this device only.</p>
     </section>
-    <section class="card panel preferences-panel" id="notifications" aria-labelledby="notification-heading"><h2 id="notification-heading">Notifications</h2>
-      <p class="muted">Your matches, likes and messages appear in your KindMeet notifications. Push, email and SMS alerts are not available yet.</p>
-      <a class="btn btn-soft" href="notifications.html">Open notifications</a>
+    <section class="card panel preferences-panel" id="notifications" aria-labelledby="notification-heading"><h2 id="notification-heading" data-i18n="notifications.title">Notifications</h2>
+      <p class="muted" data-i18n="notifications.intro">Your matches, likes and messages appear in your KindMeet notifications.</p>
+      <div id="push-settings"><p class="muted">Loading push notification settings…</p></div>
+      <a class="btn btn-soft" href="notifications.html" data-i18n="notifications.open">Open notifications</a>
     </section>`;
   if (!session) return layout(`<main class="page" id="main">${pageHero('Settings', 'Settings', 'Manage your preferences.')}${languagePanel}${preferencesPanel}${socialPanelMarkup()}<section class="card panel"><h2>Account settings</h2><p class="muted">Sign in or create an account to manage your profile and privacy settings.</p><a class="btn btn-primary" href="login.html">Log in</a> <a class="btn btn-outline" href="register.html">Create account</a></section></main>`, 'settings');
   setTimeout(hydrateSettingsProfile, 0);
+  setTimeout(hydratePhotoManager, 0);
   return layout(`<main class="page" id="main">${pageHero('Settings', 'Edit your profile', 'Update your details and choose how others see you.')}
     ${languagePanel}${preferencesPanel}${socialPanelMarkup()}
     <div class="settings-grid">
@@ -960,11 +1208,13 @@ function settingsPage() {
       </form>
       <div>
         <form class="card panel" id="photo-form">
-          <h2>Profile photo</h2>
-          <p class="muted">Upload a clear photo of yourself. Photos are stored by our image provider.</p>
-          <label class="form-label" for="pf-photo">Choose a photo</label>
-          <input class="input" id="pf-photo" name="photo" type="file" accept="image/*" required>
-          <button class="btn btn-primary" type="submit">Upload photo</button>
+          <h2>Your photos</h2>
+          <p class="muted">Add up to 10 clear photos of yourself (JPEG, PNG, WebP or GIF, 5 MB each). New photos are reviewed before other members can see them.</p>
+          <div id="photo-manager">${loadingPanel('Loading your photos…')}</div>
+          <div id="photo-uploads" aria-live="polite"></div>
+          <label class="form-label" for="pf-photo">Choose photos</label>
+          <input class="input" id="pf-photo" name="photo" type="file" accept="image/jpeg,image/png,image/webp,image/gif" multiple>
+          <button class="btn btn-primary" type="submit">Upload photos</button>
           <div data-status class="notice" role="status"></div>
         </form>
         <div class="card panel" id="privacy-preferences">
@@ -1000,7 +1250,7 @@ function howItWorks() {
     ${pageHero('How it works', 'Four steps to<br>something real.', 'KindMeet keeps dating simple, honest and kind — from your first profile to your first date.')}
     <ol class="steps steps-lg">${howItWorksSteps.map((s) => `<li><span class="step-no">${s.step}</span><h3>${s.title}</h3><p class="muted">${s.text}</p></li>`).join('')}</ol>
     <section class="section two-col">
-      <div class="card panel"><h2>${icon('heart', 20)} Matching</h2><p class="muted">When two people like each other, we create a match and open a private conversation. No one can message you unless you have matched — .</p><ul class="check-list"><li>Like and pass on profiles in Discover</li><li>Super Like to stand out</li><li>Super Like to stand out</li></ul></div>
+      <div class="card panel"><h2>${icon('heart', 20)} Matching</h2><p class="muted">When two people like each other, we create a match and open a private conversation. No one can message you unless you have matched — .</p><ul class="check-list"><li>Like and pass on profiles in Discover (30 free swipes a day)</li><li>Premium: unlimited swipes and Super Likes</li><li>Premium: see who liked your profile</li></ul></div>
       <div class="card panel"><h2>${icon('shield', 20)} Staying safe</h2><p class="muted">Meet in public for a first date, tell a friend where you are going, and choose a busy public place. If someone makes you uncomfortable, stop replying and email our safety team.</p><ul class="check-list"><li>Safety team contact in the Safety Centre</li><li>Meet in public for a first date</li><li>Quick exit on every page</li></ul><a class="btn btn-soft" href="safety.html">Visit Safety Centre</a></div>
     </section>
     <section class="section"><div class="section-head"><div><h2>Still have questions?</h2></div><a class="btn btn-outline" href="faq.html">Read the FAQ ${icon('arrow', 16)}</a></div></section>
@@ -1015,9 +1265,10 @@ function planComparison() {
   const rows = [
     ['Discover and browse member profiles', yes, yes],
     ['Match and message when interest is mutual', yes, yes],
-    ['See who liked your profile', yes, yes],
-    ['Daily likes', 'Standard limit', 'Higher limit'],
-    ['Super Likes to stand out', 'Standard', 'More'],
+    ['See who liked your profile', '—', yes],
+    ['Daily swipes', '30 per day', 'Unlimited'],
+    ['Super Likes to stand out', '—', yes],
+    ['Premium badge on your profile', '—', yes],
     ['Advanced filters in Browse', yes, yes],
     ['Profile Boost', '—', 'When enabled for your plan'],
     ['Pay from your USD wallet or with PayPal', '—', yes],
@@ -1040,7 +1291,7 @@ function membership() {
     <div class="plans" id="plans">${loadingPanel('Loading membership plans…')}</div>
     ${planComparison()}
     <section class="section card panel faq-panel"><h2>Membership FAQ</h2>
-      ${[['Can I cancel anytime?', 'Yes. Cancel above; your plan stays active until the end of the current period.'], ['How does paying from my wallet work?', 'Deposit USD into your KindMeet wallet with PayPal, then pay for plans and coins from that balance. You confirm every purchase before your wallet is charged, and KindMeet confirms it on the server.'], ['Is my payment secure?', 'Deposits and direct purchases run through PayPal. KindMeet confirms every payment on the server after PayPal completes — never from the browser alone.'], ['What if checkout is unavailable?', 'If PayPal is not configured yet, checkout is shown as unavailable and nothing is charged. The free plan keeps working.']].map(([q, a]) => `<details class="faq"><summary>${q}</summary><p class="muted">${a}</p></details>`).join('')}
+      ${[['Can I cancel anytime?', 'Yes. Cancel above; your plan stays active until the end of the current period.'], ['How does paying from my wallet work?', 'Deposit USD into your KindMeet wallet with PayPal, M-Pesa or PesaPal (when available), then pay for plans and coins from that balance. You confirm every purchase before your wallet is charged, and KindMeet confirms it on the server.'], ['Is my payment secure?', 'Deposits and direct purchases run through PayPal, M-Pesa or PesaPal. KindMeet confirms every payment on the server after the provider completes — never from the browser alone.'], ['What if checkout is unavailable?', 'If a payment method is not configured yet, it is shown as unavailable and nothing is charged. The free plan keeps working.']].map(([q, a]) => `<details class="faq"><summary>${q}</summary><p class="muted">${a}</p></details>`).join('')}
     </section>
   </main>`, 'membership');
 }
@@ -1163,6 +1414,39 @@ function infoPage(active, title, eyebrow, copy, extra = '') {
     <div class="inline-actions"><a class="btn btn-primary" href="browse.html">Browse profiles</a><a class="btn btn-outline" href="contact.html">Contact us</a></div></div></main>`, active);
 }
 
+function verificationPage() {
+  if (isSignedIn()) setTimeout(hydrateVerificationStatus, 0);
+  return layout(`<main class="page" id="main">${pageHero('Verification', 'Verification', 'Email verification protects your account. Request a verified badge and the KindMeet team will review your document privately.')}
+    <div class="card panel" style="max-width:760px">
+      <h2>Email verification</h2>
+      <div id="verification-status">${isSignedIn()
+        ? loadingPanel('Checking your email verification…')
+        : '<p class="muted">Sign in to see whether your email address is verified and to resend a verification link.</p><div class="inline-actions"><a class="btn btn-primary" href="login.html?next=verification.html">Sign in</a><a class="btn btn-outline" href="register.html">Create free account</a></div>'}</div>
+      <h2 data-i18n="verification.title">Verified badge</h2>
+      <div id="verification-request"><p class="muted">Loading verification status…</p></div>
+      <div class="inline-actions"><a class="btn btn-primary" href="safety.html">Visit the Safety Centre</a><a class="btn btn-outline" href="security.html">Security Centre</a></div>
+    </div></main>`, 'verification');
+}
+
+async function hydrateVerificationStatus() {
+  const host = document.getElementById('verification-status');
+  if (!host || host.dataset.loading) return;
+  host.dataset.loading = '1';
+  try {
+    const { user } = await api('/api/auth/me');
+    host.innerHTML = user.emailVerifiedAt
+      ? `<p>${icon('shield', 16)} <b>${escapeHtml(user.email)}</b> is verified.</p>`
+      : `<p class="muted"><b>${escapeHtml(user.email)}</b> is not verified yet. We will email you a link that works once and expires after 24 hours.</p>
+         <form id="resend-verify-form" novalidate>
+           <button class="btn btn-primary" type="submit">Send verification email</button>
+           <div data-status class="notice" role="status"></div>
+         </form>`;
+  } catch (error) {
+    host.innerHTML = errorPanel(error, 'retry-verification');
+  } finally { delete host.dataset.loading; }
+}
+
+
 /* ------------------------------------------------------------------ */
 /* Auth pages                                                           */
 /* ------------------------------------------------------------------ */
@@ -1186,12 +1470,12 @@ function auth(type) {
       <form id="auth-form" novalidate>
         <label class="form-label" for="auth-email">Email address</label><input class="input" id="auth-email" name="email" type="email" autocomplete="email" placeholder="you@example.com" required>
         <label class="form-label" for="auth-password">Password</label><input class="input" id="auth-password" name="password" type="password" minlength="12" autocomplete="${register ? 'new-password' : 'current-password'}" placeholder="Your password" required>${register ? '<span class="field-hint">At least 12 characters.</span>' : ''}
-        ${register ? '<label class="form-label" for="auth-name">Display name</label><input class="input" id="auth-name" name="displayName" autocomplete="name" placeholder="How you would like to be known" minlength="2" maxlength="80" required><label class="form-label" for="auth-dob">Date of birth</label><input class="input" id="auth-dob" name="birthDate" type="date" autocomplete="bday" required><label class="form-label" for="auth-country">Country</label><input class="input" id="auth-country" name="country" autocomplete="country-name" placeholder="Kenya" required><label class="form-label" for="auth-city">City</label><input class="input" id="auth-city" name="city" autocomplete="address-level2" placeholder="Nairobi" required><label class="consent"><input type="checkbox" name="consentToTerms" required> I am 18 or older and agree to the <a href="terms.html">terms</a> and <a href="privacy.html">privacy policy</a>.</label>' : ''}
+        ${register ? '<label class="form-label" for="auth-name">Display name</label><input class="input" id="auth-name" name="displayName" autocomplete="name" placeholder="How you would like to be known" minlength="2" maxlength="80" required><label class="form-label" for="auth-dob">Date of birth</label><input class="input" id="auth-dob" name="birthDate" type="date" autocomplete="bday" required><label class="form-label" for="auth-country">Country</label><input class="input" id="auth-country" name="country" autocomplete="country-name" placeholder="Kenya" required><label class="form-label" for="auth-city">City</label><input class="input" id="auth-city" name="city" autocomplete="address-level2" placeholder="Nairobi" required><label class="form-label" for="auth-referral">Referral code (optional)</label><input class="input" id="auth-referral" name="referralCode" autocomplete="off" placeholder="KM-XXXXXXXX" maxlength="40" value="' + escapeHtml(storedReferralCode) + '"><span class="field-hint">If a friend invited you, their code rewards them when you join.</span><label class="consent"><input type="checkbox" name="consentToTerms" required> I am 18 or older and agree to the <a href="terms.html">terms</a> and <a href="privacy.html">privacy policy</a>.</label>' : ''}
         <input type="hidden" name="next" value="${escapeHtml(next)}">
         <button class="btn btn-primary full btn-lg" type="submit" data-label="${register ? 'Create my profile →' : 'Sign in →'}">${register ? 'Create my profile →' : 'Sign in →'}</button>
         <div data-status class="notice" role="status">${connected() ? 'Connected to the KindMeet API.' : 'The KindMeet API is not configured, so sign-in is unavailable right now.'}</div>
       </form>
-      ${register ? '' : '<p class="muted small auth-forgot">Forgot your password? Self-service password reset is not available yet — email <a href="mailto:Kindmeet.love@gmail.com">Kindmeet.love@gmail.com</a> and we will help you recover your account.</p>'}
+      ${register ? '' : '<p class="muted small auth-forgot"><a href="forgot-password.html">Forgot your password?</a></p>'}
       <p class="muted auth-switch">${register ? 'Already a member?' : 'New to KindMeet?'} <a href="${register ? 'login' : 'register'}.html${nextQuery}">${register ? 'Sign in' : 'Create a free account'}</a></p>
       <p class="muted small">Not ready to sign up? <a href="browse.html">Keep browsing as a guest →</a></p>
     </section>
@@ -1202,11 +1486,189 @@ function auth(type) {
   </main>`, register ? 'register' : 'login');
 }
 
+/* Forgot / reset password and email verification pages. Tokens arrive
+ * in the URL fragment (#token=…) so they are not sent to the static
+ * host; they are stripped from the address bar after reading. */
+function tokenFromUrl() {
+  const fromHash = new URLSearchParams(location.hash.replace(/^#/, '')).get('token');
+  const token = fromHash || query('token') || '';
+  if (token) {
+    try { history.replaceState(null, '', location.pathname); } catch {}
+  }
+  return token;
+}
+
+function authShell(title, copy, inner, active) {
+  return layout(`<main class="page auth-page" id="main">
+    <section class="auth-card card">
+      <div class="eyebrow">KindMeet account</div>
+      <h1>${title}</h1>
+      <p class="muted">${copy}</p>
+      ${inner}
+    </section>
+    <aside class="auth-side">
+      <img src="assets/images/hero.webp" alt="A couple laughing together at a rooftop café at sunset" width="900" height="1125" loading="lazy">
+      <div class="auth-side-copy"><h3>Your account, protected.</h3><ul class="check-list"><li>Reset links expire after 1 hour</li><li>Links work once only</li><li>Resetting signs out every session</li></ul></div>
+    </aside>
+  </main>`, active);
+}
+
+function forgotPasswordPage() {
+  if (page === 'forgot') setTimeout(() => wakeServer(), 0);
+  return authShell('Forgot your password?',
+    'Enter the email you registered with and we will send you a link to choose a new password.',
+    `<form id="forgot-form" novalidate>
+       <label class="form-label" for="forgot-email">Email address</label>
+       <input class="input" id="forgot-email" name="email" type="email" autocomplete="email" placeholder="you@example.com" required>
+       <button class="btn btn-primary full btn-lg" type="submit">Send reset link</button>
+       <div data-status class="notice" role="status"></div>
+     </form>
+     <p class="muted auth-switch">Remembered it? <a href="login.html">Sign in</a></p>`, 'login');
+}
+
+function resetPasswordPage() {
+  const token = tokenFromUrl();
+  return authShell('Choose a new password',
+    token ? 'This link works once and expires 1 hour after it was sent. Resetting signs you out everywhere.'
+      : 'This page needs the reset link from your email. Request a new link below.',
+    token ? `<form id="reset-form" novalidate>
+       <input type="hidden" name="token" value="${escapeHtml(token)}">
+       <label class="form-label" for="reset-password">New password</label>
+       <input class="input" id="reset-password" name="password" type="password" autocomplete="new-password" minlength="12" required>
+       <span class="field-hint">At least 12 characters.</span>
+       <label class="form-label" for="reset-confirm">Confirm new password</label>
+       <input class="input" id="reset-confirm" name="confirm" type="password" autocomplete="new-password" minlength="12" required>
+       <button class="btn btn-primary full btn-lg" type="submit">Reset my password</button>
+       <div data-status class="notice" role="status"></div>
+     </form>`
+      : `<p><a class="btn btn-primary full" href="forgot-password.html">Request a reset link</a></p>`,
+    'login');
+}
+
+function verifyEmailPage() {
+  const token = tokenFromUrl();
+  const pending = query('pending');
+  let notice = '';
+  try {
+    const flash = sessionStorage.getItem('km_email_verification');
+    if (flash === 'sent') notice = 'We sent a verification link to your email address. Open it within 24 hours to verify.';
+    else if (flash === 'unavailable') notice = 'Email verification is not available yet because email is not set up on KindMeet. Your account works normally — you can verify later from the Security Centre once email is enabled.';
+    else if (flash === 'failed') notice = 'We could not send your verification email just now. You can resend it below or later from the Security Centre.';
+    if (flash) sessionStorage.removeItem('km_email_verification');
+  } catch {}
+  const next = safeNext(query('next'));
+  return authShell('Verify your email',
+    token ? 'Tap the button below to verify this email address for your KindMeet account.'
+      : 'Verifying your email helps you recover your account if you forget your password.',
+    `${notice ? `<div class="notice" role="status">${escapeHtml(notice)}</div>` : ''}
+     ${token ? `<form id="verify-form" novalidate>
+       <input type="hidden" name="token" value="${escapeHtml(token)}">
+       <button class="btn btn-primary full btn-lg" type="submit">Verify my email</button>
+       <div data-status class="notice" role="status"></div>
+     </form>` : ''}
+     ${isSignedIn() ? `<form id="resend-verify-form" novalidate>
+       <button class="btn btn-outline full" type="submit">Resend verification email</button>
+       <div data-status class="notice" role="status"></div>
+     </form>
+     <p class="muted auth-switch"><a href="${escapeHtml(next)}">Continue to KindMeet</a></p>`
+      : `<p class="muted auth-switch">Already verified? <a href="login.html">Sign in</a></p>`}
+     ${pending && !isSignedIn() ? '<p class="muted small">Sign in to resend your verification email.</p>' : ''}`,
+    'login');
+}
+
+async function submitForgot(formData) {
+  const email = String(formData.get('email') || '').trim();
+  const status = document.querySelector('#forgot-form [data-status]');
+  try {
+    const result = await withColdStartRetry('password reset', () =>
+      api('/api/auth/forgot-password', { method: 'POST', body: JSON.stringify({ email }), timeoutMs: 20000 }));
+    if (status) {
+      status.textContent = result.message || 'If an account exists for that email, a password reset link has been sent.';
+      status.className = 'notice';
+    }
+  } catch (error) {
+    if (status) { status.textContent = messageFor(error); status.className = 'notice error'; }
+    else throw error;
+  }
+}
+
+async function submitReset(formData) {
+  const status = document.querySelector('#reset-form [data-status]');
+  const password = String(formData.get('password') || '');
+  if (password !== String(formData.get('confirm') || '')) {
+    if (status) { status.textContent = 'The new passwords do not match.'; status.className = 'notice error'; }
+    return;
+  }
+  try {
+    await api('/api/auth/reset-password', {
+      method: 'POST',
+      body: JSON.stringify({ token: String(formData.get('token') || ''), password }),
+    });
+    if (status) {
+      status.innerHTML = 'Your password has been reset. <a href="login.html">Sign in with your new password</a>.';
+      status.className = 'notice';
+    }
+    toast('Password reset. Sign in with your new password.', 'success', 4200);
+  } catch (error) {
+    if (status) {
+      status.innerHTML = error.message === 'INVALID_OR_EXPIRED_TOKEN'
+        ? 'That link is invalid or has expired. <a href="forgot-password.html">Request a new reset link</a>.'
+        : escapeHtml(messageFor(error));
+      status.className = 'notice error';
+    }
+  }
+}
+
+async function submitVerify(formData) {
+  const status = document.querySelector('#verify-form [data-status]');
+  try {
+    await api('/api/auth/verify-email', {
+      method: 'POST',
+      body: JSON.stringify({ token: String(formData.get('token') || '') }),
+    });
+    if (status) {
+      status.innerHTML = 'Your email address is verified. <a href="discover.html">Continue to KindMeet</a>.';
+      status.className = 'notice';
+    }
+    toast('Email verified.', 'success');
+  } catch (error) {
+    if (status) {
+      status.innerHTML = error.message === 'INVALID_OR_EXPIRED_TOKEN'
+        ? 'That link is invalid or has expired. Sign in and resend a verification email from the Security Centre.'
+        : escapeHtml(messageFor(error));
+      status.className = 'notice error';
+    }
+  }
+}
+
+async function submitResendVerify() {
+  const status = document.querySelector('#resend-verify-form [data-status]');
+  try {
+    const result = await api('/api/auth/verify-email/request', { method: 'POST' });
+    if (status) {
+      status.textContent = result.alreadyVerified
+        ? 'Your email address is already verified.'
+        : 'Verification email sent. Open the link within 24 hours.';
+      status.className = 'notice';
+    }
+  } catch (error) {
+    if (status) { status.textContent = messageFor(error); status.className = 'notice error'; }
+  }
+}
+
+
 async function submitAuth(formData) {
   const data = Object.fromEntries(formData.entries());
   const next = safeNext(data.next);
   delete data.next;
   if (data.consentToTerms) data.consentToTerms = true;
+  if (page === 'register') {
+    const referralCode = cleanReferralCode(data.referralCode) || storedReferralCode;
+    if (referralCode) data.referralCode = referralCode;
+    else delete data.referralCode;
+  } else {
+    delete data.referralCode;
+  }
   if (!connected()) throw new Error('API_NOT_CONNECTED');
   let result;
   if (page === 'register') {
@@ -1230,6 +1692,14 @@ async function submitAuth(formData) {
   persistRealSession(result.user);
   const status = document.querySelector('#auth-form [data-status]');
   if (status) { status.textContent = page === 'register' ? 'Account created. Welcome to KindMeet — taking you in…' : 'Signed in. Taking you in…'; status.className = 'notice'; }
+  if (page === 'register') {
+    try {
+      sessionStorage.setItem('km_email_verification', result.emailVerification || 'unavailable');
+      localStorage.removeItem(REFERRAL_STORAGE_KEY);
+    } catch {}
+    location.href = `verify-email.html?pending=1&next=${encodeURIComponent(next)}`;
+    return;
+  }
   location.href = next;
 }
 
@@ -1254,6 +1724,25 @@ function handleAction(action, el) {
     case 'pass':
     case 'message':
       return requireAuth(() => memberInteraction(action, el, id), GATE_REASONS[action](name));
+    case 'block':
+    case 'report':
+      return requireAuth(() => openSafetyDialog({
+        targetId: id, name: name || 'this member', mode: action,
+        conversationId: el.dataset.conversation || '',
+        onDone: () => {
+          if (page === 'messages' && query('chat')) hydrateChat(query('chat'));
+          else if (page === 'messages') hydrateConversations();
+          else if (page === 'matches') hydrateMatches();
+          else if (page === 'discover') hydrateDiscover();
+          else if (page === 'profile' && query('id')) location.href = 'browse.html';
+          else document.querySelectorAll(`.profile-card[data-profile-id="${CSS.escape(id)}"]`).forEach((card) => card.remove());
+        },
+      }), 'Create a free account or sign in to use safety tools.');
+    case 'unblock':
+      return requireAuth(() => unblockMember(id, name || 'this member', () => {
+        if (page === 'messages' && query('chat')) location.reload();
+        else if (page === 'messages') hydrateConversations();
+      }), 'Create a free account or sign in to use safety tools.');
     case 'rewind':
       return requireAuth(() => toast('Rewind is not available yet — swipes cannot be undone.', 'info'), GATE_REASONS.rewind());
     case 'retry-discover': return hydrateDiscover();
@@ -1264,6 +1753,8 @@ function handleAction(action, el) {
     case 'retry-profile': return hydrateMyProfile();
     case 'retry-profile-detail': return hydrateProfileDetail(query('id'));
     case 'retry-chat': return hydrateChat(query('chat') || '');
+    case 'retry-verification': return hydrateVerificationStatus();
+    case 'retry-photos': return hydratePhotoManager();
     case 'signout':
       return signOut().then(() => location.reload());
     default:
@@ -1398,6 +1889,211 @@ function setupContact() {
   });
 }
 
+/* ------------------------------------------------------------------ */
+/* Photo manager (multiple photos, progress, primary/reorder/remove)    */
+/* ------------------------------------------------------------------ */
+
+const PHOTO_MAX_BYTES = 5 * 1024 * 1024;
+const PHOTO_TYPES = ['image/jpeg', 'image/png', 'image/webp', 'image/gif'];
+let myPhotos = [];
+let photosUploadsConfigured = null;
+
+function photoStatusLabel(photo) {
+  if (photo.moderationStatus === 'APPROVED') return 'Visible to members';
+  if (photo.moderationStatus === 'REJECTED') return 'Not approved';
+  return 'Pending review';
+}
+
+function renderPhotoManager() {
+  const host = document.getElementById('photo-manager');
+  if (!host) return;
+  const unavailable = photosUploadsConfigured === false
+    ? `<div class="notice error" role="status">Photo uploads are not available yet — KindMeet's image provider is not configured, so new photos cannot be added right now. Your existing photos are unchanged, and you can still reorder or remove them.</div>`
+    : '';
+  const grid = myPhotos.length ? `<div class="photo-grid">${myPhotos.map((photo, index) => {
+    const url = safePhotoUrl(photo.publicUrl);
+    return `<figure class="photo-tile" data-photo-id="${escapeHtml(photo.id)}">
+      ${url ? `<img src="${escapeHtml(url)}" alt="Your profile photo ${index + 1}" loading="lazy">` : `<span class="photo-fallback">${icon('user', 32)}</span>`}
+      <figcaption>
+        <span class="tag">${photo.isPrimary ? 'Primary · ' : ''}${escapeHtml(photoStatusLabel(photo))}</span>
+        <span class="photo-tile-actions">
+          ${photo.isPrimary ? '' : `<button class="btn btn-soft btn-sm" type="button" data-photo-action="primary" data-id="${escapeHtml(photo.id)}">Make primary</button>`}
+          <button class="btn btn-soft btn-sm" type="button" data-photo-action="up" data-id="${escapeHtml(photo.id)}" ${index === 0 ? 'disabled' : ''} aria-label="Move photo ${index + 1} earlier">↑</button>
+          <button class="btn btn-soft btn-sm" type="button" data-photo-action="down" data-id="${escapeHtml(photo.id)}" ${index === myPhotos.length - 1 ? 'disabled' : ''} aria-label="Move photo ${index + 1} later">↓</button>
+          <button class="btn btn-soft btn-sm" type="button" data-photo-action="remove" data-id="${escapeHtml(photo.id)}">Remove</button>
+        </span>
+      </figcaption>
+    </figure>`;
+  }).join('')}</div>`
+    : '<p class="muted">You have no photos yet. Add one so members can see who they are meeting.</p>';
+  host.innerHTML = unavailable + grid
+    + `<p class="muted small">${myPhotos.length} of 10 photos used.</p>`;
+  const input = document.getElementById('pf-photo');
+  const button = document.querySelector('#photo-form button[type=submit]');
+  const disabled = photosUploadsConfigured === false || myPhotos.length >= 10;
+  if (input) input.disabled = disabled;
+  if (button) button.disabled = disabled;
+}
+
+async function hydratePhotoManager() {
+  const host = document.getElementById('photo-manager');
+  if (!host || host.dataset.loading) return;
+  host.dataset.loading = '1';
+  try {
+    const result = await api('/api/profile/photos');
+    myPhotos = result.photos || [];
+    photosUploadsConfigured = result.uploadsConfigured !== false;
+    if (result.uploadsConfigured === undefined) {
+      const config = await getPublicConfig().catch(() => null);
+      photosUploadsConfigured = config?.features?.photos !== false;
+    }
+    renderPhotoManager();
+  } catch (error) {
+    host.innerHTML = errorPanel(error, 'retry-photos');
+  } finally { delete host.dataset.loading; }
+}
+
+// XHR (not fetch) so each upload reports real progress.
+function uploadPhotoWithProgress(imageDataUrl, onProgress, retry = true) {
+  return new Promise((resolve, reject) => {
+    const xhr = new XMLHttpRequest();
+    xhr.open('POST', `${API_BASE}/api/profile/photos`);
+    xhr.withCredentials = true;
+    xhr.setRequestHeader('Content-Type', 'application/json');
+    if (state.accessToken) xhr.setRequestHeader('Authorization', `Bearer ${state.accessToken}`);
+    xhr.upload.addEventListener('progress', (event) => {
+      if (event.lengthComputable) onProgress(Math.round((event.loaded / event.total) * 100));
+    });
+    xhr.addEventListener('load', async () => {
+      let payload = {};
+      try { payload = JSON.parse(xhr.responseText || '{}'); } catch {}
+      if (xhr.status >= 200 && xhr.status < 300) { onProgress(100); resolve(payload); return; }
+      if (xhr.status === 401 && retry) {
+        try {
+          await refreshAccessToken();
+          resolve(await uploadPhotoWithProgress(imageDataUrl, onProgress, false));
+          return;
+        } catch {}
+      }
+      const error = new Error(payload.error || 'PHOTO_UPLOAD_FAILED');
+      error.status = xhr.status;
+      reject(error);
+    });
+    xhr.addEventListener('error', () => {
+      const error = new Error('NETWORK_ERROR');
+      error.status = 0;
+      reject(error);
+    });
+    xhr.send(JSON.stringify({ imageDataUrl }));
+  });
+}
+
+const readFileAsDataUrl = (file) => new Promise((resolve, reject) => {
+  const reader = new FileReader();
+  reader.onload = () => resolve(reader.result);
+  reader.onerror = reject;
+  reader.readAsDataURL(file);
+});
+
+async function handlePhotoUpload(form) {
+  const status = form.querySelector('[data-status]');
+  const uploadsHost = document.getElementById('photo-uploads');
+  const files = [...(form.elements.photo?.files || [])];
+  if (!files.length) {
+    status.textContent = 'Choose at least one JPEG, PNG, WebP or GIF photo (5 MB each).';
+    status.className = 'notice error';
+    return;
+  }
+  if (photosUploadsConfigured === false) {
+    status.textContent = 'Photo uploads are not available yet. Your profile has not changed.';
+    status.className = 'notice error';
+    return;
+  }
+  const room = 10 - myPhotos.length;
+  if (files.length > room) {
+    status.textContent = `You can add ${room} more photo${room === 1 ? '' : 's'} (10 maximum). Please choose fewer.`;
+    status.className = 'notice error';
+    return;
+  }
+  let uploaded = 0;
+  const failures = [];
+  for (const file of files) {
+    const row = document.createElement('div');
+    row.className = 'photo-upload-row';
+    row.innerHTML = `<span></span><progress max="100" value="0" aria-label="Upload progress"></progress><span class="photo-upload-pct">0%</span>`;
+    row.querySelector('span').textContent = file.name;
+    uploadsHost?.appendChild(row);
+    const bar = row.querySelector('progress');
+    const pct = row.querySelector('.photo-upload-pct');
+    if (!PHOTO_TYPES.includes(file.type) || file.size > PHOTO_MAX_BYTES || file.size === 0) {
+      failures.push(`${file.name}: choose a JPEG, PNG, WebP or GIF photo no larger than 5 MB.`);
+      pct.textContent = 'Skipped';
+      continue;
+    }
+    try {
+      const imageDataUrl = await readFileAsDataUrl(file);
+      await uploadPhotoWithProgress(imageDataUrl, (value) => {
+        bar.value = value;
+        pct.textContent = `${value}%`;
+      });
+      uploaded += 1;
+      pct.textContent = 'Uploaded — pending review';
+    } catch (error) {
+      failures.push(`${file.name}: ${messageFor(error)}`);
+      pct.textContent = 'Failed';
+      if (error.status === 503) photosUploadsConfigured = false;
+    }
+  }
+  form.reset();
+  await hydratePhotoManager();
+  if (uploaded && !failures.length) {
+    status.textContent = `${uploaded} photo${uploaded === 1 ? '' : 's'} uploaded. New photos appear to members after review.`;
+    status.className = 'notice';
+    toast('Photos uploaded.', 'success');
+  } else {
+    status.textContent = [uploaded ? `${uploaded} uploaded.` : '', ...failures].filter(Boolean).join(' ');
+    status.className = 'notice error';
+  }
+}
+
+async function handlePhotoAction(action, id, button) {
+  const index = myPhotos.findIndex((photo) => String(photo.id) === String(id));
+  if (index < 0) return;
+  button.disabled = true;
+  try {
+    if (action === 'primary') {
+      await api(`/api/profile/photos/${encodeURIComponent(id)}`, {
+        method: 'PATCH', body: JSON.stringify({ isPrimary: true }),
+      });
+      toast('Primary photo updated.', 'success');
+    } else if (action === 'remove') {
+      if (!window.confirm('Remove this photo from your profile? This cannot be undone.')) {
+        button.disabled = false;
+        return;
+      }
+      const result = await api(`/api/profile/photos/${encodeURIComponent(id)}`, { method: 'DELETE' });
+      toast(result.cloudDeleted === false && photosUploadsConfigured === false
+        ? 'Photo removed from your profile.'
+        : 'Photo removed.', 'success');
+    } else if (action === 'up' || action === 'down') {
+      const order = myPhotos.map((photo) => photo.id);
+      const swap = action === 'up' ? index - 1 : index + 1;
+      [order[index], order[swap]] = [order[swap], order[index]];
+      const result = await api('/api/profile/photos/order', {
+        method: 'PUT', body: JSON.stringify({ photoIds: order }),
+      });
+      myPhotos = result.photos || myPhotos;
+      renderPhotoManager();
+      return;
+    }
+    await hydratePhotoManager();
+  } catch (error) {
+    toast(messageFor(error), 'error');
+    button.disabled = false;
+  }
+}
+
+
 function setupProfileForm() {
   const form = document.getElementById('profile-form');
   if (form) {
@@ -1420,29 +2116,14 @@ function setupProfileForm() {
   if (photoForm) {
     photoForm.addEventListener('submit', async (event) => {
       event.preventDefault();
-      const status = photoForm.querySelector('[data-status]');
       const button = photoForm.querySelector('button[type=submit]');
-      const file = photoForm.elements.photo?.files?.[0];
-      if (!file) return;
-      if (!/^image\/(jpeg|png|webp|gif)$/.test(file.type) || file.size > 8 * 1024 * 1024) {
-        status.textContent = 'Choose a JPEG, PNG, WebP or GIF photo no larger than 8 MB.';
-        status.className = 'notice error';
-        return;
-      }
       button.disabled = true;
-      try {
-        const imageDataUrl = await new Promise((resolve, reject) => { const r = new FileReader(); r.onload = () => resolve(r.result); r.onerror = reject; r.readAsDataURL(file); });
-        await api('/api/profile/photos', { method: 'POST', body: JSON.stringify({ imageDataUrl }) });
-        status.textContent = 'Photo uploaded.';
-        status.className = 'notice';
-        photoForm.reset();
-        toast('Photo uploaded.', 'success');
-      } catch (error) {
-        status.textContent = error.status === 503
-          ? 'Photo uploads are not available yet. Your profile has not changed.'
-          : messageFor(error);
-        status.className = 'notice error';
-      } finally { button.disabled = false; }
+      try { await handlePhotoUpload(photoForm); }
+      finally { button.disabled = photosUploadsConfigured === false || myPhotos.length >= 10; }
+    });
+    photoForm.addEventListener('click', (event) => {
+      const button = event.target.closest('[data-photo-action]');
+      if (button) handlePhotoAction(button.dataset.photoAction, button.dataset.id, button);
     });
   }
 }
@@ -1456,6 +2137,9 @@ const render = {
   home,
   login: () => auth('login'),
   register: () => auth('register'),
+  forgot: forgotPasswordPage,
+  reset: resetPasswordPage,
+  verify: verifyEmailPage,
   discover,
   browse,
   profile: () => (query('id') ? profileDetail() : myProfile()),
@@ -1474,8 +2158,8 @@ const render = {
   faq,
   privacy,
   terms,
-  verification: () => infoPage('verification', 'Verification', 'Trust, thoughtfully', 'Profile verification is not available yet, so no member is shown as verified unless the KindMeet API reports a completed check.', 'Verification gives profiles a trusted badge and protects members from impersonation. Until it launches, meet in public and trust your instincts.'),
-  safety: () => infoPage('safety', 'Safety centre', 'Kindness first', 'In-app blocking and reporting are not available yet. If someone makes you uncomfortable, stop replying and email Kindmeet.love@gmail.com so the team can review the account.', 'Meet in public, tell a friend where you are going, and choose a busy public place for first dates.'),
+  verification: verificationPage,
+  safety: () => infoPage('safety', 'Safety centre', 'Kindness first', 'Block or report any member from their profile, a match, or a conversation. Blocking stops likes, matches and messages in both directions, and reports go to the KindMeet team for review. You can manage blocked members in the Security Centre.', 'Meet in public, tell a friend where you are going, and choose a busy public place for first dates. For urgent concerns, email Kindmeet.love@gmail.com.'),
   community: () => infoPage('community', 'Communities', 'Find your people', 'Communities are coming soon. There are no groups to join yet.', 'Communities will help members with shared interests meet in groups. In the meantime, find people who share your interests in Browse.'),
   // Account pages are rendered by assets/js/premium.js (loaded after this
   // file), which replaces this placeholder inside the shared shell.
@@ -1528,8 +2212,8 @@ const render = {
     document.querySelectorAll('[data-pref]').forEach((input) => { input.checked = preferenceValue(`kindmeet_pref_${input.dataset.pref}`, input.checked ? '1' : '0') === '1'; });
     const feature = query('feature');
     const featureNotes = {
-      'voice-calls': ['Voice Calls', 'Voice calling is not available yet. No call will be started, and no microphone is accessed.'],
-      'video-calls': ['Video Calls', 'Video calling is not available yet. No camera or microphone is accessed.'],
+      'voice-calls': ['Voice Calls', 'Open a conversation with a match and tap Voice to call them. Calls are only available between matched members.'],
+      'video-calls': ['Video Calls', 'Open a conversation with a match and tap Video to call them. Calls are only available between matched members.'],
       'boost': ['Profile Boost', 'Profile boosting is not available yet, so no ranking boost is applied or charged.'],
       'media': ['My Photos', 'Manage your profile photo in Settings.'],
     };
@@ -1557,7 +2241,7 @@ const render = {
     if (el.id === 'language-select') {
       const ok = await window.KINDMEET_I18N?.setLanguage(el.value);
       if (!ok) { el.value = 'en'; toast(window.KINDMEET_I18N?.t('language.notSupported') || 'Language unavailable.', 'info'); }
-      else toast(el.value === 'en' ? 'English selected.' : 'Kiswahili preview selected. Some content remains in English.', 'success');
+      else toast(el.value === 'en' ? 'English selected.' : 'Kiswahili imechaguliwa. Baadhi ya maudhui yanaweza kubaki kwa Kiingereza.', 'success');
       return;
     }
     const keys = { 'region-select': 'kindmeet_region', 'currency-select': 'kindmeet_currency', 'theme-select': 'kindmeet_theme' };
@@ -1580,7 +2264,11 @@ const render = {
   safe('shell init', () => initShell(page === 'admin'));
   safe('header refresh', refreshHeader);
   safe('auth form setup', () => setupForm('auth-form', submitAuth));
-  if (page === 'login' || page === 'register') wakeServer();
+  safe('forgot form setup', () => setupForm('forgot-form', submitForgot));
+  safe('reset form setup', () => setupForm('reset-form', submitReset));
+  safe('verify form setup', () => setupForm('verify-form', submitVerify));
+  safe('resend verify setup', () => setupForm('resend-verify-form', submitResendVerify));
+  if (['login', 'register', 'forgot', 'reset', 'verify'].includes(page)) wakeServer();
   safe('browse setup', setupBrowse);
   safe('discovery keys setup', setupDiscoveryKeys);
   safe('contact setup', setupContact);

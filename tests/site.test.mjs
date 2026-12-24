@@ -42,11 +42,11 @@ test('pages show a branded loading screen with an inline boot watchdog', () => {
     assert.match(html, /km-boot-retry/, `${file} retry recovery`);
     assert.match(html, /sha256-rMRISdNHBNNznEFGFMOFG8Z\+YjtGSQD9ktBORmmfXME=/, `${file} CSP allows watchdog`);
     // Versioned assets: fresh HTML can never pair with stale cached JS/CSS.
-    assert.match(html, /assets\/js\/app\.js\?v=30/, `${file} versioned app.js`);
-    assert.match(html, /assets\/css\/aurora\.css\?v=30/, `${file} versioned aurora.css`);
+    assert.match(html, /assets\/js\/app\.js\?v=31/, `${file} versioned app.js`);
+    assert.match(html, /assets\/css\/aurora\.css\?v=31/, `${file} versioned aurora.css`);
   }
   const admin = read('admin/index.html');
-  assert.match(admin, /\.\.\/assets\/js\/app\.js\?v=30/, 'admin versioned app.js');
+  assert.match(admin, /\.\.\/assets\/js\/app\.js\?v=31/, 'admin versioned app.js');
   assert.match(admin, /sha256-dkldVgwZvaCgGk185DeAXTQmkBmt\/AhWegeVXKHkZAY=/, 'admin CSP allows watchdog');
   assert.doesNotMatch(read('assets/css/site.css'), /body:not\(\.page-ready\)\s+#app\s*\{[^}]*opacity:\s*0/s);
   assert.match(read('assets/js/app.js'), /KindMeet failed to initialize:/, 'boot failures are caught and reported');
@@ -54,7 +54,7 @@ test('pages show a branded loading screen with an inline boot watchdog', () => {
   const sw = read('sw.js');
   assert.match(sw, /networkFirstAsset/, 'JS/CSS network-first in SW');
   assert.match(sw, /cache: 'reload'/, 'precache bypasses HTTP cache');
-  assert.match(sw, /assets\/js\/app\.js\?v=30/, 'versioned app.js precached');
+  assert.match(sw, /assets\/js\/app\.js\?v=31/, 'versioned app.js precached');
 });
 
 test('navigation contains all 16 required public pages with real files', () => {
@@ -151,7 +151,7 @@ test('localization runtime and locale assets are included in all generated pages
 
 test('language settings remain available without an account and disclose preview coverage', () => {
   const app = read('assets/js/app.js');
-  assert.match(app, /Kiswahili — preview/);
+  assert.match(app, /<option value="sw">Kiswahili<\/option>/, 'Kiswahili selector option'); // Phase C: main UI translated
   assert.match(app, /some content may remain in English/);
   assert.match(app, /kindmeet:language/);
 });
@@ -165,7 +165,8 @@ test('categorized sidebar uses existing routes, covers requested sections, and l
     const file = href.split('?')[0].split('#')[0];
     assert.ok(existsSync(join(root, file)), `${label} -> ${href}`);
   }
-  assert.ok(NAV.NAV_SECTIONS.some((section) => section.items.some((item) => item[3] === 'Not connected')));
+  // Phase C: voice/video calls are connected (matched-only WebRTC).
+  assert.ok(!NAV.NAV_SECTIONS.some((section) => section.items.some((item) => item[3] === 'Not connected')), 'no Not connected badges');
   const ui = read('assets/js/ui.js');
   assert.match(ui, /data-drawer-link/);
   assert.match(ui, /aria-expanded/);
@@ -177,7 +178,7 @@ test('country and appearance settings persist as local-only preferences with hon
   assert.match(app, /kindmeet_region/);
   assert.match(app, /kindmeet_currency/);
   assert.match(app, /kindmeet_theme/);
-  assert.match(app, /Push, email and SMS alerts are not available yet/);
+  assert.match(app, /id="push-settings"/, 'push settings host (Phase C)');
   assert.match(app, /Preferred currency/);
   assert.match(read('assets/css/site.css'), /data-theme="dark"/);
 });
@@ -214,7 +215,7 @@ test('premium redesign layer is shipped on every page and precached', () => {
   assert.match(admin, /\.\.\/assets\/css\/redesign\.css/, 'admin redesign.css');
   assert.match(admin, /\.\.\/assets\/js\/redesign\.js/, 'admin redesign.js');
   const sw = read('sw.js');
-  assert.match(sw, /kindmeet-v30/, 'service worker cache bumped');
+  assert.match(sw, /kindmeet-v31/, 'service worker cache bumped');
   assert.match(sw, /assets\/css\/aurora\.css/, 'aurora.css precached');
   assert.match(read('assets/js/app.js'), /delegatedForms/, 'auth form handler delegated so re-renders cannot orphan Sign Up');
   assert.match(read('assets/js/app.js'), /Please complete:/, 'validation errors shown in status area');
@@ -286,7 +287,7 @@ test('account layer ships wallet/earnings/referrals/notifications/security/help 
   assert.match(premium, /Payment confirmed by KindMeet/, 'success only after backend capture');
   assert.match(premium, /PayPal checkout is not available yet\. Nothing will be charged\./, 'honest unconfigured checkout');
   assert.match(premium, /error\?\.status === 503/, '503 unavailable states');
-  assert.match(premium, /Blocking is not available yet/, 'blocked list honestly unavailable without an endpoint');
+  assert.match(premium, /\/api\/discover\/blocks/, 'blocked list reads the real endpoint');
   assert.match(premium, /Sign in to continue/, 'guest sign-in prompt');
   assert.ok(!/name="(card|pin|cvv)"/i.test(premium), 'no card/PIN fields');
   assert.ok(!/localStorage\.setItem/.test(premium), 'account layer persists nothing locally');
@@ -300,8 +301,8 @@ test('account layer ships wallet/earnings/referrals/notifications/security/help 
 test('tap game page: server-backed KindMeet Tap Game, honest coins, Party Rooms coming-soon', () => {
   for (const [file] of PAGES) {
     const html = read(file);
-    assert.match(html, /assets\/css\/party\.css\?v=30/, `${file} party.css v30`);
-    assert.match(html, /assets\/js\/party\.js\?v=30/, `${file} party.js v30`);
+    assert.match(html, /assets\/css\/party\.css\?v=31/, `${file} party.css v31`);
+    assert.match(html, /assets\/js\/party\.js\?v=31/, `${file} party.js v31`);
     assert.ok(html.indexOf('assets/js/party.js') > html.indexOf('assets/js/premium.js'), `${file} party.js loads after premium.js`);
   }
   const gamesPage = PAGES.find(([f]) => f === 'games.html');
@@ -320,9 +321,9 @@ test('tap game page: server-backed KindMeet Tap Game, honest coins, Party Rooms 
   assert.match(read('assets/js/ui.js'), /\['Tap Game','games\.html','dice','Play'\]/, 'drawer Tap Game with Play badge');
   assert.equal(NAV.PAGE_TITLES.games, 'Tap Game', 'page title Tap Game');
   const sw = read('sw.js');
-  assert.match(sw, /kindmeet-v30/, 'SW bumped to v30');
-  assert.match(sw, /assets\/css\/party\.css\?v=30/, 'party.css v30 precached');
-  assert.match(sw, /assets\/js\/party\.js\?v=30/, 'party.js v30 precached');
+  assert.match(sw, /kindmeet-v31/, 'SW bumped to v31');
+  assert.match(sw, /assets\/css\/party\.css\?v=31/, 'party.css v31 precached');
+  assert.match(sw, /assets\/js\/party\.js\?v=31/, 'party.js v31 precached');
   assert.match(sw, /games\.html/, 'games.html prefetched');
   const manifest = JSON.parse(read('manifest.webmanifest'));
   assert.ok(manifest.shortcuts.some((s) => s.url.includes('games.html') && s.name === 'Tap Game'), 'Tap Game shortcut');
@@ -466,7 +467,7 @@ test('frontend is connected to the Singapore API with secure token handling', ()
   assert.match(app, /error\.status === 401/, '401 refresh-retry present');
   assert.match(app, /Waking the KindMeet server/, 'cold-start notice present');
   assert.match(app, /\/api\/health\/live/, 'auth pages wake-ping health endpoint');
-  assert.match(app, /page === 'login' \|\| page === 'register'\) wakeServer\(\)/, 'wake ping fires on auth page load');
+  assert.match(app, /\['login', 'register', 'forgot', 'reset', 'verify'\]\.includes\(page\)\) wakeServer\(\)/, 'wake ping fires on auth page load');
   assert.match(app, /withColdStartRetry\('sign-in'/, 'login/refresh retry network errors while waking');
   assert.match(app, /error\.status !== 0/, 'retry only on network errors, never HTTP 401');
   assert.match(app, /REGISTER_UNCERTAIN/, 'register never blindly retries; uncertain outcome messaged');
@@ -487,9 +488,11 @@ test('frontend is connected to the Singapore API with secure token handling', ()
   assert.match(app, /Photo uploads are not available yet/, 'honest photo-upload 503 state');
   assert.match(app, /badge-member">Member</, 'member badge on cards');
   const premium = read('assets/js/premium.js');
-  for (const path of ['/api/admin/stats', '/api/admin/users', '/api/admin/reports', '/api/admin/transactions', '/api/admin/subscriptions', '/api/admin/withdrawals']) {
+  for (const path of ['/api/admin/users', '/api/admin/reports', '/api/admin/transactions', '/api/admin/subscriptions', '/api/admin/withdrawals']) {
     assert.ok(premium.includes(path), `admin wired ${path}`);
   }
+  assert.ok(read('assets/js/admin-analytics.js').includes('/api/admin/analytics/overview'),
+    'admin wired /api/admin/analytics/overview');
   assert.match(premium, /Admin access required/, 'admin role gate is honest');
   assert.match(app, /data-admin-placeholder/, 'admin page renders through account layer');
   // render.yaml matches the live Singapore service.
@@ -523,11 +526,13 @@ test('audit fixes: CSP, referrer, admin base paths and honest safety copy', () =
   assert.match(app, /safePhotoPosition/, 'photo position allowlisted');
   assert.doesNotMatch(app, /await Promise\.race\(\[restorePromise/, 'boot not held hostage by a waking API');
   assert.match(app, /subscriptionResult\.status !== 'fulfilled' \? '—'/, 'dashboard does not claim Free plan on fetch failure');
-  assert.match(app, /file\.size > 8 \* 1024 \* 1024/, 'photo upload size guard');
+  assert.match(app, /PHOTO_MAX_BYTES = 5 \* 1024 \* 1024/, 'photo upload size guard matches backend 5 MB');
   assert.ok(!/Block or report anyone instantly/.test(app), 'no fake instant block/report claim');
-  assert.match(app, /In-app blocking and reporting are not available yet/, 'safety page is honest');
+  assert.match(app, /Block or report any member from their profile/, 'safety page describes real block/report');
+  assert.ok(!/In-app blocking and reporting are not available yet/.test(app), 'no stale safety copy');
   const premium = read('assets/js/premium.js');
-  assert.match(premium, /Blocking is not available yet/, 'security centre is honest about blocking');
+  assert.match(premium, /km-blocked-list/, 'security centre lists blocked members');
+  assert.ok(!/Blocking is not available yet/.test(premium), 'no stale blocking copy');
   assert.match(premium, /state\.accessToken = null; state\.user = null;/, 'account deletion clears in-memory session');
   const sw = read('sw.js');
   assert.match(sw, /shellUrl\.search = '';/, 'cached navigations strip query ids');
@@ -594,13 +599,13 @@ test('unified USD wallet: deposit, send, buy from balance and unified history co
   assert.match(app, /Wallet \(USD\)/, 'dashboard shows USD wallet balance');
   assert.match(app, /balanceUsdCents\) \/ 100/, 'dashboard formats cents');
   assert.match(app, /Pay for a plan from your USD wallet balance, or directly with PayPal/, 'membership copy matches wallet flow');
-  // Wallet styles ship; 32 public pages plus admin (Christmas added).
+  // Wallet styles ship; 35 public pages plus admin (Christmas + auth email pages).
   const css = read('assets/css/premium.css');
   for (const selector of ['.km-tx', '.km-confirm', '.km-recipient', '.km-direct-paypal']) {
     assert.ok(css.includes(selector), `wallet style ${selector}`);
   }
-  assert.equal(PAGES.length, 32, '32 public pages including Christmas');
-  assert.equal(PAGES.length + 1, 33, '33 generated files including admin');
+  assert.equal(PAGES.length, 35, '35 public pages including Christmas and email auth pages');
+  assert.equal(PAGES.length + 1, 36, '36 generated files including admin');
 });
 
 test('official social media integration uses exact URLs safely', () => {
@@ -739,7 +744,7 @@ test('christmas festival page, headline, quick actions and API contract', () => 
   assert.equal(NAV.NAV_BOTTOM.map((i) => i.label).join(','), 'Discover,Likes,Messages,Wallet,Profile', 'bottom nav unchanged');
   // Service worker precaches the festival and is bumped.
   const sw = read('sw.js');
-  assert.match(sw, /kindmeet-v30/, 'SW bumped to v30');
+  assert.match(sw, /kindmeet-v31/, 'SW bumped to v31');
   assert.match(sw, /assets\/css\/christmas\.css/, 'christmas.css precached');
   assert.match(sw, /assets\/js\/christmas\.js/, 'christmas.js precached');
   assert.match(sw, /'christmas\.html'/, 'christmas.html precached');
@@ -862,8 +867,241 @@ test('footer safety link replaces duplicate email; quick exit clears footer and 
   assert.match(aurora, /\.footer \{ padding-bottom: calc\(90px \+ env\(safe-area-inset-bottom\)\); \}/, 'footer mobile bottom clearance');
   assert.match(aurora, /calc\(84px \+ env\(safe-area-inset-bottom\)\)/, 'footer desktop bottom clearance');
   // Asset version and service worker bumped together.
-  assert.match(read('scripts/generate-pages.mjs'), /ASSET_VERSION = '30'/, 'ASSET_VERSION 30');
-  assert.match(read('sw.js'), /kindmeet-v30/, 'SW v30');
-  assert.match(read('wallet.html'), /assets\/js\/premium\.js\?v=30/, 'wallet page versioned premium.js');
-  assert.match(read('earnings.html'), /assets\/css\/aurora\.css\?v=30/, 'earnings page versioned aurora.css');
+  assert.match(read('scripts/generate-pages.mjs'), /ASSET_VERSION = '31'/, 'ASSET_VERSION 30');
+  assert.match(read('sw.js'), /kindmeet-v31/, 'SW v31');
+  assert.match(read('wallet.html'), /assets\/js\/premium\.js\?v=31/, 'wallet page versioned premium.js');
+  assert.match(read('earnings.html'), /assets\/css\/aurora\.css\?v=31/, 'earnings page versioned aurora.css');
+});
+
+test('phase A: email auth pages, block/report UI, photo manager, admin review', () => {
+  const app = read('assets/js/app.js');
+  const premium = read('assets/js/premium.js');
+  for (const file of ['forgot-password.html', 'reset-password.html', 'verify-email.html']) {
+    assert.ok(PAGES.some(([f]) => f === file), `${file} generated`);
+    assert.ok(existsSync(join(root, file)), `${file} exists`);
+  }
+  for (const path of ['/api/auth/forgot-password', '/api/auth/reset-password',
+    '/api/auth/verify-email', '/api/auth/verify-email/request']) {
+    assert.ok(app.includes(path) || premium.includes(path), `wired ${path}`);
+  }
+  assert.match(app, /href="forgot-password\.html">Forgot your password\?/, 'login links to forgot password');
+  assert.ok(!/Self-service password reset is not available yet/.test(app), 'no stale reset copy');
+  assert.match(app, /EMAIL_NOT_CONFIGURED: 'Email is not set up/, 'honest email 503 copy');
+  assert.match(app, /tokenFromUrl/, 'emailed token read from fragment');
+  assert.match(app, /history\.replaceState/, 'token stripped from address bar');
+  // Block/report dialog with categories on profiles and chat.
+  assert.match(app, /openSafetyDialog/, 'safety confirm dialog');
+  for (const category of ['harassment', 'scam', 'fake', 'inappropriate', 'other']) {
+    assert.ok(app.includes(`'${category}'`), `report category ${category}`);
+  }
+  assert.match(app, /data-action="report"/, 'report buttons wired');
+  assert.match(app, /data-action="block"/, 'block buttons wired');
+  assert.match(app, /chat-safety/, 'chat safety actions');
+  assert.match(app, /chat-blocked-banner/, 'chat blocked banner');
+  assert.match(app, /alsoBlock/, 'report can also block');
+  // Photo manager: multiple upload with progress, manage/remove/primary.
+  assert.match(app, /multiple>/, 'multiple photo picker');
+  assert.match(app, /uploadPhotoWithProgress/, 'upload progress via XHR');
+  assert.match(app, /xhr\.upload\.addEventListener\('progress'/, 'real upload progress events');
+  assert.match(app, /data-photo-action="remove"/, 'photo remove');
+  assert.match(app, /Make primary/, 'photo primary');
+  assert.match(app, /\/api\/profile\/photos\/order/, 'photo reorder');
+  assert.match(app, /Pending review/, 'photo moderation state shown');
+  // Admin reports review + photo moderation.
+  assert.match(premium, /Reports awaiting review/, 'admin reports section');
+  assert.match(premium, /\/review/, 'admin report review endpoint');
+  assert.match(premium, /Suspend member/, 'admin suspend action');
+  assert.match(premium, /Ban member/, 'admin ban action');
+  assert.match(premium, /Photos awaiting moderation/, 'admin photo queue');
+  assert.match(premium, /\/api\/admin\/photos\?status=PENDING/, 'admin photo endpoint');
+  // Security centre: blocked list + email verification.
+  assert.match(premium, /hydrateBlockedList/, 'blocked members hydrate');
+  assert.match(premium, /hydrateEmailVerification/, 'email verification hydrate');
+});
+
+test('phase B: premium gating UX, deposit methods, referral attribution', () => {
+  const app = read('assets/js/app.js');
+  const premium = read('assets/js/premium.js');
+  const data = read('assets/js/data.js');
+  const css = read('assets/css/premium.css');
+  // Referral ?ref= captured, persisted, shown in register form, sent.
+  assert.match(app, /kindmeet_referral_code/, 'referral code persisted on device');
+  assert.match(app, /captureReferralCode/, 'ref param captured on landing');
+  assert.match(app, /name="referralCode"/, 'register form referral field');
+  assert.match(app, /data\.referralCode = referralCode/, 'referralCode sent on register');
+  assert.match(app, /localStorage\.removeItem\(REFERRAL_STORAGE_KEY\)/, 'cleared after register');
+  assert.match(app, /INVALID_REFERRAL_CODE/, 'honest invalid-code copy');
+  // Premium badge + gating copy.
+  assert.match(app, /badge-premium/, 'premium badge rendered');
+  assert.match(css, /\.badge-premium/, 'premium badge styled');
+  assert.match(app, /PREMIUM_REQUIRED: 'That is a Premium feature/, 'premium-required copy');
+  assert.match(app, /DAILY_SWIPE_LIMIT_REACHED/, 'daily limit copy');
+  assert.match(app, /See who liked you with Premium/, 'likes upsell for free accounts');
+  assert.match(app, /\['Daily swipes', '30 per day', 'Unlimited'\]/, 'honest swipe comparison');
+  assert.match(app, /\['See who liked your profile', '—', yes\]/, 'likes premium-only comparison');
+  assert.match(data, /30 swipes a day/, 'premium features copy honest');
+  // Deposit methods with honest unavailable + approximate KES.
+  assert.match(premium, /km-deposit-method/, 'deposit method selector');
+  assert.match(premium, /M-Pesa/, 'M-Pesa option shown');
+  assert.match(premium, /PesaPal/, 'PesaPal option shown');
+  assert.match(premium, /not available yet — it is not configured/, 'honest unavailable state');
+  assert.match(premium, /approx\. KES/, 'KES labelled approximate');
+  assert.match(premium, /\/api\/payments\/mpesa\/deposits/, 'M-Pesa initiation wired');
+  assert.match(premium, /\/verify/, 'server verification polled');
+  assert.match(premium, /\/api\/payments\/pesapal\/deposits/, 'PesaPal initiation wired');
+  assert.match(premium, /settlePesapalReturn/, 'PesaPal return verified with server');
+  assert.match(premium, /pesapal\\\.com/, 'redirect host checked');
+  assert.match(css, /\.km-deposit-methods/, 'deposit methods styled');
+  // Subscription free/expired handling + admin pricing + referral stats.
+  assert.match(premium, /subscription\?\.isPremium/, 'paid state from server isPremium');
+  assert.match(premium, /Your Premium has expired/, 'expired copy');
+  assert.match(premium, /\/api\/admin\/premium\/config/, 'admin pricing endpoint wired');
+  assert.match(premium, /Premium plan prices/, 'admin pricing editor');
+  assert.match(premium, /gameCoinsEarned/, 'referral game coins shown');
+  assert.match(premium, /Game coins are separate/, 'game/wallet separation copy');
+  // Asset version untouched in Phase B.
+  assert.match(read('scripts/generate-pages.mjs'), /ASSET_VERSION = '31'/, 'ASSET_VERSION still 30');
+});
+
+test('Phase C: private admin panel, no admin links in member UI', () => {
+  const premium = read('assets/js/premium.js');
+  const ui = read('assets/js/ui.js');
+  const app = read('assets/js/app.js');
+  // Separate admin login route exists and is noindex.
+  assert.ok(existsSync(join(root, 'admin/login.html')), 'admin/login.html exists');
+  assert.match(read('admin/login.html'), /noindex/, 'admin login noindex');
+  assert.match(read('admin/index.html'), /noindex/, 'admin index noindex');
+  // No member-facing page or nav links to /admin.
+  for (const [file] of PAGES) {
+    assert.doesNotMatch(read(file), /href="[^"]*admin\//, `${file} must not link to admin`);
+  }
+  assert.doesNotMatch(ui, /href:\s*'admin|href=\"[^\"]*admin\//, 'nav has no admin link');
+  // Admin login + RBAC-aware dashboard sections.
+  assert.match(premium, /\/api\/admin\/login/, 'separate admin login wired');
+  assert.match(premium, /\/api\/admin\/me/, 'admin role from server');
+  const analyticsUi = read('assets/js/admin-analytics.js');
+  assert.match(analyticsUi, /\/api\/admin\/analytics\/overview/, 'analytics wired');
+  for (const section of ['Dashboard overview — users', 'Registration analytics',
+    'Subscription monitoring', 'Financial analytics', 'Engagement',
+    'Geographic analytics', 'Live activity']) {
+    assert.ok(analyticsUi.includes(section), `analytics section ${section}`);
+  }
+  assert.match(premium, /KMAdminAnalytics/, 'analytics mounted from admin console');
+  assert.match(premium, /Only the Super Admin can create administrators/, 'super-admin-only copy');
+  assert.match(premium, /\/api\/admin\/admins/, 'admin management wired');
+  assert.match(premium, /\/api\/admin\/audit-log/, 'audit log wired');
+  assert.match(premium, /\/api\/admin\/verification-requests/, 'verification review wired');
+  assert.match(premium, /\/api\/admin\/social-posts/, 'social scheduling wired');
+  assert.match(premium, /stays queued and nothing was published/, 'honest unconfigured publishing');
+  assert.doesNotMatch(app, /href="admin/, 'app has no admin link');
+});
+
+test('Phase C: web push settings + service worker push handler', () => {
+  const phaseC = read('assets/js/phase-c.js');
+  const app = read('assets/js/app.js');
+  const sw = read('sw.js');
+  assert.match(app, /id="push-settings"/, 'push settings host in Settings');
+  assert.match(phaseC, /\/api\/push\/config/, 'push config wired');
+  assert.match(phaseC, /pushManager\.subscribe/, 'browser subscribe');
+  assert.match(phaseC, /\/api\/push\/subscribe/, 'subscription stored server-side');
+  assert.match(phaseC, /\/api\/push\/preferences/, 'category preferences wired');
+  assert.match(phaseC, /not available yet/, 'honest unavailable copy');
+  assert.match(sw, /addEventListener\('push'/, 'SW push handler');
+  assert.match(sw, /addEventListener\('notificationclick'/, 'SW notification click');
+  assert.match(sw, /showNotification/, 'SW shows notification');
+  for (const [file] of PAGES) {
+    assert.match(read(file), /assets\/js\/phase-c\.js\?v=31/, `${file} phase-c.js at v31`);
+  }
+  assert.match(read('scripts/generate-pages.mjs'), /ASSET_VERSION = '31'/, 'asset version 31');
+});
+
+test('Phase C: WebRTC calls + verified badge UI', () => {
+  const phaseC = read('assets/js/phase-c.js');
+  const app = read('assets/js/app.js');
+  assert.match(app, /data-call-kind="voice"/, 'voice call button in chat');
+  assert.match(app, /data-call-kind="video"/, 'video call button in chat');
+  assert.match(phaseC, /RTCPeerConnection/, 'WebRTC peer connection');
+  assert.match(phaseC, /getUserMedia/, 'mic/camera capture');
+  for (const event of ['call:offer', 'call:answer', 'call:ice', 'call:end', 'call:reject']) {
+    assert.ok(phaseC.includes(event), `signalling ${event}`);
+  }
+  assert.match(phaseC, /data-call-accept/, 'incoming accept UI');
+  assert.match(phaseC, /data-call-reject/, 'incoming reject UI');
+  assert.match(phaseC, /\/api\/calls\/config/, 'ICE config from authenticated API');
+  assert.doesNotMatch(phaseC, /TURN_CREDENTIAL|turn:[a-z]/, 'no TURN credentials in frontend');
+  // Verified badge submission + badge rendering.
+  assert.match(app, /id="verification-request"/, 'verification form host');
+  assert.match(phaseC, /\/api\/verification/, 'verification submit wired');
+  assert.match(app, /badge-verified/, 'verified badge rendered');
+  assert.match(app, /record\.isVerified/, 'badge from API serializer');
+});
+
+test('Phase C: Kiswahili locale covers main UI, English default', () => {
+  const en = JSON.parse(read('locales/en.json'));
+  const swLocale = JSON.parse(read('locales/sw.json'));
+  assert.deepEqual(Object.keys(swLocale).sort(), Object.keys(en).sort(), 'locale key parity');
+  assert.ok(Object.keys(en).length >= 150, 'expanded locale');
+  for (const prefix of ['nav.', 'auth.', 'profile.', 'chat.', 'wallet.', 'premium.',
+    'notifications.', 'settings.', 'help.', 'safety.', 'call.', 'push.', 'verification.']) {
+    assert.ok(Object.keys(swLocale).some((k) => k.startsWith(prefix)), `sw keys ${prefix}`);
+  }
+  assert.equal(swLocale['nav.messages'], 'Ujumbe');
+  assert.equal(swLocale['nav.wallet'], 'Mkoba');
+  const i18n = read('assets/js/i18n.js');
+  assert.match(i18n, /supported\[stored\] \? stored : 'en'/, 'English default');
+  assert.match(read('assets/js/ui.js'), /trLabel/, 'nav labels translate');
+  assert.match(read('assets/js/app.js'), /id="language-select"/, 'language selector exists');
+});
+
+test('Phase C: game subdomain docs and redirect-ready page', () => {
+  const docs = read('docs/GAME_SUBDOMAIN.md');
+  assert.match(docs, /game\.kindmeet\.love/);
+  assert.match(docs, /CNAME/);
+  assert.match(docs, /isaacnyongesa459-jpg\.github\.io/);
+  assert.match(docs, /kindmeet-game/);
+  const redirect = read('docs/game-subdomain/index.html');
+  assert.match(redirect, /https:\/\/kindmeet\.love\/games\.html/);
+  assert.equal(read('docs/game-subdomain/CNAME').trim(), 'game.kindmeet.love');
+});
+
+test('Phase D: Super Admin analytics UI, exports, print, admin-only', () => {
+  const analyticsUi = read('assets/js/admin-analytics.js');
+  const analyticsCss = read('assets/css/admin-analytics.css');
+  const premium = read('assets/js/premium.js');
+  const sw = read('sw.js');
+  // Admin-only: module self-gates and no member page links to /admin.
+  assert.match(analyticsUi, /dataset\.page !== 'admin'/, 'analytics module admin-gated');
+  for (const [file] of PAGES) {
+    assert.doesNotMatch(read(file), /href="[^"]*admin\//, `${file} must not link to admin`);
+  }
+  // Every Phase D endpoint is wired.
+  for (const path of ['/api/admin/analytics/overview', '/api/admin/analytics/registrations',
+    '/api/admin/analytics/subscriptions', '/api/admin/analytics/financial',
+    '/api/admin/analytics/engagement', '/api/admin/analytics/geography',
+    '/api/admin/analytics/activity', '/api/admin/analytics/export/']) {
+    assert.ok(analyticsUi.includes(path), `wired ${path}`);
+  }
+  // Honest definitions + date filters + CSV + print/PDF + auto-refresh.
+  assert.match(analyticsUi, /seen in last 15 minutes/, 'online definition honest');
+  assert.match(analyticsUi, /verified payments only/, 'revenue definition honest');
+  assert.match(analyticsUi, /member liabilities, not earnings/, 'deposits not earnings');
+  assert.match(analyticsUi, /Apply date filter/, 'date filters');
+  assert.match(analyticsUi, /Export CSV/, 'CSV export');
+  assert.match(analyticsUi, /Print \/ Save PDF/, 'print/PDF view');
+  assert.match(analyticsUi, /Auto-refresh every 30 seconds/, 'activity auto-refresh');
+  assert.match(analyticsUi, /setInterval\(refreshActivity, 30000\)/, '30s activity timer');
+  assert.match(analyticsCss, /@media print/, 'print stylesheet');
+  // Role-gated fetching mirrors server RBAC.
+  assert.match(analyticsUi, /can\('SUPER_ADMIN', 'FINANCE'\)/, 'finance sections gated');
+  assert.match(analyticsUi, /can\('SUPER_ADMIN', 'MODERATOR', 'SUPPORT'\)/, 'user sections gated');
+  // Final asset bump: v31 everywhere, new assets precached + versioned.
+  assert.match(read('scripts/generate-pages.mjs'), /ASSET_VERSION = '31'/, 'ASSET_VERSION 31');
+  assert.match(sw, /kindmeet-v31/, 'SW v31');
+  assert.match(sw, /admin-analytics\.js\?v=31/, 'analytics js precached');
+  assert.match(sw, /admin-analytics\.css\?v=31/, 'analytics css precached');
+  for (const [file] of [...PAGES, ['admin/index.html'], ['admin/login.html']]) {
+    assert.match(read(file), /admin-analytics\.js\?v=31/, `${file} analytics js v31`);
+    assert.match(read(file), /admin-analytics\.css\?v=31/, `${file} analytics css v31`);
+  }
+  assert.match(premium, /id="admin-analytics"/, 'analytics host in admin console');
 });

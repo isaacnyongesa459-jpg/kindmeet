@@ -34,6 +34,45 @@ services:
         value: sandbox
       - key: PAYPAL_WEBHOOK_ID
         sync: false
+      # M-Pesa Daraja / PesaPal deposits (optional): leave unset and
+      # the endpoints return 503 MPESA_NOT_CONFIGURED /
+      # PESAPAL_NOT_CONFIGURED. Sandbox by default.
+      - key: MPESA_CONSUMER_KEY
+        sync: false
+      - key: MPESA_CONSUMER_SECRET
+        sync: false
+      - key: MPESA_SHORTCODE
+        sync: false
+      - key: MPESA_PASSKEY
+        sync: false
+      - key: MPESA_CALLBACK_URL
+        sync: false
+      - key: MPESA_ENV
+        value: sandbox
+      - key: PESAPAL_CONSUMER_KEY
+        sync: false
+      - key: PESAPAL_CONSUMER_SECRET
+        sync: false
+      - key: PESAPAL_IPN_ID
+        sync: false
+      - key: PESAPAL_ENV
+        value: sandbox
+      - key: PESAPAL_CALLBACK_URL
+        sync: false
+      - key: USD_KES_RATE
+        sync: false
+      # Email (optional): until set, forgot-password / verification
+      # return 503 EMAIL_NOT_CONFIGURED.
+      - key: EMAIL_PROVIDER
+        sync: false
+      - key: RESEND_API_KEY
+        sync: false
+      - key: SENDGRID_API_KEY
+        sync: false
+      - key: EMAIL_FROM
+        sync: false
+      - key: FRONTEND_URL
+        sync: false
       - key: CLOUDINARY_CLOUD_NAME
         sync: false
       - key: CLOUDINARY_API_KEY
@@ -42,3 +81,21 @@ services:
         sync: false
       - key: REFERRAL_REWARD_COINS
         value: "50"
+      # Phase C optional integrations: leave unset and push / TURN /
+      # social publishing report honestly unavailable.
+      - key: VAPID_PUBLIC_KEY
+        sync: false
+      - key: VAPID_PRIVATE_KEY
+        sync: false
+      - key: VAPID_SUBJECT
+        sync: false
+      - key: TURN_URLS
+        sync: false
+      - key: TURN_USERNAME
+        sync: false
+      - key: TURN_CREDENTIAL
+        sync: false
+      - key: SOCIAL_WEBHOOK_URL
+        sync: false
+      - key: SOCIAL_WEBHOOK_SECRET
+        sync: false

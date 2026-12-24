@@ -20,6 +20,16 @@ enum UserRole {
   ADMIN
 }
 
+// Phase C private admin panel roles. Additive: legacy role=ADMIN maps to
+// SUPER_ADMIN (backfilled in the migration and in code), legacy
+// MODERATOR maps to MODERATOR. Ordinary members have adminRole null.
+enum AdminRole {
+  SUPER_ADMIN
+  FINANCE
+  MODERATOR
+  SUPPORT
+}
+
 enum SwipeType {
   LIKE
   PASS
@@ -36,6 +46,11 @@ enum ReportStatus {
   UNDER_REVIEW
   RESOLVED
   DISMISSED
+}
+
+enum EmailTokenPurpose {
+  PASSWORD_RESET
+  EMAIL_VERIFICATION
 }
 
 enum WalletTransactionType {
@@ -92,6 +107,10 @@ model User {
   passwordHash   String
   status         UserStatus         @default(ACTIVE)
   role           UserRole           @default(MEMBER)
+  adminRole      AdminRole?
+  // Set only when an admin approves a VerificationRequest; drives the
+  // public verified badge. The document itself is never public.
+  verifiedAt     DateTime?
   emailVerifiedAt DateTime?
   // Bumped on password change / suspension / deletion to revoke all
   // outstanding access tokens immediately (checked on every request).
@@ -127,6 +146,7 @@ model User {
   withdrawalRequests WithdrawalRequest[]
   notifications  Notification[]
   revokedAccessTokens RevokedAccessToken[]
+  emailTokens    EmailToken[]
   // Christmas Festival.
   sentGifts      GiftTransaction[]  @relation("sentGifts")
   receivedGifts  GiftTransaction[]  @relation("receivedGifts")
@@ -136,6 +156,16 @@ model User {
   gameProfile    GameProfile?
   gameLedger     GameLedger[]
   gameTaskSubmissions GameTaskSubmission[]
+  // Phase C.
+  pushSubscriptions PushSubscription[]
+  pushPreference    PushPreference?
+  verificationRequests VerificationRequest[]
+  adminAuditLogs    AdminAuditLog[] @relation("adminAuditActor")
+  scheduledPosts    ScheduledPost[] @relation("scheduledPostCreator")
+
+  @@index([createdAt])
+  @@index([lastActiveAt])
+  @@index([status, createdAt])
 }
 
 model Wallet {
@@ -185,6 +215,7 @@ model WalletTransaction {
   @@index([userId, createdAt])
   @@index([walletId, createdAt])
   @@index([userId, type, createdAt])
+  @@index([type, createdAt])
 }
 
 model Payment {
@@ -196,6 +227,14 @@ model Payment {
   provider          String        @default("paypal")
   providerOrderId   String?       @unique
   providerCaptureId String?       @unique
+  // Phase B (M-Pesa / PesaPal deposits): our unique merchant reference
+  // sent to the provider, and the amount/currency actually charged
+  // there (KES for M-Pesa) when it differs from the USD wallet credit
+  // in amountUsd. Status CREATED is the pending state until the
+  // provider verification completes the payment or it fails.
+  providerReference String?       @unique
+  chargedAmount     Decimal?      @db.Decimal(12, 2)
+  chargedCurrency   String?
   packageId         String?
   planId            String?
   coins             Int?
@@ -211,6 +250,7 @@ model Payment {
 
   @@index([userId, createdAt])
   @@index([status, createdAt])
+  @@index([provider, status, createdAt])
 }
 
 model Subscription {
@@ -229,6 +269,8 @@ model Subscription {
   updatedAt        DateTime           @updatedAt
 
   @@index([userId, currentPeriodEnd])
+  @@index([status, currentPeriodEnd])
+  @@index([createdAt])
 }
 
 model WithdrawalRequest {
@@ -285,6 +327,8 @@ model Profile {
   isDiscoverable Boolean @default(true)
   createdAt    DateTime @default(now())
   updatedAt    DateTime @updatedAt
+
+  @@index([country])
 }
 
 model Preference {
@@ -308,6 +352,7 @@ model Photo {
   mimeType    String
   byteSize    Int
   isPrimary   Boolean  @default(false)
+  sortOrder   Int      @default(0)
   moderationStatus String @default("PENDING")
   createdAt   DateTime @default(now())
 }
@@ -338,6 +383,24 @@ model RefreshToken {
   @@index([userId, revokedAt])
 }
 
+// Single-use, expiring email tokens (password reset / email
+// verification). Only the SHA-256 hash is stored; the raw token exists
+// only in the emailed link. usedAt is set on consumption and when a
+// newer token supersedes this one.
+model EmailToken {
+  id        String            @id @default(cuid())
+  userId    String
+  user      User              @relation(fields: [userId], references: [id], onDelete: Cascade)
+  purpose   EmailTokenPurpose
+  tokenHash String            @unique
+  expiresAt DateTime
+  usedAt    DateTime?
+  createdAt DateTime          @default(now())
+
+  @@index([userId, purpose, usedAt])
+  @@index([expiresAt])
+}
+
 model Swipe {
   id        String    @id @default(cuid())
   fromId    String
@@ -349,6 +412,7 @@ model Swipe {
 
   @@unique([fromId, toId])
   @@index([toId, type])
+  @@index([createdAt])
 }
 
 model Match {
@@ -363,6 +427,7 @@ model Match {
 
   @@unique([userAId, userBId])
   @@index([userBId, status])
+  @@index([createdAt])
 }
 
 model Conversation {
@@ -395,6 +460,7 @@ model Message {
   sender         User         @relation("sentMessages", fields: [senderId], references: [id], onDelete: Cascade)
 
   @@index([conversationId, createdAt])
+  @@index([createdAt])
 }
 
 model Block {
@@ -407,15 +473,22 @@ model Block {
 
   @@unique([blockerId, blockedId])
   @@index([blockedId])
+  @@index([createdAt])
 }
 
 model Report {
   id         String       @id @default(cuid())
   reporterId String
   targetId   String
+  // Category: harassment | scam | fake | inappropriate | other
+  // (validated in code; legacy free-text reasons remain readable).
   reason     String
   details    String?
+  conversationId String?
   status     ReportStatus @default(OPEN)
+  reviewedById String?
+  reviewedAt DateTime?
+  adminNote  String?
   createdAt  DateTime     @default(now())
   reporter   User         @relation("reportsMade", fields: [reporterId], references: [id], onDelete: Cascade)
   target     User         @relation("reportsAgainst", fields: [targetId], references: [id], onDelete: Cascade)
@@ -443,6 +516,7 @@ model GiftTransaction {
 
   @@index([senderId, createdAt])
   @@index([recipientId, createdAt])
+  @@index([createdAt])
 }
 
 model ChristmasWish {
@@ -561,4 +635,114 @@ model GameConfig {
   leagueThresholds Json?
   dailyRewards     Json?
   updatedAt        DateTime @updatedAt
+}
+
+// Singleton row (id = 1). Admin-configurable premium pricing: planPrices
+// is a JSON map of planId -> priceUsdCents overriding the catalogue
+// defaults in config/catalog.js (durations/names stay in code), plus the
+// free-tier daily swipe limit. No row = catalogue defaults.
+model PremiumConfig {
+  id                  Int      @id @default(1)
+  planPrices          Json?
+  freeDailySwipeLimit Int      @default(30)
+  updatedById         String?
+  updatedAt           DateTime @updatedAt
+}
+
+
+// Web Push subscription for one browser/device. Endpoint is unique so
+// re-subscribing the same device updates in place; a 404/410 from the
+// push service deletes the row (see services/push.js).
+model PushSubscription {
+  id        String   @id @default(cuid())
+  userId    String
+  user      User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+  endpoint  String   @unique
+  p256dh    String
+  auth      String
+  userAgent String?
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  @@index([userId])
+}
+
+// Per-category push opt-outs. No row = all categories enabled (the
+// member still has to grant browser permission and subscribe first).
+model PushPreference {
+  id                 String   @id @default(cuid())
+  userId             String   @unique
+  user               User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+  matches            Boolean  @default(true)
+  messages           Boolean  @default(true)
+  likes              Boolean  @default(true)
+  gifts              Boolean  @default(true)
+  referrals          Boolean  @default(true)
+  subscriptionExpiry Boolean  @default(true)
+  updatedAt          DateTime @updatedAt
+}
+
+// Append-only audit trail for the private admin panel: admin logins
+// (success and failure) and every mutating admin action. actorId is
+// null for a failed login with an unknown email; metadata must never
+// contain passwords, tokens or payout details.
+model AdminAuditLog {
+  id         String   @id @default(cuid())
+  actorId    String?
+  actor      User?    @relation("adminAuditActor", fields: [actorId], references: [id], onDelete: SetNull)
+  actorEmail String?
+  adminRole  String?
+  action     String
+  targetType String?
+  targetId   String?
+  metadata   Json?
+  ipAddress  String?
+  userAgent  String?
+  createdAt  DateTime @default(now())
+
+  @@index([actorId, createdAt])
+  @@index([action, createdAt])
+  @@index([createdAt])
+}
+
+// Verified-badge request. documentUrl/note are visible only to the
+// member and to reviewing admins — never in public serializers.
+model VerificationRequest {
+  id           String    @id @default(cuid())
+  userId       String
+  user         User      @relation(fields: [userId], references: [id], onDelete: Cascade)
+  documentUrl  String
+  note         String?
+  status       String    @default("PENDING")
+  adminNote    String?
+  reviewedById String?
+  reviewedAt   DateTime?
+  createdAt    DateTime  @default(now())
+  updatedAt    DateTime  @updatedAt
+
+  @@index([status, createdAt])
+  @@index([userId, createdAt])
+}
+
+// Admin social-media scheduling. Status flow: DRAFT -> QUEUED ->
+// PUBLISHED only after the configured publishing webhook confirms;
+// without SOCIAL_WEBHOOK_URL a publish attempt stays QUEUED with
+// error NOT_CONFIGURED — never a fake PUBLISHED.
+model ScheduledPost {
+  id             String    @id @default(cuid())
+  platform       String
+  content        String
+  mediaUrl       String?
+  scheduledFor   DateTime
+  status         String    @default("DRAFT")
+  providerPostId String?
+  error          String?
+  publishedAt    DateTime?
+  createdById    String?
+  createdBy      User?     @relation("scheduledPostCreator", fields: [createdById], references: [id], onDelete: SetNull)
+  createdAt      DateTime  @default(now())
+  updatedAt      DateTime  @updatedAt
+
+  @@index([status, scheduledFor])
+  @@index([scheduledFor])
 }

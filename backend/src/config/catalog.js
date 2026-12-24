@@ -10,14 +10,35 @@ export const COIN_PACKAGES = [
   { id: 'coins-3200', coins: 3200, priceUsd: 49.99, priceUsdCents: 4999 },
 ];
 
+// Phase B premium catalogue. These are the default prices; an admin can
+// override each price (integer USD cents) in the PremiumConfig table
+// (services/premium.js), and every purchase path resolves the price
+// server-side from that merged catalogue — never from the client.
 export const PLANS = [
-  { id: 'premium-monthly', name: 'Premium Monthly', priceUsd: 9.99, priceUsdCents: 999, durationDays: 30 },
+  { id: 'premium-weekly', name: 'Premium 1 Week', priceUsd: 1.99, priceUsdCents: 199, durationDays: 7, interval: 'week' },
+  { id: 'premium-monthly', name: 'Premium 1 Month', priceUsd: 4.99, priceUsdCents: 499, durationDays: 30, interval: 'month', popular: true },
+  { id: 'premium-3-months', name: 'Premium 3 Months', priceUsd: 11.99, priceUsdCents: 1199, durationDays: 90, interval: '3 months' },
+  { id: 'premium-6-months', name: 'Premium 6 Months', priceUsd: 19.99, priceUsdCents: 1999, durationDays: 180, interval: '6 months' },
+  { id: 'premium-yearly', name: 'Premium 12 Months', priceUsd: 34.99, priceUsdCents: 3499, durationDays: 365, interval: 'year' },
+];
+
+// Retired plan ids that may still exist on old Payment/Subscription rows.
+// They are NOT purchasable (not in PLANS / public config), but fulfilment
+// and refund of an already-created payment still need their duration.
+export const LEGACY_PLANS = [
   { id: 'premium-quarterly', name: 'Premium Quarterly', priceUsd: 24.99, priceUsdCents: 2499, durationDays: 90 },
-  { id: 'premium-yearly', name: 'Premium Yearly', priceUsd: 79.99, priceUsdCents: 7999, durationDays: 365 },
 ];
 
 export const findCoinPackage = (id) => COIN_PACKAGES.find((p) => p.id === id) || null;
-export const findPlan = (id) => PLANS.find((p) => p.id === id) || null;
+// Purchasable plan in the given (possibly admin-priced) catalogue.
+export const findPlan = (id, plans = PLANS) => plans.find((p) => p.id === id) || null;
+// Any plan ever sold, for duration lookup on existing rows.
+export const findKnownPlan = (id) =>
+  PLANS.find((p) => p.id === id) || LEGACY_PLANS.find((p) => p.id === id) || null;
+
+// Free-tier entitlement defaults (admin may override the swipe limit in
+// PremiumConfig; premium is unlimited).
+export const FREE_DAILY_SWIPE_LIMIT = 30;
 
 export const usdToCents = (amountUsd) => Math.round(Number(amountUsd) * 100);
 export const centsToUsd = (amountUsdCents) => amountUsdCents / 100;
@@ -58,14 +79,14 @@ export function walletLimitsFromEnv(env = {}) {
 }
 
 // Resolve a purchase request to catalogue terms, or null if unknown.
-export function resolvePurchase({ kind, packageId, planId }, limits = DEFAULT_WALLET_LIMITS) {
+export function resolvePurchase({ kind, packageId, planId }, limits = DEFAULT_WALLET_LIMITS, plans = PLANS) {
   if (kind === 'coins') {
     const pkg = findCoinPackage(packageId);
     if (!pkg || pkg.priceUsdCents < (limits.buyCoinsMinUsdCents ?? DEFAULT_WALLET_LIMITS.buyCoinsMinUsdCents)) return null;
     return { kind: 'COINS', packageId: pkg.id, planId: null, coins: pkg.coins, amountUsd: pkg.priceUsd, amountUsdCents: pkg.priceUsdCents, description: `KindMeet ${pkg.coins} coins` };
   }
   if (kind === 'premium') {
-    const plan = findPlan(planId);
+    const plan = findPlan(planId, plans);
     if (!plan) return null;
     return { kind: 'PREMIUM', packageId: null, planId: plan.id, coins: null, amountUsd: plan.priceUsd, amountUsdCents: plan.priceUsdCents, durationDays: plan.durationDays, description: `KindMeet ${plan.name}` };
   }
@@ -86,8 +107,14 @@ export function resolveDeposit(amountUsdCents, limits = DEFAULT_WALLET_LIMITS) {
 }
 
 export function publicConfig({
-  paypalConfigured, paypalClientId, paypalMode, photosConfigured,
+  paypalConfigured, paypalClientId, paypalMode, photosConfigured, emailConfigured,
   walletLimits = DEFAULT_WALLET_LIMITS,
+  plans = PLANS,
+  freeDailySwipeLimit = FREE_DAILY_SWIPE_LIMIT,
+  mpesaConfigured = false,
+  pesapalConfigured = false,
+  usdKesRateApprox = null,
+  pushConfigured = false,
 }) {
   return {
     apiVersion: 'v1',
@@ -96,11 +123,17 @@ export function publicConfig({
       profiles: true,
       discovery: true,
       messaging: true,
-      payments: Boolean(paypalConfigured),
-      kyc: false,
-      calls: false,
+      payments: Boolean(paypalConfigured || mpesaConfigured || pesapalConfigured),
+      mpesa: Boolean(mpesaConfigured),
+      pesapal: Boolean(pesapalConfigured),
+      // Manual verified-badge review (document checked by an admin).
+      verification: true,
+      // WebRTC voice/video between matched members (STUN default,
+      // TURN when env-configured).
+      calls: true,
+      push: Boolean(pushConfigured),
       photos: Boolean(photosConfigured),
-      admin: true,
+      email: Boolean(emailConfigured),
     },
     paypal: {
       configured: Boolean(paypalConfigured),
@@ -109,7 +142,24 @@ export function publicConfig({
       mode: paypalMode || 'sandbox',
     },
     coinPackages: COIN_PACKAGES,
-    plans: PLANS,
+    // Admin-priced catalogue (defaults above when unconfigured).
+    plans,
+    premium: {
+      freeDailySwipeLimit,
+      likesReceived: 'premium',
+      superLikes: 'premium',
+    },
+    // Deposit providers. `configured` only says the server has the
+    // credentials; the browser never receives any secret. KES figures
+    // derived from usdKesRateApprox are approximate display values —
+    // the wallet itself is USD and the exact KES charged is confirmed
+    // by the provider flow / payment record.
+    depositProviders: {
+      paypal: { configured: Boolean(paypalConfigured), currency: 'USD' },
+      mpesa: { configured: Boolean(mpesaConfigured), currency: 'KES' },
+      pesapal: { configured: Boolean(pesapalConfigured), currency: 'USD' },
+    },
+    fx: { usdKesRateApprox, approximate: true },
     wallet: { ...walletLimits, withdrawalMinCoins: withdrawalMinCoins(walletLimits), currency: 'USD' },
   };
 }

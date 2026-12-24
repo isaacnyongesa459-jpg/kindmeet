@@ -773,6 +773,56 @@ export async function getLeaderboard(db, { userId, now = new Date() }) {
   };
 }
 
+// ---- Referral game-coin bonus -------------------------------------------
+// Phase B: a qualifying registration (new account created with the
+// referrer's code; referredById is set once, at creation, and the
+// referrer is necessarily a different, pre-existing account, so
+// self-referral is impossible) credits the referrer
+// GameConfig.referralBonus game coins (default 100) exactly once. The
+// unique ledger ref `referral-game:<referredUserId>` makes a retry or
+// duplicate registration incapable of paying twice, and the same daily
+// cap as the wallet referral reward limits throwaway-account farming.
+// Game coins only — the USD wallet and wallet coins are untouched.
+export async function creditReferralGameBonus(tx, {
+  referrerId, referredUserId, dailyCap = 10, now = new Date(),
+}) {
+  if (!referrerId || !referredUserId || referrerId === referredUserId) {
+    return { credited: 0, reason: 'self-or-missing' };
+  }
+  const config = await getGameConfig(tx);
+  const bonus = config.referralBonus;
+  if (!bonus || bonus <= 0) return { credited: 0, reason: 'bonus-disabled' };
+  const ref = `referral-game:${referredUserId}`;
+  const existing = await tx.gameLedger.findUnique({ where: { ref } });
+  if (existing) return { credited: 0, duplicate: true, bonus };
+  const since = new Date(now.getTime() - 24 * 60 * 60 * 1000);
+  const creditedToday = await tx.gameLedger.count({
+    where: { userId: referrerId, type: 'REFERRAL', createdAt: { gt: since } },
+  });
+  if (creditedToday >= dailyCap) return { credited: 0, reason: 'daily-cap', bonus };
+  await ensureGameProfile(tx, referrerId, now);
+  await tx.gameProfile.updateMany({
+    where: { userId: referrerId },
+    data: {
+      balance: { increment: bonus },
+      totalEarned: { increment: bonus },
+    },
+  });
+  await writeLedger(tx, {
+    userId: referrerId, type: 'REFERRAL', amount: bonus, ref,
+    metadata: { referredUserId },
+  });
+  await tx.notification.create({
+    data: {
+      userId: referrerId, type: 'game_referral_bonus',
+      title: 'Referral game bonus',
+      body: `Someone joined with your code. ${bonus} game coins were added to your Tap Game balance.`,
+      data: { referredUserId },
+    },
+  });
+  return { credited: bonus, bonus };
+}
+
 // ---- Friends (existing referral system, read-only earnings) --------------
 const generateReferralCode = () =>
   `KM-${crypto.randomBytes(6).toString('base64url').replace(/[^A-Za-z0-9]/g, '').slice(0, 8).toUpperCase().padEnd(8, 'X')}`;
@@ -800,7 +850,7 @@ export async function getFriends(db, { userId, origin }) {
   const config = await getGameConfig(db);
   const code = await ensureReferralCode(db, userId);
   const cleanOrigin = String(origin || '').replace(/\/$/, '');
-  const [referrals, earnings] = await Promise.all([
+  const [referrals, earnings, gameEarnings] = await Promise.all([
     db.user.findMany({
       where: { referredById: userId },
       select: {
@@ -814,6 +864,12 @@ export async function getFriends(db, { userId, origin }) {
       where: { userId, type: 'REFERRAL_REWARD' },
       _sum: { amountCoins: true },
     }),
+    db.gameLedger?.aggregate
+      ? db.gameLedger.aggregate({
+        where: { userId, type: 'REFERRAL' },
+        _sum: { amount: true },
+      })
+      : Promise.resolve({ _sum: { amount: 0 } }),
   ]);
   return {
     code,
@@ -827,6 +883,7 @@ export async function getFriends(db, { userId, origin }) {
       joinedAt: r.createdAt,
     })),
     earningsCoins: earnings._sum.amountCoins || 0,
+    gameCoinsEarned: gameEarnings?._sum?.amount || 0,
     referralBonus: config.referralBonus,
   };
 }

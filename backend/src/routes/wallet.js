@@ -12,6 +12,7 @@ import {
 } from '../services/walletUsd.js';
 import { parseLimit, serializeTransaction, serializeWithdrawal } from './helpers.js';
 import { withdrawalSchema } from './schemas.js';
+import { getPremiumConfig } from '../services/premium.js';
 
 export const walletRouter = express.Router();
 walletRouter.use(requireAuth);
@@ -92,7 +93,11 @@ walletRouter.post('/buy-coins', moneyLimiter, validate(buyCoinsSchema), async (r
 
 walletRouter.post('/buy-premium', moneyLimiter, validate(buyPremiumSchema), async (req, res, next) => {
   try {
-    const result = await buyPremiumWithUsd(prisma, { userId: req.auth.sub, ...req.body });
+    // Admin-configured catalogue price, resolved server-side.
+    const { plans } = await getPremiumConfig(prisma);
+    const result = await buyPremiumWithUsd(prisma, {
+      userId: req.auth.sub, ...req.body, plans,
+    });
     return res.status(result.duplicate ? 200 : 201).json(result);
   } catch (error) { return walletError(res, error) || next(error); }
 });
