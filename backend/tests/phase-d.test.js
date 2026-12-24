@@ -375,3 +375,38 @@ test('wiring: endpoints guarded, migration additive, activity hooked', async () 
   assert.match(auth, /touchLastActiveSoon\(prisma, auth\.sub\)/);
   assert.match(app, /touchLastActiveSoon\(prisma, socket\.user\.sub\)/);
 });
+
+test('overview: deleted excluded from totals, unverified + socket online exact', async () => {
+  const db = seedDb();
+  // Add a deleted account registered today + a socket-only online user.
+  const base = db.user;
+  const extra = [
+    { id: 'u6', email: 'gone@example.com', status: 'DELETED', verifiedAt: daysAgo(0), emailVerifiedAt: daysAgo(0), premiumUntil: null, lastActiveAt: daysAgo(0), createdAt: new Date('2026-12-24T09:00:00Z'), profile: null },
+  ];
+  db.user = {
+    count: async ({ where } = {}) => (await base.count({ where }))
+      + extra.filter((u) => matches(u, where)).length,
+  };
+  const registry = { onlineUserIds: () => ['u2', 'u1'] }; // u2 stale, u1 already recent
+  const out = await getOverview(db, 'SUPER_ADMIN', RANGE, NOW, registry);
+  assert.equal(out.users.total, 5, 'deleted not in total');
+  assert.equal(out.users.deleted, 1);
+  assert.equal(out.users.registeredToday, 1, 'deleted today not counted');
+  assert.equal(out.users.registeredThisWeek, out.users.last7Days);
+  assert.equal(out.users.registeredThisMonth, out.users.last30Days);
+  assert.equal(out.users.verified, 2, 'deleted verified not counted');
+  assert.equal(out.users.unverified, 3);
+  assert.equal(out.users.online, 2, 'socket union without double-count');
+});
+
+test('admin users endpoint: search name/email/ID, photo, reported/blocked', async () => {
+  const route = await backendFile('src/routes/admin.js');
+  assert.match(route, /profile: \{ is: \{ displayName: \{ contains: term/);
+  assert.match(route, /id: \{ contains: term/);
+  assert.match(route, /reportsAgainst: \{ some: \{\} \}/);
+  assert.match(route, /blocksReceived: \{ some: \{\} \}/);
+  assert.match(route, /photoUrl/);
+  assert.match(route, /reportsReceived/);
+  assert.match(route, /guard\('usersRead'\)/);
+  assert.match(route, /guard\('usersStatus'\)/);
+});

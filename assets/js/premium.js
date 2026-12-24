@@ -1680,6 +1680,92 @@
     });
   }
 
+  /* User management: search name/email/ID, status + reported/blocked
+   * filters, photo/location/verification/plan/last-active, and
+   * suspend/ban/restore (server RBAC + audit; buttons only for roles
+   * the API allows, the server still enforces). */
+  function adminUserRow(u, canChangeStatus) {
+    const name = u.profile?.displayName || u.email || 'member';
+    const location = [u.profile?.city, u.profile?.country].filter(Boolean).join(', ');
+    const photo = typeof u.photoUrl === 'string' && /^https:\/\/[^\s"'<>\\]+$/.test(u.photoUrl)
+      ? `<img class="km-admin-user-photo" src="${esc(u.photoUrl)}" alt="" loading="lazy" width="48" height="48">`
+      : `<span class="km-admin-user-photo km-admin-user-initial" aria-hidden="true">${esc(name.charAt(0).toUpperCase())}</span>`;
+    const actions = canChangeStatus && u.status !== 'DELETED' ? `<div class="km-actions">
+        ${u.status !== 'SUSPENDED' ? '<button class="btn btn-soft btn-sm" type="button" data-user-status="SUSPENDED">Suspend</button>' : ''}
+        ${u.status !== 'BANNED' ? '<button class="btn btn-danger btn-sm" type="button" data-user-status="BANNED">Ban</button>' : ''}
+        ${u.status !== 'ACTIVE' ? '<button class="btn btn-primary btn-sm" type="button" data-user-status="ACTIVE">Restore</button>' : ''}
+      </div>` : '';
+    return `<article class="km-row km-admin-user" data-admin-user-id="${esc(u.id)}">
+      ${photo}
+      <div>
+        <b>${esc(name)}</b> ${statusChip(u.status)}
+        <p class="muted small">${esc(u.email || '')} · ID ${esc(u.id)}</p>
+        <p class="muted small">Registered ${esc(when(u.createdAt))}${location ? ` · ${esc(location)}` : ''}
+          · ${u.verifiedAt ? 'Verified badge' : 'Unverified'}${u.emailVerifiedAt ? ' · email verified' : ''}
+          · ${u.isPremium ? `Premium until ${esc(when(u.premiumUntil))}` : 'Free plan'}</p>
+        <p class="muted small">Last active ${u.lastActiveAt ? esc(when(u.lastActiveAt)) : 'never'}
+          · ${esc(u.reportsReceived ?? 0)} report(s) against · blocked by ${esc(u.blockedByCount ?? 0)}</p>
+        ${actions}<div data-status class="notice" role="status"></div>
+      </div>
+    </article>`;
+  }
+  function adminUsersSection(payload, canChangeStatus) {
+    if (!payload) return '';
+    const rows = listOf(payload, 'users');
+    return `<section class="km-card" id="admin-users"><h2>User management</h2>
+      <p class="muted small">${esc(payload.total ?? rows.length)} registered account(s) match. Search and filters run on the server.</p>
+      <form id="km-admin-user-filters" class="km-an-filters">
+        <label>Search <input class="input" name="search" placeholder="name, email or user ID"></label>
+        <label>Status <select class="select" name="status"><option value="">All</option>
+          ${['ACTIVE', 'SUSPENDED', 'BANNED', 'DELETED'].map((x) => `<option value="${x}">${x}</option>`).join('')}</select></label>
+        <label><input type="checkbox" name="reported" value="1"> Reported accounts</label>
+        <label><input type="checkbox" name="blocked" value="1"> Blocked accounts</label>
+        <button class="btn btn-soft btn-sm" type="submit">Apply filters</button>
+      </form>
+      <div data-admin-users-list>${rows.length ? `<div class="km-list">${rows.map((u) => adminUserRow(u, canChangeStatus)).join('')}</div>` : emptyRow('No users match.')}</div>
+    </section>`;
+  }
+  function bindAdminUsers(host, canChangeStatus, rerender) {
+    const bindRows = () => host.querySelectorAll('[data-user-status]').forEach((button) => {
+      button.addEventListener('click', async () => {
+        const row = button.closest('[data-admin-user-id]');
+        const status = row.querySelector('[data-status]');
+        if (!window.confirm(`${button.textContent.trim()} this account?`)) return;
+        button.disabled = true;
+        try {
+          await api(`/api/admin/users/${encodeURIComponent(row.dataset.adminUserId)}/status`, {
+            method: 'PATCH', body: JSON.stringify({ status: button.dataset.userStatus }),
+          });
+          toast('Account status updated.', 'success');
+          await rerender();
+        } catch (error) {
+          status.textContent = messageFor(error); status.className = 'notice error';
+          button.disabled = false;
+        }
+      });
+    });
+    bindRows();
+    host.querySelector('#km-admin-user-filters')?.addEventListener('submit', async (event) => {
+      event.preventDefault();
+      const form = event.currentTarget;
+      const params = new URLSearchParams();
+      if (form.elements.search.value.trim()) params.set('search', form.elements.search.value.trim());
+      if (form.elements.status.value) params.set('status', form.elements.status.value);
+      if (form.elements.reported.checked) params.set('reported', '1');
+      if (form.elements.blocked.checked) params.set('blocked', '1');
+      const list = host.querySelector('[data-admin-users-list]');
+      list.innerHTML = '<p class="muted" role="status">Loading users…</p>';
+      try {
+        const payload = await api(`/api/admin/users?${params.toString()}`);
+        const rows = listOf(payload, 'users');
+        list.innerHTML = rows.length
+          ? `<p class="muted small">${esc(payload.total ?? rows.length)} account(s) match.</p><div class="km-list">${rows.map((u) => adminUserRow(u, canChangeStatus)).join('')}</div>`
+          : emptyRow('No users match these filters.');
+        bindRows();
+      } catch (error) { list.innerHTML = `<p class="notice error" role="alert">${esc(messageFor(error))}</p>`; }
+    });
+  }
+
   function bindReportActions(host, rerender) {
     bindReportConversation(host);
     host.querySelectorAll('[data-report-action]').forEach((button) => {
@@ -2156,7 +2242,7 @@
         ${premiumConfig?.config ? premiumPricingSection(premiumConfig.config) : ''}
         ${social ? socialSection(listOf(social, 'posts'), Boolean(social.publishingConfigured)) : ''}
         ${admins ? adminsSection(listOf(admins, 'admins'), admins.roles || Object.keys(ADMIN_ROLE_LABELS)) : ''}
-        ${tableSection('Users', users, 'users')}
+        ${adminUsersSection(users, can('SUPER_ADMIN', 'MODERATOR'))}
         ${tableSection('Transactions', transactions, 'transactions')}
         ${tableSection('Subscriptions', subscriptions, 'subscriptions')}
         ${tableSection('Withdrawals', withdrawals, 'withdrawals')}
@@ -2171,6 +2257,7 @@
       const rerender = () => renderAdmin(host);
       // Phase D analytics dashboard (admin-analytics.js, /admin only).
       window.KMAdminAnalytics?.mount(host.querySelector('#admin-analytics'), adminRole);
+      bindAdminUsers(host, can('SUPER_ADMIN', 'MODERATOR'), rerender);
       bindReportActions(host, rerender);
       bindPhotoModeration(host, rerender);
       bindPremiumPricing(host, rerender);

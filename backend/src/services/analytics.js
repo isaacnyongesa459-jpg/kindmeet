@@ -23,7 +23,7 @@ const SERIES_CAP = 20000; // minimal-field rows fetched for daily series
 export const EXPORT_CAP = 5000;
 
 export const ANALYTICS_DEFINITIONS = {
-  online: 'Accounts seen in the last 15 minutes (lastActiveAt).',
+  online: 'Accounts with a live connection or seen in the last 15 minutes (lastActiveAt). Deleted accounts are excluded from registration totals.',
   dau: 'Distinct accounts active in the last 24 hours (lastActiveAt).',
   wau: 'Distinct accounts active in the last 7 days (lastActiveAt).',
   mau: 'Distinct accounts active in the last 30 days (lastActiveAt).',
@@ -139,7 +139,7 @@ const sinceWhere = (date) => ({
 });
 
 // ---- Overview ---------------------------------------------------------
-export async function getOverview(db, adminRole, range, now = new Date()) {
+export async function getOverview(db, adminRole, range, now = new Date(), registry = null) {
   const today = startOfUtcDay(now);
   const out = {
     generatedAt: now.toISOString(),
@@ -151,26 +151,46 @@ export async function getOverview(db, adminRole, range, now = new Date()) {
 
   if (canAdmin(adminRole, 'analyticsUsers')) {
     jobs.push((async () => {
+      // Deleted accounts never inflate registration totals (they are
+      // reported separately as `deleted`); every other figure is a
+      // distinct-account count, so nobody is double-counted.
+      const notDeleted = { status: { not: 'DELETED' } };
+      const onlineCutoff = new Date(now - ONLINE_WINDOW_MS);
+      const socketIds = registry?.onlineUserIds ? registry.onlineUserIds() : [];
       const [total, registeredToday, last7Days, last30Days, inRange, active,
-        suspended, banned, deleted, verified, emailVerified, premium, online] = await Promise.all([
-        db.user.count(),
-        db.user.count({ where: { createdAt: { gte: today } } }),
-        db.user.count({ where: { createdAt: { gte: new Date(now - 7 * DAY_MS) } } }),
-        db.user.count({ where: { createdAt: { gte: new Date(now - 30 * DAY_MS) } } }),
-        db.user.count({ where: rangeWhere(range) }),
+        suspended, banned, deleted, verified, unverified, emailVerified,
+        premium, recentlyActive, socketOnlyOnline] = await Promise.all([
+        db.user.count({ where: notDeleted }),
+        db.user.count({ where: { ...notDeleted, createdAt: { gte: today } } }),
+        db.user.count({ where: { ...notDeleted, createdAt: { gte: new Date(now - 7 * DAY_MS) } } }),
+        db.user.count({ where: { ...notDeleted, createdAt: { gte: new Date(now - 30 * DAY_MS) } } }),
+        db.user.count({ where: { ...notDeleted, ...rangeWhere(range) } }),
         db.user.count({ where: { status: 'ACTIVE' } }),
         db.user.count({ where: { status: 'SUSPENDED' } }),
         db.user.count({ where: { status: 'BANNED' } }),
         db.user.count({ where: { status: 'DELETED' } }),
-        db.user.count({ where: { verifiedAt: { not: null } } }),
-        db.user.count({ where: { emailVerifiedAt: { not: null } } }),
+        db.user.count({ where: { ...notDeleted, verifiedAt: { not: null } } }),
+        db.user.count({ where: { ...notDeleted, verifiedAt: null } }),
+        db.user.count({ where: { ...notDeleted, emailVerifiedAt: { not: null } } }),
         db.user.count({ where: { status: 'ACTIVE', premiumUntil: { gt: now } } }),
-        db.user.count({ where: { status: 'ACTIVE', lastActiveAt: { gte: new Date(now - ONLINE_WINDOW_MS) } } }),
+        db.user.count({ where: { status: 'ACTIVE', lastActiveAt: { gte: onlineCutoff } } }),
+        // Live-socket members with stale lastActiveAt: exact union,
+        // no double-counting (same approach as community stats).
+        socketIds.length
+          ? db.user.count({
+            where: {
+              id: { in: socketIds }, status: 'ACTIVE',
+              OR: [{ lastActiveAt: null }, { lastActiveAt: { lt: onlineCutoff } }],
+            },
+          })
+          : 0,
       ]);
       out.users = {
-        total, registeredToday, last7Days, last30Days, inRange,
-        active, suspended, banned, deleted, verified, emailVerified,
-        premium, free: Math.max(active - premium, 0), online,
+        total, registeredToday, last7Days, last30Days,
+        registeredThisWeek: last7Days, registeredThisMonth: last30Days,
+        inRange, active, suspended, banned, deleted, verified, unverified,
+        emailVerified, premium, free: Math.max(active - premium, 0),
+        online: recentlyActive + socketOnlyOnline,
       };
     })());
   }

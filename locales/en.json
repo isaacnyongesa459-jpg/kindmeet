@@ -258,5 +258,9 @@
   "settings.hideOnlineStatus": "Hide my online status",
   "settings.hideOnlineStatusHelp": "Other members will not see when you are online or when you were last active.",
   "settings.hideOnlineSaved": "Online-status privacy saved.",
-  "settings.hideOnlineUnavailable": "Your online-status setting could not be loaded right now, so it cannot be changed here yet."
+  "settings.hideOnlineUnavailable": "Your online-status setting could not be loaded right now, so it cannot be changed here yet.",
+  "stats.joinPeople": "Join {count} people already discovering meaningful connections on KindMeet.",
+  "stats.activeNow": "active now",
+  "stats.newThisWeek": "joined this week",
+  "stats.memberCounter": "KindMeet members"
 }

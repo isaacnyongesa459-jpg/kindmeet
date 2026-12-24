@@ -258,5 +258,9 @@
   "settings.hideOnlineStatus": "Ficha hali yangu ya mtandaoni",
   "settings.hideOnlineStatusHelp": "Wanachama wengine hawataona unapokuwa mtandaoni au ulipokuwa hai mara ya mwisho.",
   "settings.hideOnlineSaved": "Faragha ya hali ya mtandaoni imehifadhiwa.",
-  "settings.hideOnlineUnavailable": "Mpangilio wako wa hali ya mtandaoni haukuweza kupakiwa sasa, kwa hiyo hauwezi kubadilishwa hapa bado."
+  "settings.hideOnlineUnavailable": "Mpangilio wako wa hali ya mtandaoni haukuweza kupakiwa sasa, kwa hiyo hauwezi kubadilishwa hapa bado.",
+  "stats.joinPeople": "Jiunge na watu {count} ambao tayari wanapata uhusiano wenye maana kwenye KindMeet.",
+  "stats.activeNow": "wako hai sasa",
+  "stats.newThisWeek": "waliojiunga wiki hii",
+  "stats.memberCounter": "Wanachama wa KindMeet"
 }

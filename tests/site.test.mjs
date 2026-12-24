@@ -42,11 +42,11 @@ test('pages show a branded loading screen with an inline boot watchdog', () => {
     assert.match(html, /km-boot-retry/, `${file} retry recovery`);
     assert.match(html, /sha256-rMRISdNHBNNznEFGFMOFG8Z\+YjtGSQD9ktBORmmfXME=/, `${file} CSP allows watchdog`);
     // Versioned assets: fresh HTML can never pair with stale cached JS/CSS.
-    assert.match(html, /assets\/js\/app\.js\?v=34/, `${file} versioned app.js`);
-    assert.match(html, /assets\/css\/aurora\.css\?v=34/, `${file} versioned aurora.css`);
+    assert.match(html, /assets\/js\/app\.js\?v=35/, `${file} versioned app.js`);
+    assert.match(html, /assets\/css\/aurora\.css\?v=35/, `${file} versioned aurora.css`);
   }
   const admin = read('admin/index.html');
-  assert.match(admin, /\.\.\/assets\/js\/app\.js\?v=34/, 'admin versioned app.js');
+  assert.match(admin, /\.\.\/assets\/js\/app\.js\?v=35/, 'admin versioned app.js');
   assert.match(admin, /sha256-dkldVgwZvaCgGk185DeAXTQmkBmt\/AhWegeVXKHkZAY=/, 'admin CSP allows watchdog');
   assert.doesNotMatch(read('assets/css/site.css'), /body:not\(\.page-ready\)\s+#app\s*\{[^}]*opacity:\s*0/s);
   assert.match(read('assets/js/app.js'), /KindMeet failed to initialize:/, 'boot failures are caught and reported');
@@ -54,7 +54,7 @@ test('pages show a branded loading screen with an inline boot watchdog', () => {
   const sw = read('sw.js');
   assert.match(sw, /networkFirstAsset/, 'JS/CSS network-first in SW');
   assert.match(sw, /cache: 'reload'/, 'precache bypasses HTTP cache');
-  assert.match(sw, /assets\/js\/app\.js\?v=34/, 'versioned app.js precached');
+  assert.match(sw, /assets\/js\/app\.js\?v=35/, 'versioned app.js precached');
 });
 
 test('navigation contains all 16 required public pages with real files', () => {
@@ -215,7 +215,7 @@ test('premium redesign layer is shipped on every page and precached', () => {
   assert.match(admin, /\.\.\/assets\/css\/redesign\.css/, 'admin redesign.css');
   assert.match(admin, /\.\.\/assets\/js\/redesign\.js/, 'admin redesign.js');
   const sw = read('sw.js');
-  assert.match(sw, /kindmeet-v34/, 'service worker cache bumped');
+  assert.match(sw, /kindmeet-v35/, 'service worker cache bumped');
   assert.match(sw, /assets\/css\/aurora\.css/, 'aurora.css precached');
   assert.match(read('assets/js/app.js'), /delegatedForms/, 'auth form handler delegated so re-renders cannot orphan Sign Up');
   assert.match(read('assets/js/app.js'), /Please complete:/, 'validation errors shown in status area');
@@ -301,8 +301,8 @@ test('account layer ships wallet/earnings/referrals/notifications/security/help 
 test('tap game page: server-backed KindMeet Tap Game, honest coins, Party Rooms coming-soon', () => {
   for (const [file] of PAGES) {
     const html = read(file);
-    assert.match(html, /assets\/css\/party\.css\?v=34/, `${file} party.css v34`);
-    assert.match(html, /assets\/js\/party\.js\?v=34/, `${file} party.js v34`);
+    assert.match(html, /assets\/css\/party\.css\?v=35/, `${file} party.css v35`);
+    assert.match(html, /assets\/js\/party\.js\?v=35/, `${file} party.js v35`);
     assert.ok(html.indexOf('assets/js/party.js') > html.indexOf('assets/js/premium.js'), `${file} party.js loads after premium.js`);
   }
   const gamesPage = PAGES.find(([f]) => f === 'games.html');
@@ -321,9 +321,9 @@ test('tap game page: server-backed KindMeet Tap Game, honest coins, Party Rooms 
   assert.match(read('assets/js/ui.js'), /\['Tap Game','games\.html','dice','Play'\]/, 'drawer Tap Game with Play badge');
   assert.equal(NAV.PAGE_TITLES.games, 'Tap Game', 'page title Tap Game');
   const sw = read('sw.js');
-  assert.match(sw, /kindmeet-v34/, 'SW bumped to v34');
-  assert.match(sw, /assets\/css\/party\.css\?v=34/, 'party.css v34 precached');
-  assert.match(sw, /assets\/js\/party\.js\?v=34/, 'party.js v34 precached');
+  assert.match(sw, /kindmeet-v35/, 'SW bumped to v35');
+  assert.match(sw, /assets\/css\/party\.css\?v=35/, 'party.css v35 precached');
+  assert.match(sw, /assets\/js\/party\.js\?v=35/, 'party.js v35 precached');
   assert.match(sw, /games\.html/, 'games.html prefetched');
   const manifest = JSON.parse(read('manifest.webmanifest'));
   assert.ok(manifest.shortcuts.some((s) => s.url.includes('games.html') && s.name === 'Tap Game'), 'Tap Game shortcut');
@@ -744,7 +744,7 @@ test('christmas festival page, headline, quick actions and API contract', () => 
   assert.equal(NAV.NAV_BOTTOM.map((i) => i.label).join(','), 'Discover,Likes,Messages,Wallet,Profile', 'bottom nav unchanged');
   // Service worker precaches the festival and is bumped.
   const sw = read('sw.js');
-  assert.match(sw, /kindmeet-v34/, 'SW bumped to v34');
+  assert.match(sw, /kindmeet-v35/, 'SW bumped to v35');
   assert.match(sw, /assets\/css\/christmas\.css/, 'christmas.css precached');
   assert.match(sw, /assets\/js\/christmas\.js/, 'christmas.js precached');
   assert.match(sw, /'christmas\.html'/, 'christmas.html precached');
@@ -867,10 +867,10 @@ test('footer safety link replaces duplicate email; quick exit clears footer and 
   assert.match(aurora, /\.footer \{ padding-bottom: calc\(90px \+ env\(safe-area-inset-bottom\)\); \}/, 'footer mobile bottom clearance');
   assert.match(aurora, /calc\(84px \+ env\(safe-area-inset-bottom\)\)/, 'footer desktop bottom clearance');
   // Asset version and service worker bumped together.
-  assert.match(read('scripts/generate-pages.mjs'), /ASSET_VERSION = '34'/, 'ASSET_VERSION 34');
-  assert.match(read('sw.js'), /kindmeet-v34/, 'SW v34');
-  assert.match(read('wallet.html'), /assets\/js\/premium\.js\?v=34/, 'wallet page versioned premium.js');
-  assert.match(read('earnings.html'), /assets\/css\/aurora\.css\?v=34/, 'earnings page versioned aurora.css');
+  assert.match(read('scripts/generate-pages.mjs'), /ASSET_VERSION = '35'/, 'ASSET_VERSION 35');
+  assert.match(read('sw.js'), /kindmeet-v35/, 'SW v35');
+  assert.match(read('wallet.html'), /assets\/js\/premium\.js\?v=35/, 'wallet page versioned premium.js');
+  assert.match(read('earnings.html'), /assets\/css\/aurora\.css\?v=35/, 'earnings page versioned aurora.css');
 });
 
 test('phase A: email auth pages, block/report UI, photo manager, admin review', () => {
@@ -960,7 +960,7 @@ test('phase B: premium gating UX, deposit methods, referral attribution', () => 
   assert.match(premium, /gameCoinsEarned/, 'referral game coins shown');
   assert.match(premium, /Game coins are separate/, 'game/wallet separation copy');
   // Asset version untouched in Phase B.
-  assert.match(read('scripts/generate-pages.mjs'), /ASSET_VERSION = '34'/, 'ASSET_VERSION 34');
+  assert.match(read('scripts/generate-pages.mjs'), /ASSET_VERSION = '35'/, 'ASSET_VERSION 35');
 });
 
 test('Phase C: private admin panel, no admin links in member UI', () => {
@@ -1010,9 +1010,9 @@ test('Phase C: web push settings + service worker push handler', () => {
   assert.match(sw, /addEventListener\('notificationclick'/, 'SW notification click');
   assert.match(sw, /showNotification/, 'SW shows notification');
   for (const [file] of PAGES) {
-    assert.match(read(file), /assets\/js\/phase-c\.js\?v=34/, `${file} phase-c.js at v34`);
+    assert.match(read(file), /assets\/js\/phase-c\.js\?v=35/, `${file} phase-c.js at v35`);
   }
-  assert.match(read('scripts/generate-pages.mjs'), /ASSET_VERSION = '34'/, 'asset version 34');
+  assert.match(read('scripts/generate-pages.mjs'), /ASSET_VERSION = '35'/, 'asset version 34');
 });
 
 test('Phase C: WebRTC calls + verified badge UI', () => {
@@ -1094,14 +1094,14 @@ test('Phase D: Super Admin analytics UI, exports, print, admin-only', () => {
   // Role-gated fetching mirrors server RBAC.
   assert.match(analyticsUi, /can\('SUPER_ADMIN', 'FINANCE'\)/, 'finance sections gated');
   assert.match(analyticsUi, /can\('SUPER_ADMIN', 'MODERATOR', 'SUPPORT'\)/, 'user sections gated');
-  // Asset bump: v34 everywhere, new assets precached + versioned.
-  assert.match(read('scripts/generate-pages.mjs'), /ASSET_VERSION = '34'/, 'ASSET_VERSION 34');
-  assert.match(sw, /kindmeet-v34/, 'SW v34');
-  assert.match(sw, /admin-analytics\.js\?v=34/, 'analytics js precached');
-  assert.match(sw, /admin-analytics\.css\?v=34/, 'analytics css precached');
+  // Asset bump: v35 everywhere, new assets precached + versioned.
+  assert.match(read('scripts/generate-pages.mjs'), /ASSET_VERSION = '35'/, 'ASSET_VERSION 35');
+  assert.match(sw, /kindmeet-v35/, 'SW v35');
+  assert.match(sw, /admin-analytics\.js\?v=35/, 'analytics js precached');
+  assert.match(sw, /admin-analytics\.css\?v=35/, 'analytics css precached');
   for (const [file] of [...PAGES, ['admin/index.html'], ['admin/login.html']]) {
-    assert.match(read(file), /admin-analytics\.js\?v=34/, `${file} analytics js v34`);
-    assert.match(read(file), /admin-analytics\.css\?v=34/, `${file} analytics css v34`);
+    assert.match(read(file), /admin-analytics\.js\?v=35/, `${file} analytics js v35`);
+    assert.match(read(file), /admin-analytics\.css\?v=35/, `${file} analytics css v35`);
   }
   assert.match(premium, /id="admin-analytics"/, 'analytics host in admin console');
 });
@@ -1184,12 +1184,12 @@ test('Chat completeness: unread, presence, typing, read receipts, emoji, images'
     '.km-report-conversation']) {
     assert.ok(css.includes(cls), `css ${cls}`);
   }
-  assert.match(read('scripts/generate-pages.mjs'), /ASSET_VERSION = '34'/, 'ASSET_VERSION 34');
-  assert.match(read('sw.js'), /kindmeet-v34/, 'SW kindmeet-v34');
-  assert.match(read('sw.js'), /assets\/js\/app\.js\?v=34/, 'app.js v34 precached');
+  assert.match(read('scripts/generate-pages.mjs'), /ASSET_VERSION = '35'/, 'ASSET_VERSION 35');
+  assert.match(read('sw.js'), /kindmeet-v35/, 'SW kindmeet-v35');
+  assert.match(read('sw.js'), /assets\/js\/app\.js\?v=35/, 'app.js v35 precached');
   for (const [file] of [...PAGES, ['admin/index.html'], ['admin/login.html']]) {
-    assert.match(read(file), /assets\/js\/app\.js\?v=34/, `${file} app.js v34`);
-    assert.match(read(file), /assets\/js\/ui\.js\?v=34/, `${file} ui.js v34`);
+    assert.match(read(file), /assets\/js\/app\.js\?v=35/, `${file} app.js v35`);
+    assert.match(read(file), /assets\/js\/ui\.js\?v=35/, `${file} ui.js v35`);
   }
 });
 
@@ -1282,9 +1282,9 @@ test('See translation: bios, wishes, chat, auto-translate toggle, honest failure
   assert.match(app, /if \(!mine && message\.body && autoTranslateChatOn\(\)\) autoTranslateBubble/, 'incoming auto-translate');
   assert.match(app, /translate\.autoChat/, 'auto-translate label key');
   // Version 34 everywhere.
-  assert.match(read('scripts/generate-pages.mjs'), /ASSET_VERSION = '34'/, 'ASSET_VERSION 34');
-  assert.match(read('sw.js'), /kindmeet-v34/, 'SW kindmeet-v34');
-  assert.match(read('index.html'), /assets\/js\/i18n\.js\?v=34/, 'generated pages v34');
+  assert.match(read('scripts/generate-pages.mjs'), /ASSET_VERSION = '35'/, 'ASSET_VERSION 35');
+  assert.match(read('sw.js'), /kindmeet-v35/, 'SW kindmeet-v35');
+  assert.match(read('index.html'), /assets\/js\/i18n\.js\?v=35/, 'generated pages v35');
 });
 
 test('community stats, discover members, notification bell', () => {
@@ -1311,4 +1311,25 @@ test('community stats, discover members, notification bell', () => {
   const en = JSON.parse(read('locales/en.json'));
   const sw = JSON.parse(read('locales/sw.json'));
   assert.deepEqual(Object.keys(sw).sort(), Object.keys(en).sort(), 'en/sw key parity');
+});
+
+test('registration tracking: member counter + admin user management', () => {
+  const app = read('assets/js/app.js');
+  const premium = read('assets/js/premium.js');
+  const analytics = read('assets/js/admin-analytics.js');
+  assert.match(app, /memberCounterMarkup/, 'public member counter');
+  assert.match(app, /stats\.joinPeople/, 'exact-count join wording');
+  assert.match(app, /data-member-counter/, 'counter section');
+  assert.doesNotMatch(app, /2,500/, 'no example/fake member number');
+  assert.match(premium, /adminUsersSection/, 'user management section');
+  assert.match(premium, /name, email or user ID/, 'search by name/email/ID');
+  assert.match(premium, /Reported accounts/, 'reported view');
+  assert.match(premium, /Blocked accounts/, 'blocked view');
+  assert.match(premium, /data-user-status="SUSPENDED"/, 'suspend action');
+  assert.match(premium, /data-user-status="ACTIVE"/, 'restore action');
+  assert.match(analytics, /Total registered users/, 'registered card');
+  assert.match(analytics, /Unverified/, 'unverified card');
+  const en = JSON.parse(read('locales/en.json'));
+  const sw = JSON.parse(read('locales/sw.json'));
+  assert.deepEqual(Object.keys(sw).sort(), Object.keys(en).sort(), 'en/sw parity');
 });

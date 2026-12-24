@@ -36,7 +36,7 @@ import {
 } from '../services/game.js';
 import { gameError } from './game.js';
 import { REPORT_CATEGORIES, REPORT_REVIEW_ACTIONS, reviewReport } from '../services/safety.js';
-import { getReportConversation } from '../services/chat.js';
+import { getReportConversation, presence } from '../services/chat.js';
 import {
   premiumConfigSchema, getPremiumConfig, updatePremiumConfig,
 } from '../services/premium.js';
@@ -165,11 +165,26 @@ adminRouter.get('/stats', guard('stats'), async (req, res, next) => {
 
 adminRouter.get('/users', guard('usersRead'), async (req, res, next) => {
   try {
-    const where = {};
-    if (['ACTIVE', 'SUSPENDED', 'BANNED', 'DELETED'].includes(req.query.status)) where.status = req.query.status;
-    if (typeof req.query.search === 'string' && req.query.search.trim()) {
-      where.email = { contains: req.query.search.trim().toLowerCase(), mode: 'insensitive' };
+    const conditions = [];
+    if (['ACTIVE', 'SUSPENDED', 'BANNED', 'DELETED'].includes(req.query.status)) {
+      conditions.push({ status: req.query.status });
     }
+    if (typeof req.query.search === 'string' && req.query.search.trim()) {
+      const term = req.query.search.trim().slice(0, 100);
+      conditions.push({
+        OR: [
+          { id: { contains: term, mode: 'insensitive' } },
+          { email: { contains: term.toLowerCase(), mode: 'insensitive' } },
+          { profile: { is: { displayName: { contains: term, mode: 'insensitive' } } } },
+        ],
+      });
+    }
+    // Reported / blocked views: accounts with at least one report
+    // against them, or blocked by at least one member.
+    if (req.query.reported === '1') conditions.push({ reportsAgainst: { some: {} } });
+    if (req.query.blocked === '1') conditions.push({ blocksReceived: { some: {} } });
+    const where = conditions.length ? { AND: conditions } : {};
+    const now = new Date();
     const [users, total] = await Promise.all([
       prisma.user.findMany({
         where, orderBy: { createdAt: 'desc' },
@@ -179,12 +194,27 @@ adminRouter.get('/users', guard('usersRead'), async (req, res, next) => {
           emailVerifiedAt: true, lastActiveAt: true, createdAt: true,
           profile: { select: { displayName: true, country: true, city: true } },
           wallet: { select: { balanceCoins: true } },
+          photos: {
+            where: { moderationStatus: 'APPROVED' },
+            orderBy: [{ isPrimary: 'desc' }, { sortOrder: 'asc' }, { createdAt: 'asc' }],
+            take: 1, select: { publicUrl: true },
+          },
+          _count: { select: { reportsAgainst: true, blocksReceived: true, blocksMade: true } },
         },
       }),
       prisma.user.count({ where }),
     ]);
     return res.json({
-      users: users.map((u) => ({ ...u, balanceCoins: u.wallet?.balanceCoins ?? 0, wallet: undefined })),
+      users: users.map((u) => ({
+        ...u,
+        balanceCoins: u.wallet?.balanceCoins ?? 0, wallet: undefined,
+        photoUrl: u.photos?.[0]?.publicUrl ?? null, photos: undefined,
+        isPremium: Boolean(u.premiumUntil && new Date(u.premiumUntil) > now),
+        reportsReceived: u._count?.reportsAgainst ?? 0,
+        blockedByCount: u._count?.blocksReceived ?? 0,
+        blocksMadeCount: u._count?.blocksMade ?? 0,
+        _count: undefined,
+      })),
       total,
     });
   } catch (error) { return next(error); }
@@ -738,7 +768,7 @@ const analyticsRoute = (permission, handler) => [
 ];
 
 adminRouter.get('/analytics/overview', ...analyticsRoute('analyticsOverview',
-  (range, req) => getOverview(prisma, req.adminRole, range)));
+  (range, req) => getOverview(prisma, req.adminRole, range, new Date(), presence)));
 adminRouter.get('/analytics/registrations', ...analyticsRoute('analyticsRegistrations',
   (range, req) => getRegistrations(prisma, req.query, range)));
 adminRouter.get('/analytics/subscriptions', ...analyticsRoute('analyticsSubscriptions',

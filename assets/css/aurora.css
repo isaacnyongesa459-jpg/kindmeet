@@ -2693,3 +2693,13 @@ body[data-page="admin"] .km-bottom-nav { display: none !important; }
   .filters { grid-template-columns: minmax(0, 1fr); }
   .filters .clear-filters { justify-self: start; }
 }
+
+/* Public member counter (Discover) */
+.member-counter{margin:18px 0;padding:22px;border-radius:20px;text-align:center;background:linear-gradient(135deg,var(--km-plum,#5b2a4a),var(--km-rose,#b93d52));color:#fff}
+.member-counter[hidden]{display:none}
+.member-counter-headline{font-size:clamp(20px,4vw,30px);font-weight:750;line-height:1.25;margin:0}
+.member-counter-row{display:flex;flex-wrap:wrap;gap:10px;justify-content:center;margin-top:14px}
+.member-counter-chip{background:rgba(255,255,255,.16);border:1px solid rgba(255,255,255,.35);border-radius:999px;padding:6px 14px;font-size:14px}
+.member-counter .sk-line{display:block;height:28px;background:rgba(255,255,255,.35);border-radius:8px}
+
+.km-admin-user{display:flex;gap:14px;align-items:flex-start}.km-admin-user-photo{width:48px;height:48px;border-radius:50%;object-fit:cover;flex:0 0 auto}.km-admin-user-initial{display:grid;place-items:center;background:var(--km-plum,#5b2a4a);color:#fff;font-weight:700}

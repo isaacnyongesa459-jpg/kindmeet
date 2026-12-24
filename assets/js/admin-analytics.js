@@ -53,13 +53,14 @@
     if (data.users) {
       const u = data.users;
       parts.push(section('admin-overview-users', 'Dashboard overview — users', grid([
-        card('Total users', num(u.total)),
+        card('Total registered users', num(u.total), 'excluding deleted accounts'),
         card('Registered today', num(u.registeredToday), 'UTC day'),
         card('New this week', num(u.last7Days), 'last 7 days'),
         card('New this month', num(u.last30Days), 'last 30 days'),
-        card('Online now', num(u.online), 'seen in last 15 minutes'),
+        card('Online now', num(u.online), 'live connection or seen in last 15 minutes'),
         card('Active accounts', num(u.active)),
         card('Verified badge', num(u.verified)),
+        card('Unverified', num(u.unverified)),
         card('Email verified', num(u.emailVerified)),
         card('Suspended', num(u.suspended)),
         card('Banned', num(u.banned)),

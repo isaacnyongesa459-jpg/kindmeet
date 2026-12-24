@@ -439,6 +439,45 @@ async function hydrateCommunityStats() {
   }
 }
 
+/* Public member counter (Discover): exact real counts from
+ * /api/community/stats — total joined, active now, joined this week.
+ * No rounding, no "+" unless the number itself is exact; hides on error. */
+function memberCounterMarkup() {
+  setTimeout(hydrateMemberCounter, 0);
+  return `<section class="member-counter" data-member-counter aria-busy="true" aria-label="${escapeHtml(tr('stats.memberCounter', 'KindMeet members'))}">
+    <p class="member-counter-headline" data-member-counter-headline><span class="sk sk-line w60"></span></p>
+    <div class="member-counter-row" data-member-counter-row aria-hidden="true"></div>
+  </section>`;
+}
+async function hydrateMemberCounter() {
+  const sections = document.querySelectorAll('[data-member-counter]:not([data-member-counter-done])');
+  if (!sections.length) return;
+  sections.forEach((section) => { section.dataset.memberCounterDone = '1'; });
+  if (!connected()) { sections.forEach((x) => { x.hidden = true; }); return; }
+  try {
+    const stats = await fetchCommunityStats();
+    const fmt = new Intl.NumberFormat(window.KINDMEET_I18N?.current || undefined);
+    const total = Number(stats.totalUsers);
+    if (!Number.isFinite(total)) throw new Error('STATS_UNAVAILABLE');
+    sections.forEach((section) => {
+      if (!section.isConnected) return;
+      const headline = section.querySelector('[data-member-counter-headline]');
+      const row = section.querySelector('[data-member-counter-row]');
+      if (headline) headline.textContent = tr('stats.joinPeople', 'Join {count} people already discovering meaningful connections on KindMeet.', { count: fmt.format(total) });
+      if (row) {
+        row.removeAttribute('aria-hidden');
+        row.innerHTML = [
+          [stats.onlineUsers, tr('stats.activeNow', 'active now')],
+          [stats.joinedThisWeek, tr('stats.newThisWeek', 'joined this week')],
+          [stats.countries, tr('stats.countries', 'Countries')],
+        ].filter(([v]) => Number.isFinite(Number(v)) && v != null)
+          .map(([v, label]) => `<span class="member-counter-chip"><b>${escapeHtml(fmt.format(Number(v)))}</b> ${escapeHtml(label)}</span>`).join('');
+      }
+      section.removeAttribute('aria-busy');
+    });
+  } catch { sections.forEach((x) => { x.hidden = true; x.removeAttribute('aria-busy'); }); }
+}
+
 /* Presence + member-since line for member cards. Hidden presence
  * (presence.hidden, normalized to null) shows nothing at all. */
 function memberPresenceHtml(profile) {
@@ -777,6 +816,7 @@ function discover() {
   if (!isSignedIn()) {
     return layout(`<main class="page discover-page" id="main">
     <div class="section-head"><div><div class="eyebrow">Discover</div><h1>Discover people</h1><p class="muted">Member profiles are private, so Discover needs a free account.</p></div></div>
+    ${memberCounterMarkup()}
     ${emptyState({ iconName: 'lock', title: 'Sign in to discover members', text: 'Create a free account to see real KindMeet members, like profiles and match. Nothing is shown to guests.', action: '<div class="inline-actions"><a class="btn btn-primary" href="register.html?next=discover.html">Create free account</a><a class="btn btn-outline" href="login.html?next=discover.html">Sign in</a></div>' })}
     ${communityStatsMarkup()}
   </main>`, 'discover');
@@ -785,6 +825,7 @@ function discover() {
   return layout(`<main class="page discover-page" id="main">
     <div class="section-head"><div><div class="eyebrow">Discover</div><h1>Discover people</h1><p class="muted">Real KindMeet members. Swipe or use the buttons — a mutual like opens a conversation.</p></div>
       <div class="toolbar-inline"><a class="btn btn-outline" href="browse.html">${icon('search', 16)} ${escapeHtml(tr('browse.browseMembers', 'Browse members'))}</a><a class="btn btn-outline" href="matches.html">${icon('heart', 16)} Your matches</a></div></div>
+    ${memberCounterMarkup()}
     <div class="deck-wrap" id="real-discover">${loadingPanel('Loading members near you…')}</div>
     ${communityStatsMarkup()}
   </main>`, 'discover');
@@ -836,6 +877,7 @@ function browse() {
   if (!isSignedIn()) {
     return layout(`<main class="page" id="main">
     ${pageHero('Browse profiles', 'Find someone<br>worth your time.', 'Member profiles are private, so browsing needs a free account.')}
+    ${memberCounterMarkup()}
     ${emptyState({ iconName: 'lock', title: 'Sign in to browse members', text: 'Create a free account to search and filter real KindMeet members by interest, location and age.', action: '<div class="inline-actions"><a class="btn btn-primary" href="register.html?next=browse.html">Create free account</a><a class="btn btn-outline" href="login.html?next=browse.html">Sign in</a></div>' })}
   </main>`, 'browse');
   }
@@ -1042,7 +1084,8 @@ function profileDetail() {
   const id = query('id');
   if (!isSignedIn()) {
     return layout(`<main class="page" id="main">${pageHero('Profile', 'Member profile', 'Member profiles are private.')}
-      ${emptyState({ iconName: 'lock', title: 'Sign in to view this profile', text: 'Profiles are shown only to signed-in KindMeet members.', action: `<div class="inline-actions"><a class="btn btn-primary" href="register.html?next=${encodeURIComponent(`profile.html${id ? `?id=${id}` : ''}`)}">Create free account</a><a class="btn btn-outline" href="login.html?next=${encodeURIComponent(`profile.html${id ? `?id=${id}` : ''}`)}">Sign in</a></div>` })}</main>`, 'browse');
+      ${memberCounterMarkup()}
+    ${emptyState({ iconName: 'lock', title: 'Sign in to view this profile', text: 'Profiles are shown only to signed-in KindMeet members.', action: `<div class="inline-actions"><a class="btn btn-primary" href="register.html?next=${encodeURIComponent(`profile.html${id ? `?id=${id}` : ''}`)}">Create free account</a><a class="btn btn-outline" href="login.html?next=${encodeURIComponent(`profile.html${id ? `?id=${id}` : ''}`)}">Sign in</a></div>` })}</main>`, 'browse');
   }
   setTimeout(() => hydrateProfileDetail(id), 0);
   return layout(`<main class="page profile-detail" id="main">
@@ -1560,6 +1603,7 @@ function chatThread(conversationId) {
 function lockedPage(title, copy, active) {
   setTimeout(() => openGate(`Sign in to see your ${title.toLowerCase()}.`), 150);
   return layout(`<main class="page" id="main">${pageHero(active, title, copy)}
+    ${memberCounterMarkup()}
     ${emptyState({ iconName: 'lock', title: `Sign in to view your ${title.toLowerCase()}`, text: 'This page shows private account data, so it needs a free KindMeet account. Everything else stays open to browse.', action: `<div class="inline-actions"><a class="btn btn-primary" href="register.html?next=${encodeURIComponent(active + '.html')}">Create free account</a><a class="btn btn-outline" href="login.html?next=${encodeURIComponent(active + '.html')}">Sign in</a></div>` })}
   </main>`, active);
 }
