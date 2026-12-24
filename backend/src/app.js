@@ -29,6 +29,7 @@ import {
   pushConfigFromEnv, isPushConfigured, sendSubscriptionExpiryReminders,
 } from './services/push.js';
 import { attachCallSignalling } from './services/calls.js';
+import { attachChat } from './services/chat.js';
 import { socialConfigFromEnv, publishDueScheduledPosts } from './services/social.js';
 import { publicConfig, walletLimitsFromEnv } from './config/catalog.js';
 import { paypalConfigFromEnv, isPayPalConfigured } from './services/paypal.js';
@@ -179,12 +180,9 @@ io.on('connection', (socket) => {
   // Personal room for call signalling (matched-only, verified per event).
   socket.join(`user:${socket.user.sub}`);
   attachCallSignalling(io, socket, prisma);
-  socket.on('conversation:join', async (conversationId, callback = () => {}) => {
-    const member = await prisma.conversationMember.findUnique({ where: { conversationId_userId: { conversationId, userId: socket.user.sub } } });
-    if (!member) return callback({ ok: false, error: 'FORBIDDEN' });
-    socket.join(`conversation:${conversationId}`);
-    return callback({ ok: true });
-  });
+  // Presence registry + presence:update to matches, conversation:join
+  // (membership-verified), typing:start/stop, disconnect last-seen.
+  attachChat(io, socket, prisma);
 });
 
 app.use(notFound);

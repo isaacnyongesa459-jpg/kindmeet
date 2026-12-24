@@ -36,6 +36,7 @@ import {
 } from '../services/game.js';
 import { gameError } from './game.js';
 import { REPORT_CATEGORIES, REPORT_REVIEW_ACTIONS, reviewReport } from '../services/safety.js';
+import { getReportConversation } from '../services/chat.js';
 import {
   premiumConfigSchema, getPremiumConfig, updatePremiumConfig,
 } from '../services/premium.js';
@@ -280,6 +281,30 @@ adminRouter.post(
     } catch (error) { return next(error); }
   },
 );
+
+// Report-context chat review: the ONLY admin path to message
+// content, and only for the conversation attached to this report
+// (404 REPORT_HAS_NO_CONVERSATION otherwise — no browsing arbitrary
+// conversations). reportsReview roles only (Super Admin / Moderator;
+// Support's reportsRead does not include message content), and every
+// view is audit-logged.
+adminRouter.get('/reports/:id/conversation', guard('reportsReview'), async (req, res, next) => {
+  try {
+    const result = await getReportConversation(prisma, req.params.id);
+    if (!result.ok) return res.status(result.status).json({ error: result.error });
+    await writeAuditLog(prisma, {
+      actorId: req.auth.sub, actorEmail: req.adminUser?.email,
+      adminRole: req.adminRole, action: 'admin.report.conversation.view',
+      targetType: 'report', targetId: result.report.id,
+      metadata: {
+        conversationId: result.report.conversationId,
+        messageCount: result.messages.length,
+      },
+      req,
+    });
+    return res.json({ report: result.report, messages: result.messages });
+  } catch (error) { return next(error); }
+});
 
 // Photo moderation queue: uploads stay PENDING (invisible to other
 // members) until an admin approves them here.

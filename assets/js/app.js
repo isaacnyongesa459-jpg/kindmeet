@@ -845,12 +845,58 @@ async function hydrateMatches() {
   } finally { delete host.dataset.loading; }
 }
 
+/* Chat completeness helpers: presence, unread, timestamps, images.
+ * Backend contract: conversations carry unreadCount + otherPresence
+ * {online,lastActiveAt} (and totalUnread on the list response);
+ * messages may carry imageUrl and readAt. Unknown/absent presence is
+ * shown as nothing — never invented. */
+const formatChatTimestamp = (value) => {
+  if (!value) return '';
+  const date = new Date(value);
+  if (Number.isNaN(date.getTime())) return '';
+  return date.toLocaleString([], { day: 'numeric', month: 'short', year: 'numeric', hour: 'numeric', minute: '2-digit' });
+};
+const presenceOf = (conversation, otherMember) => conversation?.otherPresence
+  || otherMember?.presence || otherMember?.user?.presence || null;
+const presenceText = (presence) => {
+  if (!presence) return '';
+  if (presence.online) return 'Online';
+  const seen = formatChatTimestamp(presence.lastActiveAt);
+  return seen ? `Last seen ${seen}` : '';
+};
+const presenceHtml = (presence) => {
+  const text = presenceText(presence);
+  if (!text) return '';
+  return `<span class="presence-dot${presence.online ? ' online' : ''}" aria-hidden="true"></span><span class="presence-text">${escapeHtml(text)}</span>`;
+};
+const unreadBadgeHtml = (count) => {
+  const n = Number(count) || 0;
+  return n > 0 ? `<span class="unread-badge" aria-label="${n} unread message${n === 1 ? '' : 's'}">${n > 99 ? '99+' : n}</span>` : '';
+};
+/* Only a clean https URL is ever rendered/sent as a chat image. */
+const safeChatImageUrl = (value) => {
+  const url = String(value || '').trim();
+  if (!url || /[\s"'<>\\]/.test(url)) return '';
+  try {
+    const parsed = new URL(url);
+    return parsed.protocol === 'https:' && parsed.hostname ? url : '';
+  } catch { return ''; }
+};
+const CHAT_EMOJIS = ['😊', '😂', '🥰', '😍', '😘', '🤗', '😉', '😎', '🥳', '😅', '🙏', '👍', '👏', '🔥', '❤️', '💕', '🌹', '☕', '🎉', '✨', '😢', '😮', '🤔', '👋'];
+/* Keep the bottom-nav Messages badge (ui.js) in sync when the API
+ * tells us the total; otherwise ask ui.js to refetch unread-count. */
+function syncUnreadBadge(totalUnread) {
+  if (Number.isFinite(Number(totalUnread)) && totalUnread != null) window.KindMeetUnread?.set(Number(totalUnread));
+  else window.KindMeetUnread?.refresh?.(true);
+}
+
 async function hydrateConversations() {
   const host = document.getElementById('real-conversations');
   if (!host || host.dataset.loading) return;
   host.dataset.loading = '1';
   try {
-    const { conversations } = await api('/api/messages/conversations');
+    const { conversations, totalUnread } = await api('/api/messages/conversations');
+    syncUnreadBadge(totalUnread);
     if (!conversations?.length) {
       host.innerHTML = emptyState({ iconName: 'message', title: 'No conversations yet', text: 'Match with someone in Discover and your conversation will open here.', action: '<a class="btn btn-primary" href="discover.html">Go to Discover</a>' });
       return;
@@ -858,9 +904,14 @@ async function hydrateConversations() {
     host.innerHTML = `<div class="match-list">${conversations.map((c) => {
       const otherMember = (c.members || []).find((member) => member.user?.id !== myUserId()) || c.members?.[0];
       const other = normalizeRealProfile(otherMember?.user || { id: '', profile: {} });
-      const last = c.messages?.[0];
-      const preview = last ? `${last.senderId === myUserId() ? 'You: ' : ''}${last.body}` : 'Say hello — you matched!';
-      return `<article class="card match-row">${avatarHtml(other)}<div class="match-main"><div class="match-top"><h3>${escapeHtml(other.profile.displayName)}</h3>${c.blocked ? '<span class="tag">Blocked</span>' : ''}</div><p class="muted chat-preview">${escapeHtml(preview)}</p><div class="inline-actions"><a class="btn btn-soft btn-sm" href="messages.html?chat=${encodeURIComponent(c.id)}">${icon('message', 15)} Open conversation</a>${other.id ? safetyButtons(other.id, other.profile.name || 'this member', c.id) : ''}</div></div></article>`;
+      const last = c.messages?.[0] || c.lastMessage;
+      const preview = last
+        ? `${last.senderId === myUserId() ? 'You: ' : ''}${last.imageUrl ? `📷 Photo${last.body ? ` · ${last.body}` : ''}` : (last.body || '')}`
+        : 'Say hello — you matched!';
+      const presence = presenceOf(c, otherMember);
+      const unread = Number(c.unreadCount) || 0;
+      const when = formatChatTimestamp(last?.createdAt || c.updatedAt);
+      return `<article class="card match-row${unread ? ' has-unread' : ''}"><span class="avatar-presence-wrap">${avatarHtml(other)}${presence ? `<span class="presence-dot avatar-presence-dot${presence.online ? ' online' : ''}" aria-hidden="true"></span>` : ''}</span><div class="match-main"><div class="match-top"><h3>${escapeHtml(other.profile.displayName)}</h3><span class="chat-row-meta">${when ? `<span class="muted small chat-timestamp">${escapeHtml(when)}</span>` : ''}${unreadBadgeHtml(unread)}</span></div>${presenceText(presence) ? `<p class="chat-presence-line">${presenceHtml(presence)}</p>` : ''}<p class="muted chat-preview">${escapeHtml(preview)}</p><div class="inline-actions"><a class="btn btn-soft btn-sm" href="messages.html?chat=${encodeURIComponent(c.id)}">${icon('message', 15)} Open conversation</a>${c.blocked ? '<span class="tag">Blocked</span>' : ''}${other.id ? safetyButtons(other.id, other.profile.name || 'this member', c.id) : ''}</div></div></article>`;
     }).join('')}</div>`;
   } catch (error) {
     host.innerHTML = errorPanel(error, 'retry-messages');
@@ -869,27 +920,189 @@ async function hydrateConversations() {
 
 let chatSocket = null;
 let chatPollTimer = null;
+let activeChat = { conversationId: '', otherId: '', otherName: '' };
+let typingStopTimer = null;
+let typingHideTimer = null;
+let lastTypingEmitAt = 0;
+let typingIsActive = false;
 
-function appendChatMessage(message) {
+const receiptText = (message) => (message?.readAt
+  ? `✓✓ Read ${formatChatTimestamp(message.readAt)}`.trim()
+  : '✓ Sent');
+
+function setBubbleReceipt(bubble, readAt) {
+  const receipt = bubble?.querySelector('[data-chat-receipt]');
+  if (receipt) receipt.textContent = receiptText({ readAt });
+}
+
+/* message:read payloads may name specific messages or just the
+ * conversation + readAt; handle both. */
+function applyReadReceipts(payload = {}) {
   const bubbles = document.getElementById('real-bubbles');
+  if (!bubbles) return;
+  const readAt = payload.readAt || new Date().toISOString();
+  const ids = payload.messageIds || payload.ids || (payload.messageId ? [payload.messageId] : null);
+  bubbles.querySelectorAll('.bubble.you').forEach((bubble) => {
+    if (!ids || ids.map(String).includes(String(bubble.dataset.messageId))) setBubbleReceipt(bubble, readAt);
+  });
+}
+
+/* Returns true only when a new bubble was appended. Re-delivered
+ * messages (poll/socket overlap) just refresh the read receipt. */
+function appendChatMessage(rawMessage) {
+  const message = rawMessage?.message || rawMessage;
+  const bubbles = document.getElementById('real-bubbles');
+  if (!bubbles || !message?.id) return false;
+  const existing = bubbles.querySelector(`[data-message-id="${CSS.escape(String(message.id))}"]`);
+  if (existing) {
+    if (message.readAt) setBubbleReceipt(existing, message.readAt);
+    return false;
+  }
   document.getElementById('chat-empty')?.remove();
-  if (!bubbles || !message?.id || bubbles.querySelector(`[data-message-id="${CSS.escape(message.id)}"]`)) return;
+  const mine = message.senderId === myUserId();
   const el = document.createElement('div');
-  el.className = `bubble ${message.senderId === myUserId() ? 'you' : 'them'}`;
+  el.className = `bubble ${mine ? 'you' : 'them'}`;
   el.dataset.messageId = message.id;
-  const body = document.createElement('p');
-  body.textContent = message.body || '';
+  const imageUrl = safeChatImageUrl(message.imageUrl);
+  if (imageUrl) {
+    const link = document.createElement('a');
+    link.href = imageUrl;
+    link.target = '_blank';
+    link.rel = 'noopener noreferrer';
+    const img = document.createElement('img');
+    img.className = 'chat-image';
+    img.src = imageUrl;
+    img.alt = 'Shared photo';
+    img.loading = 'lazy';
+    link.appendChild(img);
+    el.appendChild(link);
+  }
+  if (message.body) {
+    const body = document.createElement('p');
+    body.textContent = message.body;
+    el.appendChild(body);
+  }
+  const meta = document.createElement('span');
+  meta.className = 'chat-meta';
   const time = document.createElement('span');
-  time.textContent = message.createdAt ? new Date(message.createdAt).toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' }) : 'Now';
-  el.append(body, time);
+  time.className = 'chat-time';
+  time.textContent = formatChatTimestamp(message.createdAt) || 'Now';
+  meta.appendChild(time);
+  if (mine) {
+    const receipt = document.createElement('span');
+    receipt.className = 'chat-receipt';
+    receipt.dataset.chatReceipt = '1';
+    receipt.textContent = receiptText(message);
+    meta.appendChild(receipt);
+  }
+  el.appendChild(meta);
   bubbles.appendChild(el);
   bubbles.scrollTop = bubbles.scrollHeight;
+  return true;
+}
+
+/* POST .../read on open and whenever a new incoming message lands
+ * while the thread is open. Overlapping calls queue one re-run so a
+ * message arriving mid-request is still marked read. */
+let markReadInFlight = null;
+let markReadQueuedFor = '';
+function markConversationRead(conversationId) {
+  if (!conversationId) return Promise.resolve();
+  if (markReadInFlight) { markReadQueuedFor = String(conversationId); return markReadInFlight; }
+  markReadInFlight = api(`/api/messages/conversations/${encodeURIComponent(conversationId)}/read`, { method: 'POST' })
+    .then((result) => syncUnreadBadge(result?.totalUnread ?? result?.unreadCount))
+    .catch(() => { /* badge stays until the next successful sync */ })
+    .finally(() => {
+      markReadInFlight = null;
+      if (markReadQueuedFor) { const next = markReadQueuedFor; markReadQueuedFor = ''; markConversationRead(next); }
+    });
+  return markReadInFlight;
 }
 
 async function loadChatHistory(conversationId) {
   const { messages } = await api(`/api/messages/conversations/${encodeURIComponent(conversationId)}/messages`);
-  (messages || []).forEach(appendChatMessage);
+  let newIncoming = false;
+  (messages || []).forEach((message) => {
+    if (appendChatMessage(message) && message.senderId !== myUserId()) newIncoming = true;
+  });
+  // Poll fallback path: a new incoming message while open is read.
+  if (newIncoming && document.getElementById('real-bubbles')) markConversationRead(conversationId);
   return messages || [];
+}
+
+function showTypingIndicator(isTyping) {
+  const host = document.getElementById('chat-typing');
+  if (!host) return;
+  clearTimeout(typingHideTimer);
+  if (!isTyping) { host.hidden = true; host.textContent = ''; return; }
+  host.textContent = `${activeChat.otherName || 'Your match'} is typing…`;
+  host.hidden = false;
+  typingHideTimer = setTimeout(() => showTypingIndicator(false), 5000);
+}
+
+function updateChatPresence(presence) {
+  const host = document.getElementById('chat-presence');
+  if (host) host.innerHTML = presenceHtml(presence);
+}
+
+function emitTyping(eventName) {
+  if (!chatSocket?.connected || !activeChat.conversationId) return;
+  chatSocket.emit(eventName, { conversationId: activeChat.conversationId });
+}
+function stopTyping() {
+  clearTimeout(typingStopTimer);
+  if (typingIsActive) { typingIsActive = false; emitTyping('typing:stop'); }
+}
+function handleComposerTyping(value) {
+  if (!String(value || '').trim()) { stopTyping(); return; }
+  const now = Date.now();
+  if (!typingIsActive || now - lastTypingEmitAt >= 2000) {
+    typingIsActive = true;
+    lastTypingEmitAt = now;
+    emitTyping('typing:start');
+  }
+  clearTimeout(typingStopTimer);
+  typingStopTimer = setTimeout(stopTyping, 3000);
+}
+
+/* Emoji picker + image-by-URL attach. Device photo upload is NOT
+ * reused here: profile uploads (uploadPhotoWithProgress) enter photo
+ * moderation as PENDING and are not public chat images, so chat
+ * sharing is an honest https image-link field instead. */
+function bindChatComposer(conversationId) {
+  const form = document.getElementById('real-chat-form');
+  if (!form || form.dataset.chatBound) return;
+  form.dataset.chatBound = '1';
+  const input = form.elements.message;
+  const emojiPanel = document.getElementById('chat-emoji-panel');
+  const imagePanel = document.getElementById('chat-image-panel');
+  const emojiToggle = form.querySelector('[data-chat-emoji-toggle]');
+  const imageToggle = form.querySelector('[data-chat-image-toggle]');
+  const togglePanel = (panel, toggle, other, otherToggle) => {
+    const opening = panel?.hidden;
+    if (panel) panel.hidden = !opening;
+    toggle?.setAttribute('aria-expanded', String(Boolean(opening)));
+    if (other) other.hidden = true;
+    otherToggle?.setAttribute('aria-expanded', 'false');
+    if (opening && panel === imagePanel) form.elements.imageUrl?.focus();
+    if (opening && panel === emojiPanel) panel.querySelector('[data-emoji]')?.focus();
+  };
+  emojiToggle?.addEventListener('click', () => togglePanel(emojiPanel, emojiToggle, imagePanel, imageToggle));
+  imageToggle?.addEventListener('click', () => togglePanel(imagePanel, imageToggle, emojiPanel, emojiToggle));
+  emojiPanel?.addEventListener('click', (event) => {
+    const button = event.target.closest('[data-emoji]');
+    if (!button || !input) return;
+    const start = input.selectionStart ?? input.value.length;
+    const end = input.selectionEnd ?? input.value.length;
+    input.value = `${input.value.slice(0, start)}${button.dataset.emoji}${input.value.slice(end)}`;
+    input.focus();
+    const caret = start + button.dataset.emoji.length;
+    input.setSelectionRange(caret, caret);
+    handleComposerTyping(input.value);
+  });
+  input?.addEventListener('input', () => handleComposerTyping(input.value));
+  input?.addEventListener('blur', stopTyping);
+  form.dataset.conversation = conversationId;
 }
 
 let socketIoPromise = null;
@@ -930,7 +1143,35 @@ async function connectChatSocket(conversationId) {
         if (!ack?.ok) fallback();
       });
     });
-    chatSocket.on('message:new', appendChatMessage);
+    chatSocket.on('message:new', (payload) => {
+      const message = payload?.message || payload;
+      if (message?.conversationId && String(message.conversationId) !== String(conversationId)) {
+        syncUnreadBadge();
+        return;
+      }
+      const appended = appendChatMessage(message);
+      if (appended && message.senderId !== myUserId()) {
+        showTypingIndicator(false);
+        markConversationRead(conversationId);
+      }
+    });
+    chatSocket.on('typing:update', (payload = {}) => {
+      if (payload.conversationId && String(payload.conversationId) !== String(conversationId)) return;
+      if (payload.userId && String(payload.userId) === String(myUserId())) return;
+      showTypingIndicator(Boolean(payload.typing ?? payload.isTyping));
+    });
+    chatSocket.on('presence:update', (payload = {}) => {
+      const presence = payload.presence || payload;
+      const userId = payload.userId || presence.userId;
+      if (userId && activeChat.otherId && String(userId) !== String(activeChat.otherId)) return;
+      updateChatPresence(presence);
+    });
+    chatSocket.on('message:read', (payload = {}) => {
+      if (payload.conversationId && String(payload.conversationId) !== String(conversationId)) return;
+      const readerId = payload.readerId || payload.userId || payload.readBy;
+      if (readerId && String(readerId) === String(myUserId())) { syncUnreadBadge(payload.totalUnread); return; }
+      applyReadReceipts(payload);
+    });
     chatSocket.on('connect_error', fallback);
   } catch { fallback(); }
 }
@@ -938,13 +1179,16 @@ async function connectChatSocket(conversationId) {
 async function hydrateChatMeta(conversationId) {
   const safetyHost = document.getElementById('chat-safety');
   const banner = document.getElementById('chat-blocked-banner');
-  if (!safetyHost && !banner) return;
+  if (!safetyHost && !banner && !document.getElementById('chat-presence')) return;
   try {
-    const { conversations } = await api('/api/messages/conversations');
+    const { conversations, totalUnread } = await api('/api/messages/conversations');
+    syncUnreadBadge(totalUnread);
     const conversation = (conversations || []).find((c) => String(c.id) === String(conversationId));
     if (!conversation) return;
     const otherMember = (conversation.members || []).find((m) => m.user?.id !== myUserId());
     const other = normalizeRealProfile(otherMember?.user || { id: '', profile: {} });
+    activeChat = { conversationId: String(conversationId), otherId: other.id || '', otherName: other.profile.name || '' };
+    updateChatPresence(presenceOf(conversation, otherMember));
     const title = document.getElementById('chat-title');
     if (title && other.profile.name) title.textContent = other.profile.name;
     if (safetyHost && other.id) {
@@ -966,8 +1210,7 @@ async function hydrateChatMeta(conversationId) {
     });
     const form = document.getElementById('real-chat-form');
     if (form && conversation.blocked) {
-      form.querySelector('input[name=message]').disabled = true;
-      form.querySelector('button[type=submit]').disabled = true;
+      form.querySelectorAll('input, button').forEach((control) => { control.disabled = true; });
     }
   } catch { /* meta is best-effort; sending still enforces blocks server-side */ }
 }
@@ -976,11 +1219,14 @@ async function hydrateChat(conversationId) {
   const host = document.getElementById('real-bubbles');
   if (!host || host.dataset.loading) return;
   host.dataset.loading = '1';
+  activeChat = { conversationId: String(conversationId), otherId: '', otherName: '' };
+  bindChatComposer(conversationId);
   hydrateChatMeta(conversationId);
   try {
     host.innerHTML = '';
     const messages = await loadChatHistory(conversationId);
     if (!messages.length) host.innerHTML = '<p class="muted" id="chat-empty">No messages yet. Say hello!</p>';
+    markConversationRead(conversationId);
     connectChatSocket(conversationId);
   } catch (error) {
     host.innerHTML = errorPanel(error, 'retry-chat');
@@ -1035,14 +1281,26 @@ function chatThread(conversationId) {
   return layout(`<main class="page" id="main">
     <a class="back-link" href="messages.html">${icon('arrow', 16)} Back to messages</a>
     <section class="card chat card-thread">
-      <header class="chat-head"><div><h2 id="chat-title">Conversation</h2><span class="muted small" id="chat-live-note">Connecting…</span></div>
+      <header class="chat-head"><div><h2 id="chat-title">Conversation</h2><div class="chat-head-meta"><span class="chat-presence" id="chat-presence"></span><span class="muted small" id="chat-live-note">Connecting…</span></div></div>
       <div class="inline-actions"><span id="chat-safety"></span>
       <button class="btn btn-soft btn-sm" type="button" data-call-kind="voice" aria-label="Voice call" title="Voice call">${icon('phone', 15)} <span data-i18n="call.voice">Voice</span></button>
       <button class="btn btn-soft btn-sm" type="button" data-call-kind="video" aria-label="Video call" title="Video call">${icon('video', 15)} <span data-i18n="call.video">Video</span></button>
       <button class="btn btn-soft btn-sm" type="button" data-action="retry-chat">Refresh</button></div></header>
       <div id="chat-blocked-banner"></div>
       <div class="bubbles" id="real-bubbles">${loadingPanel('Loading messages…')}</div>
-      <form class="chat-input" id="real-chat-form" data-conversation="${escapeHtml(conversationId)}"><input class="input" name="message" placeholder="Write a message…" aria-label="Message" maxlength="4000" required><button class="btn btn-primary" type="submit">Send</button></form>
+      <div class="chat-typing" id="chat-typing" aria-live="polite" hidden></div>
+      <form class="chat-input" id="real-chat-form" data-conversation="${escapeHtml(conversationId)}">
+        <div class="chat-emoji-panel" id="chat-emoji-panel" hidden role="group" aria-label="Emoji picker">${CHAT_EMOJIS.map((emoji) => `<button class="chat-emoji-btn" type="button" data-emoji="${emoji}" aria-label="Insert ${emoji}">${emoji}</button>`).join('')}</div>
+        <div class="chat-image-panel" id="chat-image-panel" hidden>
+          <label class="form-label" for="chat-image-url">Share a photo by image link</label>
+          <input class="input" id="chat-image-url" name="imageUrl" type="url" inputmode="url" placeholder="https://example.com/photo.jpg" aria-label="Image link (https)">
+          <p class="muted small">Paste a direct https image link, add a caption in the message box if you like, then press Send. Uploading a photo from your device is not available in chat yet — profile photo uploads go through moderation and cannot be reused here.</p>
+        </div>
+        <button class="btn btn-soft chat-tool-btn" type="button" data-chat-emoji-toggle aria-label="Add emoji" aria-expanded="false" title="Add emoji">😊</button>
+        <button class="btn btn-soft chat-tool-btn" type="button" data-chat-image-toggle aria-label="Share a photo by image link" aria-expanded="false" title="Share a photo by image link">📷</button>
+        <input class="input" name="message" placeholder="Write a message…" aria-label="Message" maxlength="4000">
+        <button class="btn btn-primary" type="submit">Send</button>
+      </form>
     </section>
   </main>`, 'messages');
 }
@@ -2279,13 +2537,29 @@ const render = {
     const form = event.target;
     const input = form.elements.message;
     const body = input.value.trim();
-    if (!body) return;
+    const rawImageUrl = form.elements.imageUrl?.value.trim() || '';
+    const imageUrl = rawImageUrl ? safeChatImageUrl(rawImageUrl) : '';
+    if (rawImageUrl && !imageUrl) {
+      toast('That image link is not valid. Paste a direct https image link, for example https://example.com/photo.jpg — nothing was sent.', 'error');
+      form.elements.imageUrl?.focus();
+      return;
+    }
+    if (!body && !imageUrl) return;
+    stopTyping();
     const button = form.querySelector('button[type=submit]');
     button.disabled = true;
     try {
-      const { message } = await api(`/api/messages/conversations/${encodeURIComponent(form.dataset.conversation)}/messages`, { method: 'POST', body: JSON.stringify({ body }) });
+      const { message } = await api(`/api/messages/conversations/${encodeURIComponent(form.dataset.conversation)}/messages`, {
+        method: 'POST',
+        body: JSON.stringify(imageUrl ? { body, imageUrl } : { body }),
+      });
       appendChatMessage(message);
       input.value = '';
+      if (form.elements.imageUrl) form.elements.imageUrl.value = '';
+      document.getElementById('chat-image-panel')?.setAttribute('hidden', '');
+      document.getElementById('chat-emoji-panel')?.setAttribute('hidden', '');
+      form.querySelector('[data-chat-image-toggle]')?.setAttribute('aria-expanded', 'false');
+      form.querySelector('[data-chat-emoji-toggle]')?.setAttribute('aria-expanded', 'false');
     } catch (error) {
       toast(messageFor(error), 'error');
     } finally { button.disabled = false; }

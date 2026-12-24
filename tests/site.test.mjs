@@ -42,11 +42,11 @@ test('pages show a branded loading screen with an inline boot watchdog', () => {
     assert.match(html, /km-boot-retry/, `${file} retry recovery`);
     assert.match(html, /sha256-rMRISdNHBNNznEFGFMOFG8Z\+YjtGSQD9ktBORmmfXME=/, `${file} CSP allows watchdog`);
     // Versioned assets: fresh HTML can never pair with stale cached JS/CSS.
-    assert.match(html, /assets\/js\/app\.js\?v=31/, `${file} versioned app.js`);
-    assert.match(html, /assets\/css\/aurora\.css\?v=31/, `${file} versioned aurora.css`);
+    assert.match(html, /assets\/js\/app\.js\?v=32/, `${file} versioned app.js`);
+    assert.match(html, /assets\/css\/aurora\.css\?v=32/, `${file} versioned aurora.css`);
   }
   const admin = read('admin/index.html');
-  assert.match(admin, /\.\.\/assets\/js\/app\.js\?v=31/, 'admin versioned app.js');
+  assert.match(admin, /\.\.\/assets\/js\/app\.js\?v=32/, 'admin versioned app.js');
   assert.match(admin, /sha256-dkldVgwZvaCgGk185DeAXTQmkBmt\/AhWegeVXKHkZAY=/, 'admin CSP allows watchdog');
   assert.doesNotMatch(read('assets/css/site.css'), /body:not\(\.page-ready\)\s+#app\s*\{[^}]*opacity:\s*0/s);
   assert.match(read('assets/js/app.js'), /KindMeet failed to initialize:/, 'boot failures are caught and reported');
@@ -54,7 +54,7 @@ test('pages show a branded loading screen with an inline boot watchdog', () => {
   const sw = read('sw.js');
   assert.match(sw, /networkFirstAsset/, 'JS/CSS network-first in SW');
   assert.match(sw, /cache: 'reload'/, 'precache bypasses HTTP cache');
-  assert.match(sw, /assets\/js\/app\.js\?v=31/, 'versioned app.js precached');
+  assert.match(sw, /assets\/js\/app\.js\?v=32/, 'versioned app.js precached');
 });
 
 test('navigation contains all 16 required public pages with real files', () => {
@@ -215,7 +215,7 @@ test('premium redesign layer is shipped on every page and precached', () => {
   assert.match(admin, /\.\.\/assets\/css\/redesign\.css/, 'admin redesign.css');
   assert.match(admin, /\.\.\/assets\/js\/redesign\.js/, 'admin redesign.js');
   const sw = read('sw.js');
-  assert.match(sw, /kindmeet-v31/, 'service worker cache bumped');
+  assert.match(sw, /kindmeet-v32/, 'service worker cache bumped');
   assert.match(sw, /assets\/css\/aurora\.css/, 'aurora.css precached');
   assert.match(read('assets/js/app.js'), /delegatedForms/, 'auth form handler delegated so re-renders cannot orphan Sign Up');
   assert.match(read('assets/js/app.js'), /Please complete:/, 'validation errors shown in status area');
@@ -301,8 +301,8 @@ test('account layer ships wallet/earnings/referrals/notifications/security/help 
 test('tap game page: server-backed KindMeet Tap Game, honest coins, Party Rooms coming-soon', () => {
   for (const [file] of PAGES) {
     const html = read(file);
-    assert.match(html, /assets\/css\/party\.css\?v=31/, `${file} party.css v31`);
-    assert.match(html, /assets\/js\/party\.js\?v=31/, `${file} party.js v31`);
+    assert.match(html, /assets\/css\/party\.css\?v=32/, `${file} party.css v32`);
+    assert.match(html, /assets\/js\/party\.js\?v=32/, `${file} party.js v32`);
     assert.ok(html.indexOf('assets/js/party.js') > html.indexOf('assets/js/premium.js'), `${file} party.js loads after premium.js`);
   }
   const gamesPage = PAGES.find(([f]) => f === 'games.html');
@@ -321,9 +321,9 @@ test('tap game page: server-backed KindMeet Tap Game, honest coins, Party Rooms 
   assert.match(read('assets/js/ui.js'), /\['Tap Game','games\.html','dice','Play'\]/, 'drawer Tap Game with Play badge');
   assert.equal(NAV.PAGE_TITLES.games, 'Tap Game', 'page title Tap Game');
   const sw = read('sw.js');
-  assert.match(sw, /kindmeet-v31/, 'SW bumped to v31');
-  assert.match(sw, /assets\/css\/party\.css\?v=31/, 'party.css v31 precached');
-  assert.match(sw, /assets\/js\/party\.js\?v=31/, 'party.js v31 precached');
+  assert.match(sw, /kindmeet-v32/, 'SW bumped to v32');
+  assert.match(sw, /assets\/css\/party\.css\?v=32/, 'party.css v32 precached');
+  assert.match(sw, /assets\/js\/party\.js\?v=32/, 'party.js v32 precached');
   assert.match(sw, /games\.html/, 'games.html prefetched');
   const manifest = JSON.parse(read('manifest.webmanifest'));
   assert.ok(manifest.shortcuts.some((s) => s.url.includes('games.html') && s.name === 'Tap Game'), 'Tap Game shortcut');
@@ -744,7 +744,7 @@ test('christmas festival page, headline, quick actions and API contract', () => 
   assert.equal(NAV.NAV_BOTTOM.map((i) => i.label).join(','), 'Discover,Likes,Messages,Wallet,Profile', 'bottom nav unchanged');
   // Service worker precaches the festival and is bumped.
   const sw = read('sw.js');
-  assert.match(sw, /kindmeet-v31/, 'SW bumped to v31');
+  assert.match(sw, /kindmeet-v32/, 'SW bumped to v32');
   assert.match(sw, /assets\/css\/christmas\.css/, 'christmas.css precached');
   assert.match(sw, /assets\/js\/christmas\.js/, 'christmas.js precached');
   assert.match(sw, /'christmas\.html'/, 'christmas.html precached');
@@ -867,10 +867,10 @@ test('footer safety link replaces duplicate email; quick exit clears footer and 
   assert.match(aurora, /\.footer \{ padding-bottom: calc\(90px \+ env\(safe-area-inset-bottom\)\); \}/, 'footer mobile bottom clearance');
   assert.match(aurora, /calc\(84px \+ env\(safe-area-inset-bottom\)\)/, 'footer desktop bottom clearance');
   // Asset version and service worker bumped together.
-  assert.match(read('scripts/generate-pages.mjs'), /ASSET_VERSION = '31'/, 'ASSET_VERSION 30');
-  assert.match(read('sw.js'), /kindmeet-v31/, 'SW v31');
-  assert.match(read('wallet.html'), /assets\/js\/premium\.js\?v=31/, 'wallet page versioned premium.js');
-  assert.match(read('earnings.html'), /assets\/css\/aurora\.css\?v=31/, 'earnings page versioned aurora.css');
+  assert.match(read('scripts/generate-pages.mjs'), /ASSET_VERSION = '32'/, 'ASSET_VERSION 32');
+  assert.match(read('sw.js'), /kindmeet-v32/, 'SW v32');
+  assert.match(read('wallet.html'), /assets\/js\/premium\.js\?v=32/, 'wallet page versioned premium.js');
+  assert.match(read('earnings.html'), /assets\/css\/aurora\.css\?v=32/, 'earnings page versioned aurora.css');
 });
 
 test('phase A: email auth pages, block/report UI, photo manager, admin review', () => {
@@ -960,7 +960,7 @@ test('phase B: premium gating UX, deposit methods, referral attribution', () => 
   assert.match(premium, /gameCoinsEarned/, 'referral game coins shown');
   assert.match(premium, /Game coins are separate/, 'game/wallet separation copy');
   // Asset version untouched in Phase B.
-  assert.match(read('scripts/generate-pages.mjs'), /ASSET_VERSION = '31'/, 'ASSET_VERSION still 30');
+  assert.match(read('scripts/generate-pages.mjs'), /ASSET_VERSION = '32'/, 'ASSET_VERSION 32');
 });
 
 test('Phase C: private admin panel, no admin links in member UI', () => {
@@ -1010,9 +1010,9 @@ test('Phase C: web push settings + service worker push handler', () => {
   assert.match(sw, /addEventListener\('notificationclick'/, 'SW notification click');
   assert.match(sw, /showNotification/, 'SW shows notification');
   for (const [file] of PAGES) {
-    assert.match(read(file), /assets\/js\/phase-c\.js\?v=31/, `${file} phase-c.js at v31`);
+    assert.match(read(file), /assets\/js\/phase-c\.js\?v=32/, `${file} phase-c.js at v32`);
   }
-  assert.match(read('scripts/generate-pages.mjs'), /ASSET_VERSION = '31'/, 'asset version 31');
+  assert.match(read('scripts/generate-pages.mjs'), /ASSET_VERSION = '32'/, 'asset version 31');
 });
 
 test('Phase C: WebRTC calls + verified badge UI', () => {
@@ -1094,14 +1094,101 @@ test('Phase D: Super Admin analytics UI, exports, print, admin-only', () => {
   // Role-gated fetching mirrors server RBAC.
   assert.match(analyticsUi, /can\('SUPER_ADMIN', 'FINANCE'\)/, 'finance sections gated');
   assert.match(analyticsUi, /can\('SUPER_ADMIN', 'MODERATOR', 'SUPPORT'\)/, 'user sections gated');
-  // Final asset bump: v31 everywhere, new assets precached + versioned.
-  assert.match(read('scripts/generate-pages.mjs'), /ASSET_VERSION = '31'/, 'ASSET_VERSION 31');
-  assert.match(sw, /kindmeet-v31/, 'SW v31');
-  assert.match(sw, /admin-analytics\.js\?v=31/, 'analytics js precached');
-  assert.match(sw, /admin-analytics\.css\?v=31/, 'analytics css precached');
+  // Asset bump: v32 everywhere, new assets precached + versioned.
+  assert.match(read('scripts/generate-pages.mjs'), /ASSET_VERSION = '32'/, 'ASSET_VERSION 31');
+  assert.match(sw, /kindmeet-v32/, 'SW v32');
+  assert.match(sw, /admin-analytics\.js\?v=32/, 'analytics js precached');
+  assert.match(sw, /admin-analytics\.css\?v=32/, 'analytics css precached');
   for (const [file] of [...PAGES, ['admin/index.html'], ['admin/login.html']]) {
-    assert.match(read(file), /admin-analytics\.js\?v=31/, `${file} analytics js v31`);
-    assert.match(read(file), /admin-analytics\.css\?v=31/, `${file} analytics css v31`);
+    assert.match(read(file), /admin-analytics\.js\?v=32/, `${file} analytics js v32`);
+    assert.match(read(file), /admin-analytics\.css\?v=32/, `${file} analytics css v32`);
   }
   assert.match(premium, /id="admin-analytics"/, 'analytics host in admin console');
+});
+
+test('Chat completeness: unread, presence, typing, read receipts, emoji, images', () => {
+  const app = read('assets/js/app.js');
+  const ui = read('assets/js/ui.js');
+  const css = read('assets/css/aurora.css');
+  const premium = read('assets/js/premium.js');
+
+  // Conversation list: per-conversation unread badge (99+ cap),
+  // presence dot + Online/Last seen, photo preview, timestamp.
+  assert.match(app, /c\.unreadCount/, 'unreadCount per conversation');
+  assert.match(app, /otherPresence/, 'otherPresence consumed');
+  assert.match(app, /'Online'/, 'Online presence text');
+  assert.match(app, /Last seen \$\{seen\}/, 'Last seen presence text');
+  assert.match(app, /presence-dot/, 'presence dot rendered');
+  assert.match(app, /📷 Photo/, 'image preview in conversation list');
+  assert.match(app, /unread-badge/, 'unread badge in conversation list');
+  assert.match(app, /> 99 \? '99\+'/, 'unread badge capped at 99+');
+  assert.match(app, /chat-timestamp/, 'conversation timestamp');
+  assert.match(app, /totalUnread/, 'totalUnread consumed');
+
+  // Thread: header presence, typing indicator + emit/listen,
+  // presence/read socket events, mark-read on open + incoming.
+  assert.match(app, /id="chat-presence"/, 'presence in chat header');
+  assert.match(app, /id="chat-typing"/, 'typing indicator element');
+  assert.match(app, /is typing…/, 'typing indicator copy');
+  assert.match(app, /emitTyping\('typing:start'\)/, 'typing:start emitted');
+  assert.match(app, /emitTyping\('typing:stop'\)/, 'typing:stop emitted');
+  assert.match(app, /now - lastTypingEmitAt >= 2000/, 'typing:start throttled');
+  assert.match(app, /addEventListener\('blur', stopTyping\)/, 'typing:stop on blur');
+  assert.match(app, /chatSocket\.on\('typing:update'/, 'typing:update listened');
+  assert.match(app, /chatSocket\.on\('presence:update'/, 'presence:update listened');
+  assert.match(app, /chatSocket\.on\('message:read'/, 'message:read listened');
+  assert.match(app, /chatSocket\.on\('message:new'/, 'message:new listened');
+  assert.match(app, /\/api\/messages\/conversations\/\$\{encodeURIComponent\(conversationId\)\}\/read/, 'POST read endpoint');
+  assert.match(app, /markConversationRead\(conversationId\);/, 'mark read on open/incoming');
+
+  // Read receipts on own bubbles, updated live; date+time stamps.
+  assert.match(app, /✓ Sent/, 'sent receipt');
+  assert.match(app, /✓✓ Read/, 'read receipt');
+  assert.match(app, /applyReadReceipts/, 'receipts update live on message:read');
+  assert.match(app, /formatChatTimestamp/, 'date+time formatting helper');
+  assert.match(app, /day: 'numeric', month: 'short', year: 'numeric'/, 'timestamp includes date');
+
+  // Emoji picker inserts into the composer.
+  assert.match(app, /data-chat-emoji-toggle/, 'emoji picker button');
+  assert.match(app, /id="chat-emoji-panel"/, 'emoji panel');
+  assert.match(app, /CHAT_EMOJIS/, 'common emoji set');
+  assert.match(app, /data-emoji=/, 'emoji choices rendered');
+
+  // Image sharing: https URL attach with caption; safe rendering;
+  // honest note that device upload is unavailable in chat (profile
+  // uploads are moderated, not reused).
+  assert.match(app, /data-chat-image-toggle/, 'attach button');
+  assert.match(app, /name="imageUrl"/, 'image URL field');
+  assert.match(app, /Share a photo by image link/, 'image sharing labelled');
+  assert.match(app, /safeChatImageUrl/, 'https-only image validation');
+  assert.match(app, /parsed\.protocol === 'https:'/,'https protocol enforced');
+  assert.match(app, /\{ body, imageUrl \}/, 'sends imageUrl with caption body');
+  assert.match(app, /className = 'chat-image'/, 'image messages render as img');
+  assert.match(app, /not available in chat yet/, 'honest upload limitation copy');
+
+  // Bottom-nav Messages unread badge in ui.js.
+  assert.match(ui, /data-messages-unread/, 'bottom nav badge element');
+  assert.match(ui, /\/api\/messages\/unread-count/, 'unread-count fetched');
+  assert.match(ui, /> 99 \? '99\+'/, 'bottom nav badge capped at 99+');
+  assert.match(ui, /setInterval\(\(\) => \{\s*if \(!document\.hidden\) refreshMessagesUnreadBadge\(true\);/, 'periodic unread refresh');
+  assert.match(ui, /window\.KindMeetUnread/, 'badge sync bridge for app.js');
+
+  // Admin: view reported conversation, read-only.
+  assert.match(premium, /View reported conversation/, 'admin conversation button');
+  assert.match(premium, /\/api\/admin\/reports\/\$\{encodeURIComponent\(row\.dataset\.reportId\)\}\/conversation/, 'admin conversation endpoint');
+  assert.match(premium, /read-only/, 'admin conversation read-only');
+
+  // Styles + asset bump.
+  for (const cls of ['.presence-dot', '.unread-badge', '.km-nav-badge', '.chat-typing',
+    '.chat-emoji-panel', '.chat-image-panel', '.chat-image', '.chat-receipt',
+    '.km-report-conversation']) {
+    assert.ok(css.includes(cls), `css ${cls}`);
+  }
+  assert.match(read('scripts/generate-pages.mjs'), /ASSET_VERSION = '32'/, 'ASSET_VERSION 32');
+  assert.match(read('sw.js'), /kindmeet-v32/, 'SW kindmeet-v32');
+  assert.match(read('sw.js'), /assets\/js\/app\.js\?v=32/, 'app.js v32 precached');
+  for (const [file] of [...PAGES, ['admin/index.html'], ['admin/login.html']]) {
+    assert.match(read(file), /assets\/js\/app\.js\?v=32/, `${file} app.js v32`);
+    assert.match(read(file), /assets\/js\/ui\.js\?v=32/, `${file} ui.js v32`);
+  }
 });

@@ -226,9 +226,63 @@ function trLabel(label) {
 function bottomNavMarkup(active) {
   const current = BOTTOM_ACTIVE[active] || active;
   return `<nav class="km-bottom-nav" aria-label="Primary">
-    ${NAV_BOTTOM.map((item) => `<a href="${item.href}"${item.page === current ? ' class="active" aria-current="page"' : ''}>${icon(item.glyph, 21)}<span>${trLabel(item.label)}</span></a>`).join('')}
+    ${NAV_BOTTOM.map((item) => `<a href="${KM_BASE}${item.href}" data-nav-page="${item.page}"${item.page === current ? ' class="active" aria-current="page"' : ''}>${icon(item.glyph, 21)}<span>${trLabel(item.label)}</span>${item.page === 'messages' ? '<span class="km-nav-badge" data-messages-unread hidden></span>' : ''}</a>`).join('')}
   </nav>`;
 }
+
+/* Bottom-nav Messages unread badge: real count from
+ * GET /api/messages/unread-count ({totalUnread}), capped at 99+.
+ * Refreshed on render (throttled), every minute while signed in,
+ * and immediately when app.js reports a new total (mark-read,
+ * conversation list, socket events) via window.KindMeetUnread. */
+let messagesUnreadCount = 0;
+let messagesUnreadFetchedAt = 0;
+let messagesUnreadTimer = null;
+
+function setMessagesUnreadBadge(count) {
+  messagesUnreadCount = Math.max(0, Number(count) || 0);
+  document.querySelectorAll('[data-messages-unread]').forEach((badge) => {
+    badge.textContent = messagesUnreadCount > 99 ? '99+' : String(messagesUnreadCount);
+    badge.hidden = messagesUnreadCount === 0;
+    const link = badge.closest('a');
+    if (link) {
+      link.setAttribute('aria-label', messagesUnreadCount
+        ? `Messages, ${messagesUnreadCount} unread`
+        : 'Messages');
+    }
+  });
+}
+
+async function refreshMessagesUnreadBadge(force = false) {
+  if (document.body?.dataset.page === 'admin' || !isSignedIn()
+    || typeof api !== 'function' || (typeof connected === 'function' && !connected())) {
+    setMessagesUnreadBadge(0);
+    return;
+  }
+  if (!force && Date.now() - messagesUnreadFetchedAt < 15000) {
+    setMessagesUnreadBadge(messagesUnreadCount);
+    return;
+  }
+  messagesUnreadFetchedAt = Date.now();
+  try {
+    const result = await api('/api/messages/unread-count');
+    setMessagesUnreadBadge(result?.totalUnread ?? result?.unreadCount ?? result?.count ?? 0);
+  } catch { /* keep the last known badge; next poll retries */ }
+}
+
+function startMessagesUnreadPolling() {
+  if (messagesUnreadTimer) return;
+  refreshMessagesUnreadBadge();
+  messagesUnreadTimer = setInterval(() => {
+    if (!document.hidden) refreshMessagesUnreadBadge(true);
+  }, 60000);
+  window.addEventListener('kindmeet:session', () => refreshMessagesUnreadBadge(true));
+}
+
+window.KindMeetUnread = {
+  set: (count) => { messagesUnreadFetchedAt = Date.now(); setMessagesUnreadBadge(count); },
+  refresh: refreshMessagesUnreadBadge,
+};
 
 /* Relocate the single bottom nav to <body> level. position:fixed is trapped
  * by any ancestor with transform/filter/will-change/contain (that was the
@@ -244,6 +298,11 @@ function mountBottomNav() {
   const [nav, ...duplicates] = navs;
   duplicates.forEach((el) => el.remove());
   if (nav.parentElement !== document.body) document.body.appendChild(nav);
+  // Fresh markup starts with a hidden badge: re-apply the known count
+  // immediately, then refetch (throttled) + keep the minute poll alive.
+  setMessagesUnreadBadge(messagesUnreadCount);
+  startMessagesUnreadPolling();
+  refreshMessagesUnreadBadge();
 }
 
 /* ------------------------------------------------------------------ */

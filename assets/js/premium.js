@@ -1404,13 +1404,72 @@
         ${report.adminNote ? `<p class="muted small">Admin note: ${esc(report.adminNote)}</p>` : ''}
         <div class="km-actions" data-report-actions>
           ${REPORT_ACTIONS.map(([action, label]) => `<button class="btn ${action === 'ban' || action === 'suspend' ? 'btn-danger' : 'btn-soft'} btn-sm" type="button" data-report-action="${action}" data-report-target="${esc(targetName)}">${label}</button>`).join('')}
+          <button class="btn btn-outline btn-sm" type="button" data-report-conversation aria-expanded="false">View reported conversation</button>
         </div>
+        <div data-report-conversation-host hidden></div>
         <div data-status class="notice" role="status"></div>
       </div>
     </article>`;
   }
 
+  /* Read-only view of the conversation attached to a report
+   * (GET /api/admin/reports/:id/conversation). Messages are shown
+   * exactly as stored; there is no reply/edit control here. */
+  function reportedConversationHtml(payload) {
+    const messages = listOf(payload, 'messages')
+      .concat(listOf(payload?.conversation, 'messages'));
+    const members = listOf(payload?.conversation, 'members');
+    const memberName = (id) => {
+      const member = members.find((m) => String(m.user?.id || m.userId || m.id) === String(id));
+      return member?.user?.profile?.displayName || member?.user?.email || '';
+    };
+    if (!messages.length) return '<p class="muted">No messages are attached to this report.</p>';
+    return `<p class="muted small">Reported conversation — read-only, ${messages.length} message${messages.length === 1 ? '' : 's'}.</p>
+      <div class="km-report-conversation">${messages.map((message) => {
+        const sender = message.sender?.profile?.displayName || message.sender?.email
+          || message.senderName || memberName(message.senderId) || message.senderId || 'member';
+        const imageUrl = typeof message.imageUrl === 'string' && /^https:\/\/[^\s"'<>\\]+$/.test(message.imageUrl)
+          ? message.imageUrl : '';
+        return `<article class="km-report-message">
+          <p class="muted small"><b>${esc(sender)}</b> · ${esc(when(message.createdAt))}${message.readAt ? ` · read ${esc(when(message.readAt))}` : ''}</p>
+          ${imageUrl ? `<img class="chat-image" src="${esc(imageUrl)}" alt="Shared photo in reported conversation" loading="lazy">` : ''}
+          ${message.body ? `<p>${esc(message.body)}</p>` : ''}
+        </article>`;
+      }).join('')}</div>`;
+  }
+
+  function bindReportConversation(host) {
+    host.querySelectorAll('[data-report-conversation]').forEach((button) => {
+      button.addEventListener('click', async () => {
+        const row = button.closest('[data-report-id]');
+        const panel = row.querySelector('[data-report-conversation-host]');
+        if (!panel.hidden) {
+          panel.hidden = true;
+          button.textContent = 'View reported conversation';
+          button.setAttribute('aria-expanded', 'false');
+          return;
+        }
+        panel.hidden = false;
+        button.setAttribute('aria-expanded', 'true');
+        if (panel.dataset.loaded) { button.textContent = 'Hide reported conversation'; return; }
+        button.disabled = true;
+        panel.innerHTML = '<p class="muted" role="status">Loading reported conversation…</p>';
+        try {
+          const payload = await api(`/api/admin/reports/${encodeURIComponent(row.dataset.reportId)}/conversation`);
+          panel.innerHTML = reportedConversationHtml(payload);
+          panel.dataset.loaded = '1';
+          button.textContent = 'Hide reported conversation';
+        } catch (error) {
+          panel.innerHTML = `<p class="notice error" role="alert">${esc(error.status === 404
+            ? 'No conversation is linked to this report.'
+            : messageFor(error))}</p>`;
+        } finally { button.disabled = false; }
+      });
+    });
+  }
+
   function bindReportActions(host, rerender) {
+    bindReportConversation(host);
     host.querySelectorAll('[data-report-action]').forEach((button) => {
       button.addEventListener('click', async () => {
         const row = button.closest('[data-report-id]');

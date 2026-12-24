@@ -453,13 +453,17 @@ model Message {
   id             String       @id @default(cuid())
   conversationId String
   senderId       String
+  // Caption for image messages; '' when the message is image-only
+  // (at least one of body/imageUrl is enforced in services/chat.js).
   body           String
+  imageUrl       String?
   createdAt      DateTime     @default(now())
   readAt         DateTime?
   conversation   Conversation @relation(fields: [conversationId], references: [id], onDelete: Cascade)
   sender         User         @relation("sentMessages", fields: [senderId], references: [id], onDelete: Cascade)
 
   @@index([conversationId, createdAt])
+  @@index([conversationId, readAt])
   @@index([createdAt])
 }
 
