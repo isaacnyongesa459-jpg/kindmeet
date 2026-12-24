@@ -31,6 +31,16 @@ accountRouter.post('/change-password', validate(changePasswordSchema), async (re
         where: { userId: user.id, revokedAt: null }, data: { revokedAt: new Date() },
       }),
     ]);
+    // Security notification (best-effort: never fail the change).
+    try {
+      await prisma.notification.create({
+        data: {
+          userId: user.id, type: 'security', title: 'Password changed',
+          body: 'Your KindMeet password was changed. If this was not you, reset your password immediately.',
+          data: { url: '/security.html' },
+        },
+      });
+    } catch { /* notifications are best-effort */ }
     return res.json({ ok: true });
   } catch (error) { return next(error); }
 });

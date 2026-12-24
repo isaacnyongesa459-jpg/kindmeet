@@ -55,6 +55,8 @@ export const profilePreferencesSchema = z.object({
   genders: z.array(z.string().trim().min(1).max(40)).max(20).optional(),
   countries: z.array(z.string().trim().min(1).max(80)).max(50).optional(),
   maxDistanceKm: z.number().int().min(1).max(20000).nullable().optional(),
+  // Hide online / last-seen presence from other members.
+  hideOnlineStatus: z.boolean().optional(),
 }).strict()
   .refine((data) => Object.keys(data).length > 0, {
     message: 'Provide at least one preference.',
@@ -72,6 +74,7 @@ export const defaultProfilePreferences = () => ({
   genders: [],
   countries: [],
   maxDistanceKm: null,
+  hideOnlineStatus: false,
 });
 
 export function serializeProfilePreferences(row) {
@@ -85,6 +88,7 @@ export function serializeProfilePreferences(row) {
     genders: Array.isArray(row.genders) ? row.genders : [],
     countries: Array.isArray(row.countries) ? row.countries : [],
     maxDistanceKm: row.maxDistanceKm ?? null,
+    hideOnlineStatus: Boolean(row.hideOnlineStatus),
   };
 }
 

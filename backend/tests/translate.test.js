@@ -253,6 +253,7 @@ test('preferences: language validation and serialization', () => {
     {
       preferredLanguage: 'ar', minAge: 21, maxAge: 45,
       genders: ['female'], countries: ['Kenya'], maxDistanceKm: 50,
+      hideOnlineStatus: false,
     });
   // A legacy/unknown stored value serializes as null, never leaks.
   assert.equal(

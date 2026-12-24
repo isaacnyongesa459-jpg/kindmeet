@@ -12,6 +12,8 @@ import { z } from 'zod';
 import {
   getPremiumConfig, isPremium, likesReceivedGate, swipeGate, utcDayStart,
 } from '../services/premium.js';
+import { parseMembersQuery, listMembers } from '../services/community.js';
+import { presence } from '../services/chat.js';
 
 export const discoveryRouter = express.Router();
 discoveryRouter.use(requireAuth);
@@ -54,6 +56,23 @@ discoveryRouter.get('/', async (req, res, next) => {
           ? null : Math.max(0, config.freeDailySwipeLimit - swipesToday),
       },
     });
+  } catch (error) { return next(error); }
+});
+
+// Searchable member directory: ?q= &country= &interest= &minAge=
+// &maxAge= &online=1 &recent=1 &limit= &cursor=. Excludes self,
+// non-discoverable and blocked members (either direction); hidden
+// presence is respected. See services/community.js.
+discoveryRouter.get('/members', async (req, res, next) => {
+  try {
+    const parsed = parseMembersQuery(req.query);
+    if (!parsed.ok) {
+      return res.status(parsed.status).json({ error: parsed.error, message: parsed.message });
+    }
+    res.set('Cache-Control', 'private, no-store');
+    const result = await listMembers(prisma, req.auth.sub, parsed, { registry: presence });
+    const { ok, ...body } = result;
+    return res.json(body);
   } catch (error) { return next(error); }
 });
 

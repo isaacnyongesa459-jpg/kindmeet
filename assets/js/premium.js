@@ -12,6 +12,11 @@
   'use strict';
   const page = document.body?.dataset.page || '';
   const esc = (v) => escapeHtml(v ?? '');
+  const tr = (key, fallback, params) => {
+    const value = window.KINDMEET_I18N?.t(key, params);
+    if (value && value !== key) return value;
+    return String(fallback).replace(/\{(\w+)\}/g, (_, name) => params?.[name] ?? `{${name}}`);
+  };
   const listOf = (payload, ...keys) => {
     if (Array.isArray(payload)) return payload;
     for (const key of keys) if (Array.isArray(payload?.[key])) return payload[key];
@@ -1087,38 +1092,245 @@
     } catch (error) { host.innerHTML = head + errorBox(error, 'referrals'); }
   }
 
+  /* Notifications inbox: GET /api/notifications?filter=&limit=&cursor=
+   * ({notifications, unreadCount, nextCursor, hasMore}), mark-read /
+   * read-all / delete on the same resource. The topbar bell badge
+   * (ui.js) is refreshed after every change. Push preferences live in
+   * Settings (phase-c.js) and are linked, not duplicated, here. */
+  const notifState = { filter: 'all', cursor: null, hasMore: false, unreadCount: 0, loading: false, seq: 0 };
+
+  const notifIcon = (type) => {
+    const key = String(type || '').toLowerCase();
+    if (key.includes('message') || key.includes('chat')) return 'message';
+    if (key.includes('match') || key.includes('like')) return 'heart';
+    if (key.includes('gift') || key.includes('coin') || key.includes('wallet') || key.includes('payment')) return 'gift';
+    if (key.includes('verif') || key.includes('security') || key.includes('report')) return 'shield';
+    if (key.includes('premium') || key.includes('subscription')) return 'crown';
+    return 'bell';
+  };
+
+  /* Only same-site page links (or https) are ever navigated to. */
+  const safeNotifUrl = (value) => {
+    const url = String(value || '').trim();
+    if (/^[a-z0-9-]+\.html(\?[^\s"'<>]*)?(#[^\s"'<>]*)?$/i.test(url)) return url;
+    if (/^\/[a-z0-9-]+\.html(\?[^\s"'<>]*)?(#[^\s"'<>]*)?$/i.test(url)) return url.slice(1);
+    if (/^https:\/\//i.test(url) && !/[\s"'<>\\]/.test(url)) return url;
+    return '';
+  };
+
+  const notifWhen = (value) => {
+    const date = value ? new Date(value) : null;
+    if (!date || Number.isNaN(date.getTime())) return '';
+    const seconds = Math.floor((Date.now() - date.getTime()) / 1000);
+    if (seconds < 60) return 'Just now';
+    if (seconds < 3600) return `${Math.floor(seconds / 60)}m ago`;
+    if (seconds < 86400) return `${Math.floor(seconds / 3600)}h ago`;
+    if (seconds < 604800) return `${Math.floor(seconds / 86400)}d ago`;
+    return when(value);
+  };
+
+  function notifItemHtml(n) {
+    const isUnread = !n.read && !n.readAt;
+    const url = safeNotifUrl(n.url || n.data?.url);
+    return `<article class="km-notif${isUnread ? ' unread' : ''}${url ? ' is-clickable' : ''}" data-km-notif-id="${esc(n.id || '')}"${url ? ` data-km-notif-url="${esc(url)}"` : ''}>
+      <span class="km-notif-icon">${icon(notifIcon(n.type), 18)}</span>
+      <div class="km-notif-body"><h3>${esc(n.title || 'KindMeet update')}</h3><p>${esc(n.body || n.message || '')}</p>
+      <p class="muted small"><time datetime="${esc(n.createdAt || '')}" title="${esc(when(n.createdAt))}">${esc(notifWhen(n.createdAt))}</time></p>
+      <div class="km-notif-actions">
+        ${url ? `<a class="btn btn-soft btn-sm" href="${esc(url)}" data-km-notif-open>${esc(tr('notifications.openItem', 'Open'))}</a>` : ''}
+        ${isUnread && n.id ? `<button class="btn btn-soft btn-sm" type="button" data-km-read="${esc(n.id)}">${esc(tr('notifications.markRead', 'Mark as read'))}</button>` : ''}
+        ${n.id ? `<button class="btn btn-soft btn-sm km-notif-delete" type="button" data-km-notif-delete="${esc(n.id)}" aria-label="${esc(tr('notifications.delete', 'Delete'))}">${icon('x', 14)} ${esc(tr('notifications.delete', 'Delete'))}</button>` : ''}
+      </div></div>
+      ${isUnread ? '<span class="km-dot" aria-label="Unread"></span>' : ''}</article>`;
+  }
+
+  function notifEmptyText() {
+    if (notifState.filter === 'unread') return tr('notifications.emptyUnread', 'No unread notifications. You are all caught up.');
+    if (notifState.filter === 'read') return tr('notifications.emptyRead', 'No read notifications yet.');
+    return 'No notifications yet. Matches, likes and messages will appear here.';
+  }
+
+  function updateNotifChrome(host) {
+    host.querySelectorAll('[data-km-notif-filter]').forEach((tab) => {
+      const active = tab.dataset.kmNotifFilter === notifState.filter;
+      tab.classList.toggle('active', active);
+      tab.setAttribute('aria-pressed', String(active));
+    });
+    const chip = host.querySelector('[data-km-notif-unread-chip]');
+    if (chip) chip.textContent = tr('notifications.unreadCount', '{count} unread', { count: notifState.unreadCount });
+    const readAll = host.querySelector('[data-km-read-all]');
+    if (readAll) readAll.disabled = notifState.unreadCount === 0;
+    const footer = host.querySelector('[data-km-notif-footer]');
+    if (footer) {
+      footer.innerHTML = notifState.hasMore
+        ? `<div class="browse-more"><button class="btn btn-outline" type="button" data-km-notif-load-more>${esc(tr('notifications.loadMore', 'Load more'))}</button><p class="muted small" data-km-notif-more-status role="status"></p></div>`
+        : '';
+    }
+  }
+
+  function syncNotifEmptyState(host) {
+    const list = host.querySelector('[data-km-notif-list]');
+    if (list && !list.querySelector('.km-notif')) list.innerHTML = emptyRow(notifEmptyText());
+  }
+
+  async function loadNotifications(host, { append = false } = {}) {
+    // A reset (filter change) supersedes an in-flight page via seq;
+    // only appends are blocked while a page is loading.
+    if (append && (notifState.loading || !notifState.hasMore)) return;
+    const seq = append ? notifState.seq : ++notifState.seq;
+    notifState.loading = true;
+    const list = host.querySelector('[data-km-notif-list]');
+    if (!append && list) list.innerHTML = loading;
+    if (append) {
+      const button = host.querySelector('[data-km-notif-load-more]');
+      if (button) { button.disabled = true; button.textContent = tr('common.loading', 'Loading…'); }
+    }
+    try {
+      const params = new URLSearchParams({ filter: notifState.filter, limit: '20' });
+      if (append && notifState.cursor) params.set('cursor', notifState.cursor);
+      const result = await api(`/api/notifications?${params.toString()}`);
+      if (seq !== notifState.seq || !host.isConnected) return;
+      const notifications = listOf(result, 'notifications');
+      if (Number.isFinite(Number(result?.unreadCount))) notifState.unreadCount = Math.max(0, Number(result.unreadCount));
+      else if (!append) notifState.unreadCount = notifications.filter((n) => !n.read && !n.readAt).length;
+      notifState.cursor = result?.nextCursor || null;
+      notifState.hasMore = Boolean(result?.hasMore && notifState.cursor);
+      if (list) {
+        if (append) list.insertAdjacentHTML('beforeend', notifications.map(notifItemHtml).join(''));
+        else list.innerHTML = notifications.length ? notifications.map(notifItemHtml).join('') : emptyRow(notifEmptyText());
+      }
+      updateNotifChrome(host);
+      window.KindMeetNotifications?.set(notifState.unreadCount);
+    } catch (error) {
+      if (seq !== notifState.seq || !host.isConnected) return;
+      if (!append) {
+        const section = host.querySelector('[data-km-notif-section]');
+        if (section) section.outerHTML = errorBox(error, 'notifications');
+      } else {
+        const status = host.querySelector('[data-km-notif-more-status]');
+        if (status) status.textContent = messageFor(error);
+        const button = host.querySelector('[data-km-notif-load-more]');
+        if (button) { button.disabled = false; button.textContent = tr('common.retry', 'Try again'); }
+      }
+    } finally {
+      if (seq === notifState.seq) notifState.loading = false;
+    }
+  }
+
   async function renderNotifications(host) {
     const head = hero('Notifications', 'Notifications', 'Matches, likes, messages and account updates.');
     if (!isSignedIn()) { host.innerHTML = head + signInPanel('notifications'); return; }
-    host.innerHTML = head + loading;
-    try {
-      const notifications = listOf(await api('/api/notifications'), 'notifications');
-      const unread = notifications.filter((n) => !n.read && !n.readAt).length;
-      host.innerHTML = `${head}<section class="km-card">
-        <div class="km-actions" style="justify-content:space-between;margin:0 0 14px">
-          <span class="km-chip">${unread} unread</span>
-          ${unread ? '<button class="btn btn-soft" type="button" data-km-read-all>Mark all as read</button>' : ''}
-        </div>
-        ${notifications.length ? notifications.map((n) => {
-          const isUnread = !n.read && !n.readAt;
-          return `<article class="km-notif${isUnread ? ' unread' : ''}"><span class="km-notif-icon">${icon('bell', 18)}</span>
-            <div class="km-notif-body"><h3>${esc(n.title || 'KindMeet update')}</h3><p>${esc(n.body || n.message || '')}</p>
-            <p class="muted small">${esc(when(n.createdAt))}</p>
-            ${isUnread && n.id ? `<button class="btn btn-soft btn-sm" type="button" data-km-read="${esc(n.id)}">Mark as read</button>` : ''}</div>
-            ${isUnread ? '<span class="km-dot" aria-label="Unread"></span>' : ''}</article>`;
-        }).join('') : emptyRow('No notifications yet. Matches, likes and messages will appear here.')}
-      </section>`;
-      host.querySelector('[data-km-read-all]')?.addEventListener('click', async (event) => {
-        event.target.disabled = true;
-        try { await api('/api/notifications/read-all', { method: 'POST' }); await renderNotifications(host); }
-        catch (error) { toast(messageFor(error), 'error'); event.target.disabled = false; }
+    const requested = new URLSearchParams(location.search).get('filter');
+    if (['all', 'unread', 'read'].includes(requested)) notifState.filter = requested;
+    host.innerHTML = `${head}<section class="km-card" data-km-notif-section>
+      <div class="km-notif-toolbar">
+        <nav class="km-notif-tabs" aria-label="Filter notifications">
+          ${[['all', 'notifications.filterAll', 'All'], ['unread', 'notifications.filterUnread', 'Unread'], ['read', 'notifications.filterRead', 'Read']]
+            .map(([value, key, fallback]) => `<button class="km-notif-tab${notifState.filter === value ? ' active' : ''}" type="button" data-km-notif-filter="${value}" aria-pressed="${notifState.filter === value}">${esc(tr(key, fallback))}</button>`).join('')}
+        </nav>
+        <span class="km-chip" data-km-notif-unread-chip>${esc(tr('notifications.unreadCount', '{count} unread', { count: notifState.unreadCount }))}</span>
+      </div>
+      <div class="km-actions" style="margin:0 0 14px">
+        <button class="btn btn-soft" type="button" data-km-read-all>${esc(tr('notifications.markAllRead', 'Mark all as read'))}</button>
+        <a class="btn btn-outline" href="settings.html#notifications">${icon('bell', 16)} ${esc(tr('nav.notificationPreferences', 'Notification preferences'))}</a>
+      </div>
+      <div data-km-notif-list aria-live="polite">${loading}</div>
+      <div data-km-notif-footer></div>
+    </section>`;
+
+    host.querySelectorAll('[data-km-notif-filter]').forEach((tab) => tab.addEventListener('click', () => {
+      if (notifState.filter === tab.dataset.kmNotifFilter) return;
+      notifState.filter = tab.dataset.kmNotifFilter;
+      notifState.cursor = null;
+      notifState.hasMore = false;
+      updateNotifChrome(host);
+      loadNotifications(host);
+    }));
+
+    host.querySelector('[data-km-read-all]')?.addEventListener('click', async (event) => {
+      event.currentTarget.disabled = true;
+      try {
+        await api('/api/notifications/read-all', { method: 'POST' });
+        notifState.unreadCount = 0;
+        window.KindMeetNotifications?.refresh(true);
+        await loadNotifications(host);
+      } catch (error) {
+        toast(messageFor(error), 'error');
+        updateNotifChrome(host);
+      }
+    });
+
+    // One delegated handler for list items (initial + appended pages).
+    host.querySelector('[data-km-notif-list]')?.addEventListener('click', async (event) => {
+      const item = event.target.closest('.km-notif');
+      if (!item) return;
+      const id = item.dataset.kmNotifId;
+      const wasUnread = item.classList.contains('unread');
+
+      const deleteButton = event.target.closest('[data-km-notif-delete]');
+      if (deleteButton) {
+        deleteButton.disabled = true;
+        try {
+          await api(`/api/notifications/${encodeURIComponent(id)}`, { method: 'DELETE' });
+          item.remove();
+          if (wasUnread) notifState.unreadCount = Math.max(0, notifState.unreadCount - 1);
+          updateNotifChrome(host);
+          syncNotifEmptyState(host);
+          window.KindMeetNotifications?.refresh(true);
+          toast(tr('notifications.deleted', 'Notification deleted.'), 'success');
+        } catch (error) {
+          toast(messageFor(error), 'error');
+          deleteButton.disabled = false;
+        }
+        return;
+      }
+
+      const readButton = event.target.closest('[data-km-read]');
+      if (readButton) {
+        readButton.disabled = true;
+        try {
+          await api(`/api/notifications/${encodeURIComponent(id)}/read`, { method: 'POST' });
+          if (wasUnread) notifState.unreadCount = Math.max(0, notifState.unreadCount - 1);
+          if (notifState.filter === 'unread') item.remove();
+          else {
+            item.classList.remove('unread');
+            item.querySelector('.km-dot')?.remove();
+            readButton.remove();
+          }
+          updateNotifChrome(host);
+          syncNotifEmptyState(host);
+          window.KindMeetNotifications?.refresh(true);
+        } catch (error) {
+          toast(messageFor(error), 'error');
+          readButton.disabled = false;
+        }
+        return;
+      }
+
+      // Clickable item / Open link: mark read best-effort (never block
+      // navigation on a slow server), then go to the target.
+      const url = item.dataset.kmNotifUrl;
+      if (url && !event.metaKey && !event.ctrlKey && !event.shiftKey && !event.altKey) {
+        event.preventDefault();
+        if (wasUnread && id) {
+          await Promise.race([
+            api(`/api/notifications/${encodeURIComponent(id)}/read`, { method: 'POST', timeoutMs: 3000 }).catch(() => {}),
+            new Promise((resolve) => setTimeout(resolve, 1500)),
+          ]);
+          window.KindMeetNotifications?.refresh(true);
+        }
+        location.href = url;
+      }
+    });
+
+    if (!host.dataset.kmNotifBound) {
+      host.dataset.kmNotifBound = '1';
+      host.addEventListener('click', (event) => {
+        if (event.target.closest('[data-km-notif-load-more]')) loadNotifications(host, { append: true });
       });
-      host.querySelectorAll('[data-km-read]').forEach((button) => button.addEventListener('click', async () => {
-        button.disabled = true;
-        try { await api(`/api/notifications/${encodeURIComponent(button.dataset.kmRead)}/read`, { method: 'POST' }); await renderNotifications(host); }
-        catch (error) { toast(messageFor(error), 'error'); button.disabled = false; }
-      }));
-    } catch (error) { host.innerHTML = head + errorBox(error, 'notifications'); }
+    }
+
+    await loadNotifications(host);
   }
 
   async function hydrateEmailVerification(host) {

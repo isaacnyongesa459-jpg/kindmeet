@@ -18,6 +18,7 @@ import { paymentsRouter } from './routes/payments.js';
 import { subscriptionsRouter } from './routes/subscriptions.js';
 import { referralsRouter } from './routes/referrals.js';
 import { notificationsRouter } from './routes/notifications.js';
+import { communityRouter } from './routes/community.js';
 import { accountRouter } from './routes/account.js';
 import { adminRouter } from './routes/admin.js';
 import { christmasRouter } from './routes/christmas.js';
@@ -55,6 +56,21 @@ app.use((req, res, next) => {
   const requestId = incoming && /^[A-Za-z0-9._-]{1,64}$/.test(incoming) ? incoming : randomUUID();
   req.requestId = requestId;
   res.set('X-Request-Id', requestId);
+  next();
+});
+// Cheap response-time headers (morgan already logs :response-time):
+// X-Response-Time for clients/support, Server-Timing for devtools.
+app.use((req, res, next) => {
+  const start = process.hrtime.bigint();
+  const writeHead = res.writeHead;
+  res.writeHead = function writeHeadWithTiming(...args) {
+    if (!res.headersSent) {
+      const ms = Number(process.hrtime.bigint() - start) / 1e6;
+      res.setHeader('X-Response-Time', `${ms.toFixed(1)}ms`);
+      res.setHeader('Server-Timing', `app;dur=${ms.toFixed(1)}`);
+    }
+    return writeHead.apply(this, args);
+  };
   next();
 });
 app.use(helmet());
@@ -154,6 +170,7 @@ app.use('/api/payments', paymentsRouter);
 app.use('/api/subscriptions', subscriptionsRouter);
 app.use('/api/referrals', referralsRouter);
 app.use('/api/notifications', notificationsRouter);
+app.use('/api/community', communityRouter);
 app.use('/api/account', accountRouter);
 // Admin login gets a stricter bucket than the general auth limiter.
 app.use('/api/admin/login', limiter(10));

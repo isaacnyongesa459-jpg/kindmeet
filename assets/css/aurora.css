@@ -2562,3 +2562,134 @@ body[data-page="admin"] .km-bottom-nav { display: none !important; }
 .chat-auto-translate { display: inline-flex; align-items: center; gap: 6px; font-size: 13px; cursor: pointer; }
 [dir="rtl"] .bubble.you { align-self: flex-start; }
 [dir="rtl"] .bubble.them { align-self: flex-end; }
+
+/* ------------------------------------------------------------------ */
+/* Notification bell, community stats, member presence, notifications  */
+/* inbox tabs, browse toggles/pagination (real-API upgrade)            */
+/* ------------------------------------------------------------------ */
+
+/* Topbar bell + unread badge (ui.js) */
+.km-bell {
+  position: relative; flex: 0 0 auto;
+  width: 44px; height: 44px; border-radius: 14px;
+  display: inline-grid; place-items: center;
+  background: var(--km-surface); border: 1px solid var(--km-line);
+  color: var(--km-muted); text-decoration: none;
+}
+.km-bell:hover, .km-bell:focus-visible {
+  background: var(--km-iris-soft); color: var(--km-iris-deep);
+}
+.km-bell-badge {
+  position: absolute; top: -5px; inset-inline-end: -5px;
+  display: inline-grid; place-items: center;
+  min-width: 20px; height: 20px; padding: 0 5px; border-radius: 999px;
+  background: var(--km-rose); color: #fff;
+  font-size: 11px; font-weight: 700; line-height: 1;
+  border: 2px solid var(--km-surface);
+}
+.km-bell-badge[hidden] { display: none; }
+
+/* Community stats (app.js communityStatsMarkup) */
+.community-stats[hidden] { display: none; }
+.community-stats-grid {
+  display: grid; grid-template-columns: repeat(4, minmax(0, 1fr));
+  gap: 16px; margin-top: 8px;
+}
+.community-stat {
+  display: grid; gap: 4px; align-content: center;
+  padding: 20px; min-height: 96px; min-width: 0;
+}
+.community-stat b {
+  font-family: var(--km-display); font-size: clamp(1.7rem, 3vw, 2.3rem);
+  line-height: 1.05; color: var(--km-iris-deep); overflow-wrap: anywhere;
+}
+.community-stat span { color: var(--km-muted); font-size: 13.5px; font-weight: 650; }
+.community-stat .sk-line { display: block; }
+
+/* Member presence / member-since on profile cards */
+.profile-photo-img {
+  position: absolute; inset: 0; width: 100%; height: 100%;
+  object-fit: cover; display: block;
+}
+.member-meta {
+  display: flex; flex-wrap: wrap; gap: 4px 14px; align-items: center;
+  margin: 0; font-size: 13px; color: var(--km-muted);
+}
+.member-presence { display: inline-flex; align-items: center; gap: 6px; font-weight: 650; }
+.member-presence.is-online { color: var(--km-teal); }
+.member-presence .presence-dot {
+  width: 9px; height: 9px; border-radius: 50%; flex: 0 0 auto;
+  background: color-mix(in srgb, var(--km-muted) 55%, transparent);
+}
+.member-presence .presence-dot.online {
+  background: #22c55e;
+  box-shadow: 0 0 0 3px color-mix(in srgb, #22c55e 22%, transparent);
+}
+.member-since { color: var(--km-muted); }
+
+/* Browse: online/recent toggles + cursor pagination footer */
+.browse-toggles { display: flex; flex-wrap: wrap; gap: 10px; align-items: center; }
+.filters .clear-filters[hidden] { display: none; }
+.browse-more {
+  display: grid; justify-items: center; gap: 8px;
+  padding: 26px 0 10px; text-align: center;
+}
+.browse-more [data-browse-sentinel] { width: 100%; height: 1px; }
+.browse-more .notice { margin: 0; }
+.browse-end { text-align: center; padding: 22px 0 6px; }
+
+/* Notifications inbox (premium.js renderNotifications) */
+.km-notif-toolbar {
+  display: flex; flex-wrap: wrap; gap: 12px; align-items: center;
+  justify-content: space-between; margin-bottom: 14px;
+}
+.km-notif-tabs {
+  display: inline-flex; flex-wrap: wrap; gap: 4px; padding: 4px;
+  border: 1px solid var(--km-line); border-radius: 999px;
+  background: var(--km-surface-2);
+}
+.km-notif-tab {
+  min-height: 40px; padding: 8px 18px; border: 0; border-radius: 999px;
+  background: transparent; color: var(--km-muted);
+  font: inherit; font-size: 14px; font-weight: 650; cursor: pointer;
+}
+.km-notif-tab:hover { color: var(--km-iris-deep); }
+.km-notif-tab.active {
+  background: var(--km-surface); color: var(--km-iris-deep);
+  box-shadow: var(--km-shadow-sm);
+}
+.km-notif.is-clickable { cursor: pointer; }
+.km-notif.is-clickable:hover { border-color: color-mix(in srgb, var(--km-rose) 42%, var(--km-line)); }
+.km-notif-actions { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 10px; }
+.km-notif-delete { color: var(--km-danger); }
+.km-notif-body time { white-space: nowrap; }
+
+/* Hide-online-status switch row (Settings privacy panel) */
+#privacy-preferences .toggle-row .switch { flex: 0 0 auto; }
+#privacy-preferences .switch:disabled { opacity: .55; cursor: not-allowed; }
+
+@media (max-width: 900px) {
+  .community-stats-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+}
+@media (max-width: 640px) {
+  .community-stats-grid { gap: 12px; }
+  .community-stat { padding: 16px; min-height: 84px; }
+  .km-notif-toolbar { align-items: flex-start; }
+  .browse-toggles { width: 100%; }
+}
+@media (prefers-reduced-motion: reduce) {
+  .km-bell, .km-notif-tab, .km-notif.is-clickable { transition: none !important; }
+}
+
+/* Browse filters: toggles share the second row with Clear */
+.filters { grid-template-columns: minmax(0, 1.6fr) repeat(3, minmax(0, 1fr)); }
+.browse-toggles { grid-column: 1 / -2; }
+.filters .clear-filters { justify-self: end; align-self: center; }
+@media (max-width: 900px) {
+  .filters { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  .browse-toggles { grid-column: 1 / -1; }
+}
+@media (max-width: 640px) {
+  .filters { grid-template-columns: minmax(0, 1fr); }
+  .filters .clear-filters { justify-self: start; }
+}

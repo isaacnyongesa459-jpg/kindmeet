@@ -45,7 +45,8 @@ profileRouter.patch('/me', validate(profileSchema), async (req, res, next) => {
 // Member preferences, including preferredLanguage (en/sw/fr/ar/ur,
 // null = client default). Both endpoints return
 // { preferences: { preferredLanguage, minAge, maxAge, genders,
-// countries, maxDistanceKm } }; a member with no Preference row yet
+// countries, maxDistanceKm, hideOnlineStatus } }; a member with no
+// Preference row yet
 // gets the defaults rather than a 404.
 profileRouter.get('/preferences', async (req, res, next) => {
   try {

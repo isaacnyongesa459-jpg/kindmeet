@@ -284,6 +284,103 @@ window.KindMeetUnread = {
   refresh: refreshMessagesUnreadBadge,
 };
 
+/* Topbar notification bell (signed-in only, never on admin): real unread
+ * count from GET /api/notifications/unread-count ({unreadCount}), capped
+ * at 99+. Refreshed on render (throttled), every minute while signed in,
+ * on window focus / tab visible again, on kindmeet:session, and whenever
+ * the notifications page reports a change via window.KindMeetNotifications.
+ * The backend does not emit a notification socket event yet, so polling
+ * is the source of truth (app.js also refreshes on 'notification:new'
+ * if the chat socket ever receives one). */
+let notificationsUnreadCount = 0;
+let notificationsUnreadFetchedAt = 0;
+let notificationsUnreadTimer = null;
+let notificationsListenersBound = false;
+
+function notificationBellMarkup() {
+  if (document.body?.dataset.page === 'admin' || !getSession()) return '';
+  const label = notificationsUnreadCount
+    ? `Notifications, ${notificationsUnreadCount} unread`
+    : 'Notifications';
+  return `<a class="km-bell" href="${KM_BASE}notifications.html" data-notifications-bell aria-label="${label}" title="Notifications">${icon('bell', 20)}<span class="km-bell-badge" data-notifications-unread${notificationsUnreadCount ? '' : ' hidden'}>${notificationsUnreadCount > 99 ? '99+' : notificationsUnreadCount || ''}</span></a>`;
+}
+
+function setNotificationsUnreadBadge(count) {
+  notificationsUnreadCount = Math.max(0, Number(count) || 0);
+  document.querySelectorAll('[data-notifications-unread]').forEach((badge) => {
+    badge.textContent = notificationsUnreadCount > 99 ? '99+' : String(notificationsUnreadCount);
+    badge.hidden = notificationsUnreadCount === 0;
+    const link = badge.closest('a');
+    if (link) {
+      link.setAttribute('aria-label', notificationsUnreadCount
+        ? `Notifications, ${notificationsUnreadCount} unread`
+        : 'Notifications');
+    }
+  });
+}
+
+async function refreshNotificationsUnreadBadge(force = false) {
+  if (document.body?.dataset.page === 'admin' || !isSignedIn()
+    || typeof api !== 'function' || (typeof connected === 'function' && !connected())) {
+    setNotificationsUnreadBadge(0);
+    return;
+  }
+  if (!force && Date.now() - notificationsUnreadFetchedAt < 15000) {
+    setNotificationsUnreadBadge(notificationsUnreadCount);
+    return;
+  }
+  notificationsUnreadFetchedAt = Date.now();
+  try {
+    const result = await api('/api/notifications/unread-count');
+    setNotificationsUnreadBadge(result?.unreadCount ?? result?.count ?? 0);
+  } catch { /* keep the last known badge; next poll retries */ }
+}
+
+function startNotificationsUnreadPolling() {
+  if (!notificationsListenersBound) {
+    notificationsListenersBound = true;
+    window.addEventListener('kindmeet:session', () => syncNotificationBell(true));
+    window.addEventListener('focus', () => { if (!document.hidden) refreshNotificationsUnreadBadge(); });
+    document.addEventListener('visibilitychange', () => {
+      if (!document.hidden) refreshNotificationsUnreadBadge();
+    });
+  }
+  if (notificationsUnreadTimer) return;
+  refreshNotificationsUnreadBadge();
+  notificationsUnreadTimer = setInterval(() => {
+    if (!document.hidden) refreshNotificationsUnreadBadge(true);
+  }, 60000);
+}
+
+/* The header re-renders with the page (and refreshHeader swaps the auth
+ * slot on session changes), so re-apply the bell to the fresh topbar:
+ * insert it for signed-in members, remove it for guests, restore the
+ * known badge immediately, then refetch (throttled) + keep polling. */
+function syncNotificationBell(forceRefresh = false) {
+  if (document.body?.dataset.page === 'admin') return;
+  const actions = document.querySelector('.topbar .top-actions');
+  if (!actions) return;
+  const existing = actions.querySelector('[data-notifications-bell]');
+  if (!getSession()) {
+    existing?.remove();
+    setNotificationsUnreadBadge(0);
+    return;
+  }
+  if (!existing) {
+    const authSlot = actions.querySelector('.auth-slot');
+    if (authSlot) authSlot.insertAdjacentHTML('beforebegin', notificationBellMarkup());
+    else actions.insertAdjacentHTML('afterbegin', notificationBellMarkup());
+  }
+  setNotificationsUnreadBadge(notificationsUnreadCount);
+  startNotificationsUnreadPolling();
+  refreshNotificationsUnreadBadge(forceRefresh);
+}
+
+window.KindMeetNotifications = {
+  set: (count) => { notificationsUnreadFetchedAt = Date.now(); setNotificationsUnreadBadge(count); },
+  refresh: refreshNotificationsUnreadBadge,
+};
+
 /* Relocate the single bottom nav to <body> level. position:fixed is trapped
  * by any ancestor with transform/filter/will-change/contain (that was the
  * original bug: the #app page-fade transform made the nav scroll with the
@@ -294,7 +391,7 @@ window.KindMeetUnread = {
 function mountBottomNav() {
   if (document.body?.dataset.page === 'admin') return;
   const navs = document.querySelectorAll('.km-bottom-nav');
-  if (!navs.length) return;
+  if (!navs.length) { syncNotificationBell(); return; }
   const [nav, ...duplicates] = navs;
   duplicates.forEach((el) => el.remove());
   if (nav.parentElement !== document.body) document.body.appendChild(nav);
@@ -303,6 +400,8 @@ function mountBottomNav() {
   setMessagesUnreadBadge(messagesUnreadCount);
   startMessagesUnreadPolling();
   refreshMessagesUnreadBadge();
+  // The topbar re-rendered with the page: re-apply the notification bell.
+  syncNotificationBell();
 }
 
 /* ------------------------------------------------------------------ */
@@ -591,6 +690,7 @@ function headerMarkup(active, admin) {
     </nav>
     <div class="top-actions" id="top-actions">
       <button class="btn btn-soft hide-mobile install-btn" type="button" data-install hidden>${icon('download', 16)} Install app</button>
+      ${notificationBellMarkup()}
       <div class="auth-slot">${headerAuth()}</div>
       <button class="hamburger" type="button" id="menu-toggle" aria-label="Open KindMeet navigation" aria-expanded="false" aria-controls="drawer">${icon('menu', 22)}</button>
     </div>
@@ -714,6 +814,7 @@ function refreshHeader() {
   const slot = document.querySelector('.auth-slot');
   if (slot) slot.innerHTML = headerAuth();
   document.querySelectorAll('.drawer-auth').forEach((el) => { el.innerHTML = headerAuth(); });
+  syncNotificationBell();
 }
 
 function openDrawer(open) {

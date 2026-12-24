@@ -78,6 +78,15 @@ export function createPresenceRegistry() {
     socketCount(userId) {
       return socketsByUser.get(userId)?.size || 0;
     },
+    // User ids holding at least one live socket (community stats).
+    onlineUserIds() {
+      return [...socketsByUser.entries()]
+        .filter(([, sockets]) => sockets.size > 0)
+        .map(([userId]) => userId);
+    },
+    onlineCount() {
+      return this.onlineUserIds().length;
+    },
   };
 }
 
@@ -93,11 +102,19 @@ export function isUserOnline(userId, lastActiveAt, {
   return now.getTime() - new Date(lastActiveAt).getTime() <= ONLINE_WINDOW_MS;
 }
 
-export const presenceFor = (userId, lastActiveAt, options = {}) => ({
-  userId,
-  online: isUserOnline(userId, lastActiveAt, options),
-  lastActiveAt: lastActiveAt ?? null,
-});
+// Members who hide their online status always read as offline with
+// no last-seen, whatever the registry / activity says.
+export const presenceFor = (userId, lastActiveAt, options = {}) => (
+  options.hideOnlineStatus
+    ? {
+      userId, online: false, lastActiveAt: null, hidden: true,
+    }
+    : {
+      userId,
+      online: isUserOnline(userId, lastActiveAt, options),
+      lastActiveAt: lastActiveAt ?? null,
+    }
+);
 
 // ---- Conversations --------------------------------------------------
 
@@ -117,6 +134,7 @@ export async function listConversations(db, userId, {
           user: {
             select: {
               id: true, premiumUntil: true, verifiedAt: true, lastActiveAt: true,
+              preferences: { select: { hideOnlineStatus: true } },
               profile: { select: publicProfileSelect },
               photos: { where: { isPrimary: true, moderationStatus: 'APPROVED' } },
             },
@@ -158,7 +176,11 @@ export async function listConversations(db, userId, {
       blockedByMe: Boolean(other && blockedByMe.has(other.user.id)),
       unreadCount,
       otherPresence: other
-        ? presenceFor(other.user.id, other.user.lastActiveAt, { registry, now })
+        ? presenceFor(other.user.id, other.user.lastActiveAt, {
+          registry,
+          now,
+          hideOnlineStatus: Boolean(other.user.preferences?.hideOnlineStatus),
+        })
         : null,
       members: c.members.map((m) => ({ ...m, user: serializePublicUser(m.user, now) })),
     };
@@ -320,6 +342,18 @@ export async function getReportConversation(db, reportId) {
 // itself verifies membership), and never back to the sender.
 async function broadcastPresence(io, db, userId, online, lastActiveAt) {
   try {
+    // A member who hides their online status is never broadcast as
+    // online (and no last-seen leaks): matches get an explicit
+    // offline/hidden update so any stale "online" clears. Guarded
+    // for fake dbs without a preference model; a lookup failure
+    // falls back to the normal broadcast rather than breaking.
+    let hideOnlineStatus = false;
+    try {
+      const preference = await db.preference?.findUnique({
+        where: { userId }, select: { hideOnlineStatus: true },
+      });
+      hideOnlineStatus = Boolean(preference?.hideOnlineStatus);
+    } catch { /* best-effort */ }
     const matches = await db.match.findMany({
       where: {
         status: 'ACTIVE',
@@ -327,7 +361,11 @@ async function broadcastPresence(io, db, userId, online, lastActiveAt) {
       },
       select: { userAId: true, userBId: true },
     });
-    const payload = { userId, online, lastActiveAt };
+    const payload = hideOnlineStatus
+      ? {
+        userId, online: false, lastActiveAt: null, hidden: true,
+      }
+      : { userId, online, lastActiveAt };
     for (const match of matches) {
       const otherId = match.userAId === userId ? match.userBId : match.userAId;
       io.to(`user:${otherId}`).emit('presence:update', payload);

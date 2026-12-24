@@ -166,6 +166,8 @@ model User {
   @@index([createdAt])
   @@index([lastActiveAt])
   @@index([status, createdAt])
+  @@index([status, lastActiveAt])
+  @@index([verifiedAt])
 }
 
 model Wallet {
@@ -307,6 +309,7 @@ model Notification {
   createdAt DateTime  @default(now())
 
   @@index([userId, readAt, createdAt])
+  @@index([userId, createdAt])
 }
 
 model Profile {
@@ -329,6 +332,8 @@ model Profile {
   updatedAt    DateTime @updatedAt
 
   @@index([country])
+  @@index([isDiscoverable, country])
+  @@index([displayName])
 }
 
 model Preference {
@@ -343,6 +348,9 @@ model Preference {
   // Preferred UI language: en, sw, fr, ar or ur (validated in
   // services/translate.js). Null = client default.
   preferredLanguage String?
+  // When true, other members never see this member as online or
+  // their last-seen time (directory, chat presence, broadcasts).
+  hideOnlineStatus Boolean @default(false)
   updatedAt      DateTime @updatedAt
 }
 
@@ -416,6 +424,7 @@ model Swipe {
   @@unique([fromId, toId])
   @@index([toId, type])
   @@index([createdAt])
+  @@index([fromId, createdAt])
 }
 
 model Match {
@@ -431,6 +440,8 @@ model Match {
   @@unique([userAId, userBId])
   @@index([userBId, status])
   @@index([createdAt])
+  @@index([status, createdAt])
+  @@index([userAId, status])
 }
 
 model Conversation {
@@ -450,6 +461,7 @@ model ConversationMember {
   lastReadAt     DateTime?
 
   @@id([conversationId, userId])
+  @@index([userId])
 }
 
 model Message {
@@ -468,6 +480,7 @@ model Message {
   @@index([conversationId, createdAt])
   @@index([conversationId, readAt])
   @@index([createdAt])
+  @@index([senderId, createdAt])
 }
 
 model Block {

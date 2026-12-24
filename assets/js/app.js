@@ -243,6 +243,14 @@ function escapeHtml(value) {
 }
 
 const query = (key) => new URLSearchParams(location.search).get(key);
+
+/* Localized label with English fallback (same pattern as phase-c.js):
+ * locales/en.json + sw.json carry the keys; other locales fall back. */
+const tr = (key, fallback, params) => {
+  const value = window.KINDMEET_I18N?.t(key, params);
+  if (value && value !== key) return value;
+  return String(fallback).replace(/\{(\w+)\}/g, (_, name) => params?.[name] ?? `{${name}}`);
+};
 const safeNext = (value, fallback = 'discover.html') => (value && /^(admin\/)?[a-z0-9-]+\.html(\?[^\s"'<>]*)?$/i.test(value) ? value : fallback);
 
 /* ------------------------------------------------------------------ */
@@ -266,14 +274,25 @@ function ageFromBirthDate(value) {
 const safePhotoUrl = (url) => (typeof url === 'string' && /^https:\/\//.test(url) ? url.replace(/["'\\()\s<>`;]/g, '') : '');
 const safePhotoPosition = (value) => (['center', 'top', 'bottom', 'left', 'right'].includes(value) ? value : 'center');
 
-// Backend discovery/match records: { id, profile: {...}, photos: [{publicUrl}] }
+// Backend discovery/match/member records:
+// { id, isPremium, isVerified, profile: {...}, photos: [{publicUrl,isPrimary}],
+//   presence: {online,lastSeenAt,hidden}, memberSince }
 function normalizeRealProfile(record) {
   const pr = record?.profile || {};
   const age = Number.isFinite(pr.age) ? pr.age : ageFromBirthDate(pr.birthDate);
   const name = pr.displayName || 'KindMeet member';
+  const photos = Array.isArray(record.photos) ? record.photos : [];
+  const primaryPhoto = photos.find((photo) => photo?.isPrimary) || photos[0];
+  // Presence is only ever shown when the member has not hidden it.
+  const rawPresence = record.presence || pr.presence || null;
+  const presence = rawPresence && !rawPresence.hidden
+    ? { online: Boolean(rawPresence.online), lastSeenAt: rawPresence.lastSeenAt || rawPresence.lastActiveAt || '' }
+    : null;
   return {
     id: record.id,
     real: true,
+    presence,
+    memberSince: record.memberSince || record.createdAt || '',
     profile: {
       displayName: age ? `${name}, ${age}` : name,
       name,
@@ -283,14 +302,14 @@ function normalizeRealProfile(record) {
       intention: pr.intention || '',
       bio: pr.bio || '',
       interests: Array.isArray(pr.interests) ? pr.interests : [],
-      photo: safePhotoUrl(record.photos?.[0]?.publicUrl),
+      photo: safePhotoUrl(primaryPhoto?.publicUrl),
       photoPosition: 'center',
       verified: Boolean(pr.verified || pr.isVerified || record.isVerified || record.verifiedBadge),
       isPremium: Boolean(record.isPremium || pr.isPremium || record.premiumBadge),
-      online: false,
-      lastActive: 'KindMeet member',
+      online: Boolean(presence?.online),
+      lastActive: presence?.online ? tr('browse.online', 'Online') : 'KindMeet member',
     },
-    photos: record.photos || [],
+    photos,
   };
 }
 
@@ -347,18 +366,115 @@ async function autoTranslateBubble(el, body) {
   if (translatedText !== body) i18n.applyTranslation(el, translatedText);
 }
 
+/* ------------------------------------------------------------------ */
+/* Community stats (GET /api/community/stats, public)                   */
+/* Real counts only: skeleton while loading, and the whole section      */
+/* hides gracefully if the endpoint is unavailable — never fake numbers */
+/* ------------------------------------------------------------------ */
+
+const COMMUNITY_STAT_FIELDS = [
+  ['totalUsers', 'stats.members', 'Members'],
+  ['onlineUsers', 'stats.onlineNow', 'Online now'],
+  ['verifiedUsers', 'stats.verified', 'Verified'],
+  ['totalMatches', 'stats.matches', 'Matches'],
+  ['totalMessages', 'stats.messages', 'Messages'],
+  ['countries', 'stats.countries', 'Countries'],
+  ['joinedToday', 'stats.joinedToday', 'Joined today'],
+  ['joinedThisWeek', 'stats.joinedThisWeek', 'Joined this week'],
+];
+let communityStatsCache = null;
+let communityStatsPromise = null;
+
+function communityStatsMarkup() {
+  setTimeout(hydrateCommunityStats, 0);
+  return `<section class="section community-stats" data-community-stats aria-busy="true" aria-label="${escapeHtml(tr('stats.title', 'KindMeet in numbers'))}">
+    <div class="section-head"><div><div class="eyebrow">${escapeHtml(tr('stats.eyebrow', 'Community'))}</div><h2>${escapeHtml(tr('stats.title', 'KindMeet in numbers'))}</h2><p class="muted">${escapeHtml(tr('stats.subtitle', 'Real counts from the KindMeet community, updated as members join and connect.'))}</p></div></div>
+    <div class="community-stats-grid" data-community-stats-grid aria-hidden="true">${COMMUNITY_STAT_FIELDS.map(() => '<div class="card community-stat"><span class="sk sk-line w60"></span><span class="sk sk-line w40"></span></div>').join('')}</div>
+  </section>`;
+}
+
+function fetchCommunityStats() {
+  if (communityStatsCache && Date.now() - communityStatsCache.at < 60000) {
+    return Promise.resolve(communityStatsCache.stats);
+  }
+  if (!communityStatsPromise) {
+    communityStatsPromise = api('/api/community/stats')
+      .then((result) => {
+        const stats = result?.stats || null;
+        if (!stats || typeof stats !== 'object') throw new Error('STATS_UNAVAILABLE');
+        communityStatsCache = { stats, at: Date.now() };
+        return stats;
+      })
+      .finally(() => { communityStatsPromise = null; });
+  }
+  return communityStatsPromise;
+}
+
+async function hydrateCommunityStats() {
+  const sections = document.querySelectorAll('[data-community-stats]:not([data-community-stats-done])');
+  if (!sections.length) return;
+  sections.forEach((section) => { section.dataset.communityStatsDone = '1'; });
+  if (!connected()) {
+    sections.forEach((section) => { section.hidden = true; section.removeAttribute('aria-busy'); });
+    return;
+  }
+  try {
+    const stats = await fetchCommunityStats();
+    const formatter = new Intl.NumberFormat(window.KINDMEET_I18N?.current || undefined);
+    const tiles = COMMUNITY_STAT_FIELDS
+      .filter(([field]) => Number.isFinite(Number(stats[field])) && stats[field] != null)
+      .map(([field, key, fallback]) => `<div class="card community-stat"><b>${escapeHtml(formatter.format(Number(stats[field])))}</b><span>${escapeHtml(tr(key, fallback))}</span></div>`)
+      .join('');
+    if (!tiles) throw new Error('STATS_UNAVAILABLE');
+    sections.forEach((section) => {
+      if (!section.isConnected) return;
+      const grid = section.querySelector('[data-community-stats-grid]');
+      if (grid) { grid.innerHTML = tiles; grid.removeAttribute('aria-hidden'); }
+      section.removeAttribute('aria-busy');
+    });
+  } catch {
+    // Endpoint absent/unavailable: hide the section rather than show
+    // invented numbers. A later page load retries.
+    sections.forEach((section) => { section.hidden = true; section.removeAttribute('aria-busy'); });
+  }
+}
+
+/* Presence + member-since line for member cards. Hidden presence
+ * (presence.hidden, normalized to null) shows nothing at all. */
+function memberPresenceHtml(profile) {
+  const presence = profile.presence || null;
+  const parts = [];
+  if (presence?.online) {
+    parts.push(`<span class="member-presence is-online"><span class="presence-dot online" aria-hidden="true"></span>${escapeHtml(tr('browse.online', 'Online'))}</span>`);
+  } else if (presence?.lastSeenAt) {
+    const seen = new Date(presence.lastSeenAt);
+    if (!Number.isNaN(seen.getTime())) {
+      const when = seen.toLocaleString([], { day: 'numeric', month: 'short', hour: 'numeric', minute: '2-digit' });
+      parts.push(`<span class="member-presence"><span class="presence-dot" aria-hidden="true"></span>${escapeHtml(tr('browse.lastSeen', 'Last seen {time}', { time: when }))}</span>`);
+    }
+  }
+  if (profile.memberSince) {
+    const since = new Date(profile.memberSince);
+    if (!Number.isNaN(since.getTime())) {
+      const when = since.toLocaleDateString([], { month: 'short', year: 'numeric' });
+      parts.push(`<span class="member-since">${escapeHtml(tr('browse.memberSince', 'Member since {date}', { date: when }))}</span>`);
+    }
+  }
+  return parts.length ? `<p class="member-meta">${parts.join('')}</p>` : '';
+}
+
 function profileCard(profile, { compact = false } = {}) {
   const p = profile.profile || {};
-  const photo = safePhotoUrl(p.photo || profile.photos?.[0]?.publicUrl);
-  const style = photo ? `background-image:url('${photo}');background-position:${safePhotoPosition(p.photoPosition)}` : '';
+  const photo = safePhotoUrl(p.photo || profile.photos?.find((item) => item?.isPrimary)?.publicUrl || profile.photos?.[0]?.publicUrl);
   const name = escapeHtml(p.displayName || 'KindMeet member');
   return `<article class="card profile-card" data-profile-id="${escapeHtml(profile.id)}" data-age="${p.age || ''}" data-name="${name}">
-    <a class="profile-image${photo ? '' : ' no-photo'}" href="profile.html?id=${encodeURIComponent(profile.id)}" style="${style}" aria-label="View profile of ${name}">
-      ${photo ? '' : `<span class="photo-fallback">${icon('user', 40)}</span>`}
+    <a class="profile-image${photo ? '' : ' no-photo'}" href="profile.html?id=${encodeURIComponent(profile.id)}" aria-label="View profile of ${name}">
+      ${photo ? `<img class="profile-photo-img" src="${escapeHtml(photo)}" alt="" loading="lazy" decoding="async" style="object-position:${safePhotoPosition(p.photoPosition)}">` : `<span class="photo-fallback">${icon('user', 40)}</span>`}
       <span class="photo-badges"><span class="badge-member">Member</span>${p.isPremium ? `<span class="badge-premium">${icon('crown', 12)} Premium</span>` : ''}${p.verified ? `<span class="badge-verified">${icon('shield', 12)} Verified</span>` : ''}</span>
       <div class="profile-info"><h3>${name}</h3><span>${icon('map', 13)} ${escapeHtml([p.city, p.country].filter(Boolean).join(', ') || 'Location hidden')}</span></div>
     </a>
     <div class="profile-body">
+      ${memberPresenceHtml(profile)}
       <p class="intention">${escapeHtml(p.intention || 'This member has not added an intention yet.')}</p>
       ${compact ? '' : (p.bio ? `<div data-km-translatable><p class="muted bio" data-km-translate-text>${escapeHtml(p.bio)}</p>${translateControl()}</div>` : '<p class="muted bio">No public bio yet.</p>')}
       <div class="tags">${(p.interests || []).map((tag) => `<span class="tag">${escapeHtml(tag)}</span>`).join('')}</div>
@@ -552,6 +668,8 @@ function home() {
     <div>${icon('message', 20)}<span><b>Mutual matches</b>Chat opens when you both like</span></div>
   </section>
 
+  ${communityStatsMarkup()}
+
   <section class="section">
     <div class="section-head"><div><div class="eyebrow">Discover</div><h2>People you could meet</h2><p class="muted">Profiles are shown only to signed-in members, so nobody is displayed publicly without joining KindMeet.</p></div></div>
     ${isSignedIn()
@@ -660,13 +778,15 @@ function discover() {
     return layout(`<main class="page discover-page" id="main">
     <div class="section-head"><div><div class="eyebrow">Discover</div><h1>Discover people</h1><p class="muted">Member profiles are private, so Discover needs a free account.</p></div></div>
     ${emptyState({ iconName: 'lock', title: 'Sign in to discover members', text: 'Create a free account to see real KindMeet members, like profiles and match. Nothing is shown to guests.', action: '<div class="inline-actions"><a class="btn btn-primary" href="register.html?next=discover.html">Create free account</a><a class="btn btn-outline" href="login.html?next=discover.html">Sign in</a></div>' })}
+    ${communityStatsMarkup()}
   </main>`, 'discover');
   }
   setTimeout(hydrateDiscover, 0);
   return layout(`<main class="page discover-page" id="main">
     <div class="section-head"><div><div class="eyebrow">Discover</div><h1>Discover people</h1><p class="muted">Real KindMeet members. Swipe or use the buttons — a mutual like opens a conversation.</p></div>
-      <div class="toolbar-inline"><a class="btn btn-outline" href="matches.html">${icon('heart', 16)} Your matches</a></div></div>
+      <div class="toolbar-inline"><a class="btn btn-outline" href="browse.html">${icon('search', 16)} ${escapeHtml(tr('browse.browseMembers', 'Browse members'))}</a><a class="btn btn-outline" href="matches.html">${icon('heart', 16)} Your matches</a></div></div>
     <div class="deck-wrap" id="real-discover">${loadingPanel('Loading members near you…')}</div>
+    ${communityStatsMarkup()}
   </main>`, 'discover');
 }
 
@@ -675,21 +795,41 @@ function discover() {
 /* ------------------------------------------------------------------ */
 
 let browseProfiles = [];
+const browseState = {
+  cursor: null, hasMore: false, loading: false, loaded: 0,
+  requestSeq: 0, observer: null,
+};
+const BROWSE_AGE_RANGES = { '18-25': [18, 25], '26-30': [26, 30], '31+': [31, null] };
 
-function filterProfiles(list) {
-  const term = (query('q') || '').trim().toLowerCase();
-  const interest = (query('interest') || '').trim().toLowerCase();
-  const city = (query('city') || '').trim().toLowerCase();
-  const age = query('age') || '';
-  return list.filter(({ profile: p }) => {
-    if (term && !`${p.displayName} ${p.bio} ${p.city} ${p.country} ${(p.interests || []).join(' ')}`.toLowerCase().includes(term)) return false;
-    if (interest && !(p.interests || []).some((i) => i.toLowerCase() === interest)) return false;
-    if (city && !`${p.city}, ${p.country}`.toLowerCase().includes(city)) return false;
-    if (age === '18-25' && !(p.age >= 18 && p.age <= 25)) return false;
-    if (age === '26-30' && !(p.age >= 26 && p.age <= 30)) return false;
-    if (age === '31+' && !(p.age >= 31)) return false;
-    return true;
-  });
+/* Filters live in the URL (q/interest/country/age/online/recent) so a
+ * filtered view is shareable; the legacy city param still maps to
+ * country for old links. Filtering itself is server-side via
+ * GET /api/discover/members. */
+function browseFilters() {
+  return {
+    q: (query('q') || '').trim(),
+    interest: (query('interest') || '').trim(),
+    country: (query('country') || query('city') || '').trim(),
+    age: BROWSE_AGE_RANGES[query('age')] ? query('age') : '',
+    online: ['1', 'true'].includes(query('online') || ''),
+    recent: ['1', 'true'].includes(query('recent') || ''),
+  };
+}
+
+function browseMembersUrl(filters, cursor) {
+  const params = new URLSearchParams({ limit: '20' });
+  if (filters.q) params.set('q', filters.q);
+  if (filters.country) params.set('country', filters.country);
+  if (filters.interest) params.set('interest', filters.interest);
+  const range = BROWSE_AGE_RANGES[filters.age];
+  if (range) {
+    params.set('minAge', String(range[0]));
+    if (range[1] != null) params.set('maxAge', String(range[1]));
+  }
+  if (filters.online) params.set('online', '1');
+  if (filters.recent) params.set('recent', '1');
+  if (cursor) params.set('cursor', cursor);
+  return `/api/discover/members?${params.toString()}`;
 }
 
 function browse() {
@@ -699,65 +839,141 @@ function browse() {
     ${emptyState({ iconName: 'lock', title: 'Sign in to browse members', text: 'Create a free account to search and filter real KindMeet members by interest, location and age.', action: '<div class="inline-actions"><a class="btn btn-primary" href="register.html?next=browse.html">Create free account</a><a class="btn btn-outline" href="login.html?next=browse.html">Sign in</a></div>' })}
   </main>`, 'browse');
   }
-  const q = query('q') || '';
-  const interest = query('interest') || '';
-  const city = query('city') || '';
-  const age = query('age') || '';
-  const hasFilters = Boolean(q || interest || city || age);
-  setTimeout(hydrateBrowse, 0);
+  const filters = browseFilters();
+  const hasFilters = Boolean(filters.q || filters.interest || filters.country || filters.age || filters.online || filters.recent);
+  setTimeout(() => { setupBrowse(); hydrateBrowse(); }, 0);
   return layout(`<main class="page" id="main">
-    ${pageHero('Browse profiles', 'Find someone<br>worth your time.', 'Search and filter real KindMeet members by interest, location and age.')}
+    ${pageHero('Browse profiles', 'Find someone<br>worth your time.', 'Search and filter real KindMeet members by interest, country and age.')}
     <form class="filters card" id="browse-filters" role="search" autocomplete="off">
-      <label class="field search-field"><span>Search</span><div class="search-wrap">${icon('search', 18)}<input class="input" type="search" name="q" data-filter value="${escapeHtml(q)}" placeholder="Name, bio or keyword" aria-label="Search profiles"></div></label>
-      <label class="field"><span>Interest</span><input class="input" type="text" name="interest" data-filter value="${escapeHtml(interest)}" placeholder="e.g. Music" aria-label="Filter by interest"></label>
-      <label class="field"><span>Location</span><input class="input" type="text" name="city" data-filter value="${escapeHtml(city)}" placeholder="City or country" aria-label="Filter by location"></label>
+      <label class="field search-field"><span>Search</span><div class="search-wrap">${icon('search', 18)}<input class="input" type="search" name="q" data-filter value="${escapeHtml(filters.q)}" placeholder="Name, bio or keyword" aria-label="Search profiles"></div></label>
+      <label class="field"><span>Interest</span><input class="input" type="text" name="interest" data-filter value="${escapeHtml(filters.interest)}" placeholder="e.g. Music" aria-label="Filter by interest"></label>
+      <label class="field"><span>${escapeHtml(tr('browse.country', 'Country'))}</span><input class="input" type="text" name="country" data-filter value="${escapeHtml(filters.country)}" placeholder="${escapeHtml(tr('browse.countryPlaceholder', 'e.g. Kenya'))}" aria-label="Filter by country"></label>
       <label class="field"><span>Age</span><select class="select" name="age" data-filter>
-        <option value=""${age === '' ? ' selected' : ''}>Any age</option>
-        <option value="18-25"${age === '18-25' ? ' selected' : ''}>18 – 25</option>
-        <option value="26-30"${age === '26-30' ? ' selected' : ''}>26 – 30</option>
-        <option value="31+"${age === '31+' ? ' selected' : ''}>31+</option></select></label>
-      ${hasFilters ? '<a class="btn btn-soft clear-filters" href="browse.html">Clear</a>' : ''}
+        <option value=""${filters.age === '' ? ' selected' : ''}>Any age</option>
+        <option value="18-25"${filters.age === '18-25' ? ' selected' : ''}>18 – 25</option>
+        <option value="26-30"${filters.age === '26-30' ? ' selected' : ''}>26 – 30</option>
+        <option value="31+"${filters.age === '31+' ? ' selected' : ''}>31+</option></select></label>
+      <div class="browse-toggles">
+        <label class="km-toggle"><input type="checkbox" name="online" value="1" data-filter${filters.online ? ' checked' : ''}> ${escapeHtml(tr('browse.onlineNow', 'Online now'))}</label>
+        <label class="km-toggle"><input type="checkbox" name="recent" value="1" data-filter${filters.recent ? ' checked' : ''}> ${escapeHtml(tr('browse.recentlyJoined', 'Recently joined'))}</label>
+      </div>
+      <a class="btn btn-soft clear-filters" href="browse.html"${hasFilters ? '' : ' hidden'}>Clear</a>
     </form>
     <div id="browse-results" aria-live="polite">${skeletonGrid(6)}</div>
   </main>`, 'browse');
 }
 
-async function hydrateBrowse() {
-  const host = document.getElementById('browse-results');
-  if (!host || host.dataset.loading) return;
-  host.dataset.loading = '1';
-  try {
-    const { profiles } = await api('/api/discover');
-    browseProfiles = (profiles || []).filter((r) => r.profile).map(normalizeRealProfile);
-    renderBrowseResults();
-  } catch (error) {
-    host.innerHTML = errorPanel(error, 'retry-browse');
-  } finally { delete host.dataset.loading; }
+function browseCountText() {
+  const count = browseState.loaded;
+  const base = `${count} profile${count === 1 ? '' : 's'} shown`;
+  return browseState.hasMore ? `${base} · ${tr('browse.moreAvailable', 'more members available')}` : base;
 }
 
-function renderBrowseResults() {
+function browseFooterHtml() {
+  if (!browseState.hasMore) {
+    return browseState.loaded
+      ? `<p class="muted small browse-end">${escapeHtml(tr('browse.endOfResults', "You've seen everyone who matches."))}</p>`
+      : '';
+  }
+  return `<div class="browse-more">
+    <div data-browse-sentinel aria-hidden="true"></div>
+    <button class="btn btn-outline" type="button" data-browse-load-more>${escapeHtml(tr('browse.loadMore', 'Load more members'))}</button>
+    <p class="muted small" data-browse-more-status role="status"></p>
+  </div>`;
+}
+
+function updateBrowseChrome(host) {
+  const count = host.querySelector('[data-browse-count]');
+  if (count) count.textContent = browseCountText();
+  const footer = host.querySelector('[data-browse-footer]');
+  if (footer) footer.innerHTML = browseFooterHtml();
+  observeBrowseSentinel(host);
+}
+
+function observeBrowseSentinel(host) {
+  browseState.observer?.disconnect();
+  browseState.observer = null;
+  const sentinel = host.querySelector('[data-browse-sentinel]');
+  if (!sentinel || !browseState.hasMore || !('IntersectionObserver' in window)) return;
+  browseState.observer = new IntersectionObserver((entries) => {
+    if (entries.some((entry) => entry.isIntersecting) && sentinel.isConnected) {
+      loadBrowsePage({ append: true });
+    }
+  }, { rootMargin: '400px 0px' });
+  browseState.observer.observe(sentinel);
+}
+
+/* First page (reset) or next cursor page (append). A request sequence
+ * number drops stale responses when filters change mid-flight. */
+async function loadBrowsePage({ append = false } = {}) {
   const host = document.getElementById('browse-results');
   if (!host) return;
-  if (!browseProfiles.length) {
-    host.innerHTML = emptyState({
-      iconName: 'sparkles',
-      title: 'No members to show yet',
-      text: 'No other members are discoverable right now. Check back soon — new members join over time.',
-      action: '<a class="btn btn-primary" href="discover.html">Open Discover</a>',
-    });
-    return;
+  // A reset (filter change) supersedes an in-flight page via requestSeq;
+  // only appends are blocked while a page is loading.
+  if (append && (browseState.loading || !browseState.hasMore)) return;
+  const seq = append ? browseState.requestSeq : ++browseState.requestSeq;
+  browseState.loading = true;
+  const filters = browseFilters();
+  const hasFilters = Boolean(filters.q || filters.interest || filters.country || filters.age || filters.online || filters.recent);
+  if (!append) {
+    browseState.cursor = null;
+    browseState.hasMore = false;
+    browseState.loaded = 0;
+    browseProfiles = [];
+    browseState.observer?.disconnect();
+    host.innerHTML = skeletonGrid(6);
+  } else {
+    const button = host.querySelector('[data-browse-load-more]');
+    if (button) { button.disabled = true; button.textContent = tr('browse.loadingMore', 'Loading more members…'); }
   }
-  const list = filterProfiles(browseProfiles);
-  const count = `<div class="result-count">${list.length} profile${list.length === 1 ? '' : 's'} found</div>`;
-  if (!list.length) {
-    host.innerHTML = count + emptyState({
-      title: 'No profiles match those filters',
-      text: 'Try removing a filter or searching for something broader.',
-      action: '<a class="btn btn-primary" href="browse.html">Reset filters</a>',
-    });
-    return;
+  try {
+    const result = await api(browseMembersUrl(filters, append ? browseState.cursor : null));
+    if (seq !== browseState.requestSeq || !host.isConnected) return;
+    const members = (result?.members || []).filter((record) => record?.profile).map(normalizeRealProfile);
+    browseProfiles = append ? browseProfiles.concat(members) : members;
+    browseState.loaded = browseProfiles.length;
+    browseState.cursor = result?.nextCursor || null;
+    // An empty page ends pagination (also stops the sentinel looping).
+    browseState.hasMore = Boolean(result?.hasMore && browseState.cursor && members.length);
+    if (!append) {
+      if (!members.length) {
+        host.innerHTML = `<div class="result-count" data-browse-count>${escapeHtml(browseCountText())}</div>` + (hasFilters
+          ? emptyState({
+            title: 'No profiles match those filters',
+            text: 'Try removing a filter or searching for something broader.',
+            action: '<a class="btn btn-primary" href="browse.html">Reset filters</a>',
+          })
+          : emptyState({
+            iconName: 'sparkles',
+            title: 'No members to show yet',
+            text: 'No other members are discoverable right now. Check back soon — new members join over time.',
+            action: '<a class="btn btn-primary" href="discover.html">Open Discover</a>',
+          }));
+        return;
+      }
+      host.innerHTML = `<div class="result-count" data-browse-count></div><div class="grid" data-browse-grid>${members.map((profile) => profileCard(profile)).join('')}</div><div data-browse-footer></div>`;
+    } else if (members.length) {
+      host.querySelector('[data-browse-grid]')?.insertAdjacentHTML('beforeend', members.map((profile) => profileCard(profile)).join(''));
+    }
+    updateBrowseChrome(host);
+  } catch (error) {
+    if (seq !== browseState.requestSeq || !host.isConnected) return;
+    if (!append) {
+      host.innerHTML = errorPanel(error, 'retry-browse');
+    } else {
+      // Keep the members already shown; offer an honest retry for the rest.
+      const footer = host.querySelector('[data-browse-footer]');
+      if (footer) {
+        footer.innerHTML = `<div class="browse-more"><p class="notice error" role="alert">${escapeHtml(messageFor(error))}</p><button class="btn btn-outline" type="button" data-browse-load-more>${escapeHtml(tr('common.retry', 'Try again'))}</button></div>`;
+      }
+    }
+  } finally {
+    if (seq === browseState.requestSeq) browseState.loading = false;
   }
-  host.innerHTML = count + `<div class="grid">${list.map((profile) => profileCard(profile)).join('')}</div>`;
+}
+
+function hydrateBrowse() {
+  return loadBrowsePage();
 }
 
 /* ------------------------------------------------------------------ */
@@ -1200,6 +1416,9 @@ async function connectChatSocket(conversationId) {
       if (readerId && String(readerId) === String(myUserId())) { syncUnreadBadge(payload.totalUnread); return; }
       applyReadReceipts(payload);
     });
+    // The backend does not emit this yet (the bell polls instead); if it
+    // ever does, refresh the badge immediately.
+    chatSocket.on('notification:new', () => window.KindMeetNotifications?.refresh(true));
     chatSocket.on('connect_error', fallback);
   } catch { fallback(); }
 }
@@ -1449,8 +1668,52 @@ function dashboard() {
       <a href="games.html">${icon('heart', 20)}<b>Tap Game</b><small>Tap, earn game coins and climb the leagues</small></a>
     </nav>
     <div id="dashboard-data">${loadingPanel('Loading your dashboard…')}</div>
+    ${communityStatsMarkup()}
     ${socialStripMarkup()}
   </main>`, 'dashboard');
+}
+
+/* Hide-online-status privacy toggle: server preference
+ * (GET/PUT /api/profile/preferences {hideOnlineStatus}). The switch
+ * stays disabled until the real value loads, and a failed save reverts
+ * it — the UI never claims a privacy state the server did not store. */
+async function hydrateHideOnlineStatus() {
+  const input = document.querySelector('[data-hide-online-status]');
+  if (!input) return;
+  const note = document.querySelector('[data-hide-online-status-note]');
+  if (!input.dataset.kmBound) {
+    input.dataset.kmBound = '1';
+    input.addEventListener('change', async () => {
+      const wanted = input.checked;
+      input.disabled = true;
+      try {
+        const result = await api('/api/profile/preferences', {
+          method: 'PUT',
+          body: JSON.stringify({ hideOnlineStatus: wanted }),
+        });
+        const saved = result?.preferences?.hideOnlineStatus ?? result?.hideOnlineStatus;
+        input.checked = typeof saved === 'boolean' ? saved : wanted;
+        if (note) note.textContent = tr('settings.hideOnlineSaved', 'Online-status privacy saved.');
+        toast(tr('settings.hideOnlineSaved', 'Online-status privacy saved.'), 'success');
+      } catch (error) {
+        input.checked = !wanted;
+        if (note) note.textContent = messageFor(error);
+        toast(messageFor(error), 'error');
+      } finally {
+        input.disabled = false;
+      }
+    });
+  }
+  try {
+    const result = await api('/api/profile/preferences');
+    const preferences = result?.preferences || result || {};
+    input.checked = Boolean(preferences.hideOnlineStatus);
+    input.disabled = false;
+    if (note) note.textContent = '';
+  } catch (error) {
+    input.disabled = true;
+    if (note) note.textContent = tr('settings.hideOnlineUnavailable', 'Your online-status setting could not be loaded right now, so it cannot be changed here yet.');
+  }
 }
 
 function settingsPage() {
@@ -1481,6 +1744,7 @@ function settingsPage() {
   if (!session) return layout(`<main class="page" id="main">${pageHero('Settings', 'Settings', 'Manage your preferences.')}${languagePanel}${preferencesPanel}${socialPanelMarkup()}<section class="card panel"><h2>Account settings</h2><p class="muted">Sign in or create an account to manage your profile and privacy settings.</p><a class="btn btn-primary" href="login.html">Log in</a> <a class="btn btn-outline" href="register.html">Create account</a></section></main>`, 'settings');
   setTimeout(hydrateSettingsProfile, 0);
   setTimeout(hydratePhotoManager, 0);
+  setTimeout(hydrateHideOnlineStatus, 0);
   return layout(`<main class="page" id="main">${pageHero('Settings', 'Edit your profile', 'Update your details and choose how others see you.')}
     ${languagePanel}${preferencesPanel}${socialPanelMarkup()}
     <div class="settings-grid">
@@ -1507,7 +1771,12 @@ function settingsPage() {
         </form>
         <div class="card panel" id="privacy-preferences">
           <h2>Privacy &amp; safety</h2>
-          <p class="muted">Your profile is visible only to signed-in members. Granular privacy toggles are not available yet; manage your password and account deletion in the Security Centre.</p>
+          <p class="muted">Your profile is visible only to signed-in members. Manage your password and account deletion in the Security Centre.</p>
+          <div class="toggle-row">
+            <span><b>${escapeHtml(tr('settings.hideOnlineStatus', 'Hide my online status'))}</b><br><span class="muted small">${escapeHtml(tr('settings.hideOnlineStatusHelp', 'Other members will not see when you are online or when you were last active.'))}</span></span>
+            <input class="switch" type="checkbox" data-hide-online-status disabled aria-label="${escapeHtml(tr('settings.hideOnlineStatus', 'Hide my online status'))}">
+          </div>
+          <p class="muted small" data-hide-online-status-note role="status">${escapeHtml(tr('common.loading', 'Loading…'))}</p>
           <a class="btn btn-soft full" href="security.html">${icon('shield', 16)} Security Centre</a>
           <a class="btn btn-outline full" href="safety.html">Safety centre</a>
           <button class="btn btn-danger full" type="button" data-action="signout">Sign out</button>
@@ -2135,17 +2404,33 @@ function setupBrowse() {
   const host = document.getElementById('browse-results');
   const form = document.getElementById('browse-filters');
   if (!host || !form) return;
+  // Idempotent: browse() re-runs this after every render (e.g. language
+  // change replaces the form), boot calls it once too.
+  if (form.dataset.kmBrowseBound) return;
+  form.dataset.kmBrowseBound = '1';
+  form.dataset.kmBrowseQs = new URLSearchParams(
+    [...new FormData(form).entries()].filter(([, v]) => v),
+  ).toString();
   form.addEventListener('submit', (e) => e.preventDefault());
+  host.addEventListener('click', (e) => {
+    if (e.target.closest('[data-browse-load-more]')) loadBrowsePage({ append: true });
+  });
   let timer;
   const apply = (e) => {
     if (!e.target.matches('[data-filter]')) return;
     clearTimeout(timer);
+    // Text inputs debounce 300ms; selects/checkboxes apply immediately.
+    // Either way results refresh in place — no full page reload.
     timer = setTimeout(() => {
       const data = Object.fromEntries([...new FormData(form).entries()].filter(([, v]) => v));
       const qs = new URLSearchParams(data).toString();
+      if (form.dataset.kmBrowseQs === qs) return;
+      form.dataset.kmBrowseQs = qs;
       history.replaceState(null, '', `browse.html${qs ? `?${qs}` : ''}`);
-      renderBrowseResults();
-    }, e.type === 'input' ? 300 : 0);
+      const clear = form.querySelector('.clear-filters');
+      if (clear) clear.hidden = !qs;
+      hydrateBrowse();
+    }, e.type === 'input' && e.target.type !== 'checkbox' ? 300 : 0);
   };
   form.addEventListener('change', apply);
   form.addEventListener('input', apply);

@@ -225,6 +225,18 @@ authRouter.post('/reset-password', validate(resetPasswordSchema), async (req, re
     const passwordHash = await bcrypt.hash(req.body.password, 12);
     const result = await resetPasswordWithToken(prisma, { token: req.body.token, passwordHash });
     if (result.error) return res.status(400).json({ error: result.error });
+    // Security notification (best-effort: never fail the reset).
+    try {
+      if (result.userId) {
+        await prisma.notification.create({
+          data: {
+            userId: result.userId, type: 'security', title: 'Password reset',
+            body: 'Your KindMeet password was reset. If this was not you, reset your password immediately.',
+            data: { url: '/security.html' },
+          },
+        });
+      }
+    } catch { /* notifications are best-effort */ }
     clearRefreshCookie(res);
     return res.json({ ok: true, message: 'Your password has been reset. Sign in with your new password.' });
   } catch (error) { return next(error); }
